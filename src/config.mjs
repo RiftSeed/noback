@@ -10,13 +10,13 @@ const TYPES = ['number', 'set', 'counts'];
 const DIRECTIONS = ['lower', 'higher'];
 const MODES = ['record', 'signed'];
 
-function onlyKeys(object, allowed, where) {
+export function onlyKeys(object, allowed, where) {
   for (const key of Object.keys(object)) {
     if (!allowed.includes(key)) fail(`${where}: unknown field "${key}"`);
   }
 }
 
-function requireObject(value, where) {
+export function requireObject(value, where) {
   if (!isPlainObject(value)) fail(`${where}: must be an object`);
   return value;
 }

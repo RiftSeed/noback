@@ -1,14 +1,17 @@
+import { isExpired } from './deviations.mjs';
 import { fail } from './errors.mjs';
+import { approvedRecords, coverLoosenings, detectLoosenings, judgedWires } from './judge.mjs';
 import { measureWire } from './measure.mjs';
 import { lockEntry } from './state.mjs';
-import { difference, normalizeValue, worsening } from './values.mjs';
+import { cmp } from './util.mjs';
+import { checkValue, difference, normalizeValue, worsening } from './values.mjs';
 
 export function evaluateWire(root, name, def, lockRaw) {
   if (lockRaw === undefined) fail(`wire "${name}": no lock entry (run safetywire tighten)`);
   const lock = normalizeValue(def.type, lockRaw, `wire "${name}": lock entry`);
   const measured = measureWire(name, def, root);
   const worse = worsening(def.type, def.better, measured, lock);
-  const improved = worse.length === 0 && difference(def.type, measured, lock) !== null;
+  const changed = difference(def.type, measured, lock);
   return {
     name,
     type: def.type,
@@ -19,16 +22,41 @@ export function evaluateWire(root, name, def, lockRaw) {
     measured,
     worse,
     expired: [],
-    difference: difference(def.type, measured, lock),
-    verdict: worse.length > 0 ? 'broken' : improved ? 'improved' : 'pass',
+    difference: changed,
+    verdict: worse.length > 0 ? 'broken' : changed !== null ? 'improved' : 'pass',
   };
 }
 
-export function evaluate({ root, working }) {
-  const wires = Object.entries(working.config.wires).map(([name, def]) =>
-    evaluateWire(root, name, def, lockEntry(working.lock, name)));
-  const loosenings = [];
-  const broken = wires.some((wire) => wire.verdict === 'broken');
-  const uncovered = loosenings.some((loosening) => !loosening.covered);
-  return { wires, loosenings, deviations: [], exit: broken || uncovered ? 1 : 0 };
+// SW-22: a lapsed deviation holds its wire to the value it started from.
+function expiredFor(wire, records, today) {
+  const lapsed = records.filter((record) => record.wire === wire.name && isExpired(record, today));
+  const usable = lapsed.filter((record) => record.from !== null && checkValue(wire.type, record.from) === null);
+  const found = usable.map((record) => ({ record, from: normalizeValue(wire.type, record.from, record.id) }));
+  const stillWorse = found.filter(({ from }) => worsening(wire.type, wire.better, wire.measured, from).length > 0);
+  return stillWorse.map(({ record, from }) => ({ id: record.id, until: record.until, from }));
+}
+
+function applyExpiry(wires, records, today) {
+  return wires.map((wire) => {
+    const expired = expiredFor(wire, records, today);
+    if (expired.length === 0) return wire;
+    return { ...wire, expired, verdict: 'broken' };
+  });
+}
+
+const inForce = (records, today) => records
+  .filter((record) => !isExpired(record, today))
+  .map(({ id, wire, covers, until, why }) => ({ id, wire, covers, until, why }))
+  .sort((a, b) => cmp(a.id, b.id));
+
+export function evaluate({ root, working, base, today }) {
+  const approved = base ? approvedRecords(root, base, working) : [];
+  const found = base ? detectLoosenings(root, base, working) : [];
+  const loosenings = coverLoosenings(found, approved);
+  const measured = judgedWires(working, base, loosenings)
+    .map(({ name, def, lockRaw }) => evaluateWire(root, name, def, lockRaw));
+  const records = working.deviations.records.map((entry) => entry.record);
+  const wires = applyExpiry(measured, records, today);
+  const failing = wires.some((wire) => wire.verdict === 'broken') || loosenings.some((item) => !item.covered);
+  return { wires, loosenings, deviations: inForce(records, today), exit: failing ? 1 : 0 };
 }

@@ -1,0 +1,95 @@
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { DEVIATIONS_DIR, onlyKeys, requireObject } from './config.mjs';
+import { fail } from './errors.mjs';
+import { listAt, showAt } from './git.mjs';
+import { cmp, parseJson, stringify } from './util.mjs';
+
+const FIELDS = ['id', 'covers', 'wire', 'from', 'to', 'why', 'refs', 'by', 'at', 'until'];
+const NAMESPACE = 'safetywire';
+export const MIN_WHY = 10;
+
+export function isDateText(text) {
+  if (typeof text !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(text)) return false;
+  const time = Date.parse(`${text}T00:00:00Z`);
+  return Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === text;
+}
+
+const isText = (value) => typeof value === 'string' && value.trim() !== '';
+const isTextList = (value) => Array.isArray(value) && value.every(isText);
+
+export function validateRecord(raw, label) {
+  requireObject(raw, label);
+  onlyKeys(raw, FIELDS, label);
+  for (const field of FIELDS) {
+    if (!(field in raw)) fail(`${label}: missing field "${field}"`);
+  }
+  if (!isText(raw.id)) fail(`${label}: "id" must be a non-empty string`);
+  if (!isTextList(raw.covers)) fail(`${label}: "covers" must be an array of strings`);
+  if (raw.wire !== null && !isText(raw.wire)) fail(`${label}: "wire" must be a string or null`);
+  if (!isText(raw.why) || raw.why.trim().length < MIN_WHY) fail(`${label}: "why" is too short`);
+  if (!Array.isArray(raw.refs) || !raw.refs.every((ref) => typeof ref === 'string')) fail(`${label}: "refs" must be an array`);
+  if (!isText(raw.by) || !isText(raw.at)) fail(`${label}: "by" and "at" must be strings`);
+  if (raw.until !== null && !isDateText(raw.until)) fail(`${label}: "until" must be YYYY-MM-DD or null`);
+  return raw;
+}
+
+const slash = (name) => `${DEVIATIONS_DIR}/${name}`;
+
+// Files of the working tree: path -> Buffer, plus the parsed records.
+export function loadWorkingDeviations(root) {
+  const dir = join(root, DEVIATIONS_DIR);
+  if (!existsSync(dir)) return { files: new Map(), records: [] };
+  const names = readdirSync(dir, { withFileTypes: true }).filter((e) => e.isFile()).map((e) => e.name).sort(cmp);
+  const files = new Map(names.map((name) => [slash(name), readFileSync(join(dir, name))]));
+  const records = [...files]
+    .filter(([path]) => path.endsWith('.json'))
+    .map(([path, buffer]) => ({ path, record: validateRecord(parseJson(buffer.toString('utf8'), path), path) }));
+  return { files, records };
+}
+
+export function loadBaseDeviations(root, commit) {
+  const paths = listAt(root, commit, DEVIATIONS_DIR).sort(cmp);
+  return { files: new Map(paths.map((path) => [path, showAt(root, commit, path)])) };
+}
+
+export const isExpired = (record, today) => record.until !== null && record.until < today;
+
+const slugOf = (text) => text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'judge';
+
+export function createRecord({ covers, wire, from, to, why, refs, by, at, until }) {
+  const digest = createHash('sha256').update(JSON.stringify([covers, wire, from, to, why, by, at])).digest('hex');
+  const stamp = at.slice(0, 10).replaceAll('-', '');
+  return { id: `${stamp}-${slugOf(wire ?? 'judge')}-${digest.slice(0, 8)}`, covers, wire, from, to, why, refs, by, at, until };
+}
+
+// Returns the repository-relative path. Never overwrites a record.
+export function writeRecord(root, record) {
+  const rel = slash(`${record.id}.json`);
+  mkdirSync(dirname(join(root, rel)), { recursive: true });
+  writeFileSync(join(root, rel), stringify(record), { flag: 'wx' });
+  return rel;
+}
+
+function keygen(args, input) {
+  const result = spawnSync('ssh-keygen', args, { input, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] });
+  if (result.error) fail(`cannot run ssh-keygen: ${result.error.message}`);
+  return result;
+}
+
+// SW-23: writes <record>.sig next to the record.
+export function signRecord(recordPath, keyPath) {
+  const result = keygen(['-Y', 'sign', '-f', keyPath, '-n', NAMESPACE, recordPath], undefined);
+  if (result.status !== 0) fail(`ssh-keygen could not sign: ${result.stderr.trim().split('\n')[0]}`);
+}
+
+export const emailOf = (by) => /<([^<>]+)>\s*$/.exec(by)?.[1] ?? by.trim();
+
+export function verifyRecord({ recordPath, signersPath, email }) {
+  const sigPath = `${recordPath}.sig`;
+  if (!existsSync(sigPath) || email === '') return false;
+  const args = ['-Y', 'verify', '-f', signersPath, '-I', email, '-n', NAMESPACE, '-s', sigPath];
+  return keygen(args, readFileSync(recordPath)).status === 0;
+}

@@ -1,0 +1,82 @@
+import { rmSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { createRecord, isDateText, MIN_WHY, signRecord, writeRecord } from './deviations.mjs';
+import { fail } from './errors.mjs';
+import { identity, repoRoot } from './git.mjs';
+import { detectLoosenings, loadBaseState, loadWorkingState, resolveBaseRef } from './judge.mjs';
+import { measureWire } from './measure.mjs';
+import { lockEntry, writeLock } from './state.mjs';
+import { checkValue, normalizeValue } from './values.mjs';
+
+function commonFields(io, root, options) {
+  const why = (options.why ?? '').trim();
+  if (why.length < MIN_WHY) fail(`--why is mandatory and needs at least ${MIN_WHY} characters`);
+  if (options.until !== undefined && !isDateText(options.until)) fail('--until must be a valid date, YYYY-MM-DD');
+  if (Boolean(options.sign) !== (options.key !== undefined)) fail('--sign and --key go together');
+  const refs = (options.refs ?? '').split(',').map((ref) => ref.trim()).filter((ref) => ref !== '');
+  return { why, refs, until: options.until ?? null, by: identity(root), at: new Date().toISOString() };
+}
+
+// Writes the record, and its signature when asked; a failed signature leaves nothing behind.
+function persist(io, root, record, options) {
+  const rel = writeRecord(root, record);
+  if (options.sign) {
+    try {
+      signRecord(join(root, rel), resolve(io.cwd, options.key));
+    } catch (error) {
+      rmSync(join(root, rel), { force: true });
+      throw error;
+    }
+  }
+  return rel;
+}
+
+function currentLock(def, name, lock) {
+  const raw = lockEntry(lock, name);
+  if (raw === undefined || checkValue(def.type, raw) !== null) return null;
+  return normalizeValue(def.type, raw, name);
+}
+
+// SW-19
+function deviateWire(io, root, name, options) {
+  const common = commonFields(io, root, options);
+  const state = loadWorkingState(root);
+  const def = Object.hasOwn(state.config.wires, name) ? state.config.wires[name] : undefined;
+  if (def === undefined) fail(`unknown wire "${name}"`);
+  const to = measureWire(name, def, root);
+  const record = createRecord({
+    ...common, covers: [`lock:${name}`], wire: name, from: currentLock(def, name, state.lock), to,
+  });
+  const rel = persist(io, root, record, options);
+  writeLock(root, { ...state.lock.wires, [name]: to });
+  io.out(`deviation ${record.id} written to ${rel}, lock of ${name} set to the measured value\n`);
+  return 0;
+}
+
+// SW-20
+function deviateJudge(io, root, options) {
+  const ref = resolveBaseRef(options.base, io.env);
+  if (ref === null) fail('deviate --judge needs --base <ref>');
+  const common = commonFields(io, root, options);
+  const working = loadWorkingState(root);
+  const base = loadBaseState(root, ref);
+  const covers = detectLoosenings(root, base, working)
+    .filter((item) => item.coverable && !item.key.startsWith('lock:'))
+    .map((item) => item.key);
+  if (covers.length === 0) fail('no loosening of the judge to cover');
+  const record = createRecord({ ...common, covers, wire: null, from: null, to: null });
+  const rel = persist(io, root, record, options);
+  io.out(`deviation ${record.id} written to ${rel}, covering ${covers.join(', ')}\n`);
+  return 0;
+}
+
+export function runDeviate(io, positionals, options) {
+  const root = repoRoot(io.cwd);
+  if (options.judge) {
+    if (positionals.length > 0) fail('deviate --judge takes no wire name');
+    return deviateJudge(io, root, options);
+  }
+  if (options.base !== undefined) fail('--base is only valid with --judge');
+  if (positionals.length !== 1) fail('deviate needs one wire name, or --judge');
+  return deviateWire(io, root, positionals[0], options);
+}

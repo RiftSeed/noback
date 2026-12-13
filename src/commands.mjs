@@ -4,18 +4,22 @@ import { CONFIG_FILE, LOCK_FILE } from './config.mjs';
 import { evaluate } from './evaluate.mjs';
 import { fail } from './errors.mjs';
 import { repoRoot } from './git.mjs';
+import { loadBaseState, loadWorkingState, resolveBaseRef } from './judge.mjs';
 import { measureWire } from './measure.mjs';
 import { renderAnnotations, renderHuman, renderSummary } from './render.mjs';
 import { buildReport } from './report.mjs';
 import { loadConfig, loadLock, lockEntry, writeLock } from './state.mjs';
+import { todayOf } from './today.mjs';
 import { stringify } from './util.mjs';
 import { normalizeValue, worsening } from './values.mjs';
 
 export function runCheck(io, options) {
   const root = repoRoot(io.cwd);
-  const working = { config: loadConfig(root), lock: loadLock(root) };
-  const result = evaluate({ root, working });
-  const report = buildReport({ root, base: null, result });
+  const working = loadWorkingState(root);
+  const ref = resolveBaseRef(options.base, io.env);
+  const base = ref === null ? null : loadBaseState(root, ref);
+  const result = evaluate({ root, working, base, today: todayOf(io.env) });
+  const report = buildReport({ root, base, result });
   if (options.report) writeFileSync(resolve(io.cwd, options.report), stringify(report));
   if (io.env.GITHUB_STEP_SUMMARY) appendFileSync(io.env.GITHUB_STEP_SUMMARY, renderSummary(result));
   if (options.json) {
