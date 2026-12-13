@@ -3,7 +3,7 @@ import { join, resolve } from 'node:path';
 import { CONFIG_FILE, LOCK_FILE } from './config.mjs';
 import { evaluate } from './evaluate.mjs';
 import { fail } from './errors.mjs';
-import { repoRoot } from './git.mjs';
+import { headCommit, repoRoot } from './git.mjs';
 import { loadBaseState, loadWorkingState, resolveBaseRef } from './judge.mjs';
 import { measureWire } from './measure.mjs';
 import { renderAnnotations, renderHuman, renderSummary } from './render.mjs';
@@ -13,11 +13,27 @@ import { todayOf } from './today.mjs';
 import { stringify } from './util.mjs';
 import { normalizeValue, worsening } from './values.mjs';
 
+const JUDGE_LINE = 'judge: working tree (a change can edit its own judge here; use --base in CI)';
+const isCi = (env) => env.CI !== undefined && env.CI !== '' && env.CI !== 'false';
+
+// SW-15, SW-32: the base, or null when the working tree judges itself.
+function chooseBase(root, options, env) {
+  if (options['no-base'] && options.base !== undefined) fail('--no-base and --base exclude each other');
+  const inCi = isCi(env) && !options['no-base'];
+  const ref = options['no-base'] ? null : resolveBaseRef(options.base, env);
+  if (ref === null) {
+    if (inCi) fail('CI is set and no base is given: a change may not judge itself (use --base <ref>, or --no-base)');
+    return null;
+  }
+  const base = loadBaseState(root, ref);
+  if (inCi && base.commit === headCommit(root)) fail(`CI is set and the base "${ref}" is the HEAD commit: a change may not judge itself`);
+  return base;
+}
+
 export function runCheck(io, options) {
   const root = repoRoot(io.cwd);
   const working = loadWorkingState(root);
-  const ref = resolveBaseRef(options.base, io.env);
-  const base = ref === null ? null : loadBaseState(root, ref);
+  const base = chooseBase(root, options, io.env);
   const result = evaluate({ root, working, base, today: todayOf(io.env) });
   const report = buildReport({ root, base, result });
   if (options.report) writeFileSync(resolve(io.cwd, options.report), stringify(report));
@@ -26,6 +42,7 @@ export function runCheck(io, options) {
     io.out(stringify(report));
     return report.exit;
   }
+  if (base === null) io.out(`${JUDGE_LINE}\n`);
   io.out(renderHuman(result, { color: io.color }));
   if (io.env.GITHUB_STEP_SUMMARY) io.out(renderAnnotations(result));
   return report.exit;

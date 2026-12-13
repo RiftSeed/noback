@@ -6,6 +6,7 @@ import { VERSION } from './version.mjs';
 
 const OPTIONS = {
   base: { type: 'string' },
+  'no-base': { type: 'boolean' },
   report: { type: 'string' },
   json: { type: 'boolean' },
   why: { type: 'string' },
@@ -19,7 +20,7 @@ const OPTIONS = {
 };
 
 const ALLOWED = {
-  check: ['base', 'report', 'json'],
+  check: ['base', 'no-base', 'report', 'json'],
   tighten: [],
   init: [],
   deviate: ['base', 'why', 'until', 'refs', 'sign', 'key', 'judge'],
@@ -30,7 +31,8 @@ const MAX_POSITIONALS = { check: 0, tighten: 0, init: 0, deviate: 1 };
 const USAGE = `usage: safetywire <command> [options]
 
 commands:
-  check [--base <ref>] [--report <file>] [--json]   measure every wire against the lock
+  check [--base <ref> | --no-base] [--report <file>] [--json]
+                                                    measure every wire against the lock
   tighten                                           lock improvements, never loosen
   init                                              write a starter safetywire.json
   deviate <wire> --why <text> [--until D] [--refs a,b] [--sign --key <file>]

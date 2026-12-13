@@ -21,6 +21,7 @@ export function buildReport({ root, base, result, now = new Date() }) {
     timestamp: now.toISOString(),
     head: headCommit(root),
     base: base ? base.commit : null,
+    judge: base ? base.commit : 'working-tree',
     dirty: isDirty(root),
     wires: Object.fromEntries(result.wires.map((wire) => [wire.name, wireEntry(wire)])),
     loosenings: result.loosenings,
