@@ -78,24 +78,23 @@ export function runTighten(io) {
   return worse > 0 ? 1 : 0;
 }
 
+// Written as is, so the keys keep this human order (SW-14).
 const STARTER = {
   version: 1,
-  judge: [],
   approval: { mode: 'record' },
+  judge: [],
   wires: {
     suppressions: {
       type: 'counts',
       better: 'lower',
-      match: { pattern: 'eslint-disable|@ts-ignore|@ts-expect-error|# noqa|type: ignore', in: ['src/**', 'lib/**'] },
+      // The bracket keeps the committed configuration from matching its own pattern.
+      match: { pattern: 'eslint-disabl[e]|@ts-ignor[e]|@ts-expect-erro[r]|# noq[a]|type: ignor[e]', in: ['**'] },
       why: 'A suppression hides a problem instead of fixing it.',
     },
     'skipped-tests': {
       type: 'counts',
       better: 'lower',
-      match: {
-        pattern: '\\.skip\\(|\\bxit\\(|\\bxdescribe\\(|@pytest\\.mark\\.skip|\\bt\\.Skip\\(',
-        in: ['test/**', 'tests/**', '**/*.test.*', '**/*.spec.*', '**/*_test.*'],
-      },
+      match: { pattern: '\\.skip\\(|\\bxit\\(|\\bxdescribe\\(|@pytest\\.mark\\.skip|\\bt\\.Skip\\(', in: ['**'] },
       why: 'A skipped test checks nothing.',
     },
   },
@@ -107,7 +106,7 @@ export function runInit(io) {
   for (const file of [CONFIG_FILE, LOCK_FILE]) {
     if (existsSync(join(root, file))) fail(`${file} already exists, init will not overwrite it`);
   }
-  writeFileSync(join(root, CONFIG_FILE), stringify(STARTER));
+  writeFileSync(join(root, CONFIG_FILE), `${JSON.stringify(STARTER, null, 2)}\n`);
   const config = loadConfig(root);
   const entries = Object.entries(config.wires).map(([name, def]) => [name, measureWire(name, def, root)]);
   writeLock(root, Object.fromEntries(entries));

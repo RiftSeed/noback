@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { cli, config, lockOf, makeRepo, numberRepo, write, wire } from './helpers.mjs';
+import { cli, commitAll, config, lockOf, makeRepo, numberRepo, write, wire } from './helpers.mjs';
 
 const lockText = (repo) => readFileSync(join(repo, 'safetywire.lock.json'), 'utf8');
 
@@ -96,4 +96,31 @@ test('SW-14 init: refuses to overwrite an existing file', () => {
   assert.equal(status, 2);
   assert.match(stderr, /already exists/);
   assert.equal(readFileSync(join(repo, 'safetywire.json'), 'utf8'), before);
+});
+
+test('SW-14 init: both starter wires watch every tracked file', () => {
+  const repo = makeRepo({ 'a.py': 'x = 1  # noqa\n' });
+  cli(repo, ['init']);
+  const cfg = JSON.parse(readFileSync(join(repo, 'safetywire.json'), 'utf8'));
+  for (const def of Object.values(cfg.wires)) assert.deepEqual(def.match.in, ['**']);
+  assert.equal(JSON.parse(lockText(repo)).wires.suppressions['a.py'], 1);
+});
+
+test('SW-14 init: keys are written in a human order while the lock stays sorted', () => {
+  const repo = makeRepo({ 'a.js': 'x\n' });
+  cli(repo, ['init']);
+  const cfg = JSON.parse(readFileSync(join(repo, 'safetywire.json'), 'utf8'));
+  assert.deepEqual(Object.keys(cfg), ['version', 'approval', 'judge', 'wires']);
+  assert.deepEqual(Object.keys(cfg.wires.suppressions), ['type', 'better', 'match', 'why']);
+  assert.deepEqual(Object.keys(cfg.wires.suppressions.match), ['pattern', 'in']);
+  const lockKeys = Object.keys(JSON.parse(lockText(repo)).wires);
+  assert.deepEqual(lockKeys, [...lockKeys].sort());
+});
+
+test('SW-14 init: the starter wires do not count their own configuration once it is committed', () => {
+  const repo = makeRepo({ 'a.js': 'x\n' });
+  assert.equal(cli(repo, ['init']).status, 0);
+  commitAll(repo, 'add safetywire');
+  const { status, stdout } = cli(repo, ['check']);
+  assert.equal(status, 0, stdout);
 });
