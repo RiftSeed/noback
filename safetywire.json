@@ -3,6 +3,16 @@
   "judge": ["scripts/measure/**"],
   "approval": { "mode": "record" },
   "wires": {
+    "dynamic-code": {
+      "type": "counts",
+      "better": "lower",
+      "match": {
+        "pattern": "import\\(|\\beval\\(|new Function",
+        "in": ["src/**", "bin/**"]
+      },
+      "why": "Code built at run time cannot be reviewed.",
+      "refs": ["SW-28"]
+    },
     "network-imports": {
       "type": "counts",
       "better": "lower",
@@ -12,6 +22,13 @@
       },
       "why": "Safetywire must never touch the network.",
       "refs": ["SW-28"]
+    },
+    "requirements": {
+      "type": "set",
+      "better": "higher",
+      "run": "node scripts/measure/requirements.mjs",
+      "why": "A requirement may be added, never silently deleted.",
+      "refs": ["SW-30"]
     },
     "runtime-dependencies": {
       "type": "number",

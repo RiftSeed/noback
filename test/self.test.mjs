@@ -1,9 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { validateConfig } from '../src/config.mjs';
 import { ROOT, cli, commitAll, makeRepo, write } from './helpers.mjs';
+
+const DYNAMIC = /import\(|\beval\(|new Function/;
 
 const read = (rel) => readFileSync(join(ROOT, rel), 'utf8');
 const readJson = (rel) => JSON.parse(read(rel));
@@ -23,6 +26,24 @@ test('SW-27 dependencies: the sources import only node built-ins and the tool it
       assert.ok(specifier.startsWith('node:') || specifier.startsWith('.'), `${file} imports ${specifier}`);
     }
   }
+});
+
+const countDeps = (manifest) => {
+  const repo = makeRepo({ 'package.json': JSON.stringify(manifest) });
+  const script = join(ROOT, 'scripts/measure/runtime-dependencies.mjs');
+  return Number(execFileSync(process.execPath, [script], { cwd: repo, encoding: 'utf8' }).trim());
+};
+
+test('SW-27 dependencies: the measure counts every runtime dependency field', () => {
+  assert.equal(countDeps({}), 0);
+  assert.equal(countDeps({ dependencies: { a: '1' } }), 1);
+  assert.equal(countDeps({
+    dependencies: { a: '1' },
+    optionalDependencies: { b: '1', c: '1' },
+    peerDependencies: { d: '1' },
+    bundledDependencies: ['a', 'e'],
+  }), 6);
+  assert.equal(countDeps({ bundleDependencies: ['x'], devDependencies: { y: '1' } }), 1);
 });
 
 test('SW-27 licence: MIT, copyright 2026 RiftSeed', () => {
@@ -45,6 +66,27 @@ test('SW-28 network: the detector of the network-imports wire catches what it mu
     assert.match(bad, pattern, bad);
   }
   for (const good of ["import fs from 'node:fs';", "import { join } from 'node:path';", 'const prefetched = 1;']) {
+    assert.doesNotMatch(good, pattern, good);
+  }
+});
+
+test('SW-28 network: no source uses a dynamic import, eval or new Function', () => {
+  for (const file of sourceFiles()) {
+    assert.doesNotMatch(read(file), DYNAMIC, file);
+  }
+});
+
+test('SW-28 network: the dynamic-code wire is locked at zero and catches what it must', () => {
+  const def = ownConfig().wires['dynamic-code'];
+  assert.equal(def.type, 'counts');
+  assert.equal(def.better, 'lower');
+  assert.deepEqual(def.match.in, ['src/**', 'bin/**']);
+  assert.deepEqual(readJson('safetywire.lock.json').wires['dynamic-code'], {});
+  const pattern = new RegExp(def.match.pattern);
+  for (const bad of ['await import(x)', 'eval(code)', 'new Function("a")', 'import("y")']) {
+    assert.match(bad, pattern, bad);
+  }
+  for (const good of ["import fs from 'node:fs';", 'const evaluate = 1;', 'medieval(1)']) {
     assert.doesNotMatch(good, pattern, good);
   }
 });
@@ -77,7 +119,10 @@ test('SW-29 traceability: the measure lists an identifier that no title names', 
 test('SW-30 self: safetywire.json holds the repository to SW-27, SW-28 and SW-29', () => {
   const { wires, judge } = ownConfig();
   assert.ok(judge.includes('scripts/measure/**'));
-  assert.deepEqual(Object.keys(wires), ['network-imports', 'runtime-dependencies', 'tests', 'untraced-requirements']);
+  assert.deepEqual(
+    Object.keys(wires),
+    ['dynamic-code', 'network-imports', 'requirements', 'runtime-dependencies', 'tests', 'untraced-requirements'],
+  );
   assert.equal(wires['runtime-dependencies'].type, 'number');
   assert.equal(wires['network-imports'].type, 'counts');
   assert.deepEqual(wires['network-imports'].match.in, ['src/**', 'bin/**']);
@@ -85,6 +130,42 @@ test('SW-30 self: safetywire.json holds the repository to SW-27, SW-28 and SW-29
   for (const name of ['runtime-dependencies', 'network-imports', 'untraced-requirements']) {
     assert.equal(wires[name].better, 'lower', name);
   }
+});
+
+test('SW-30 self: the requirements wire is a set that may only grow, and lists every identifier of SPEC.md', async () => {
+  const def = ownConfig().wires.requirements;
+  assert.equal(def.type, 'set');
+  assert.equal(def.better, 'higher');
+  const { specIds } = await import('../scripts/measure/titles.mjs');
+  assert.deepEqual(readJson('safetywire.lock.json').wires.requirements, specIds(ROOT));
+  const out = execFileSync(process.execPath, [join(ROOT, 'scripts/measure/requirements.mjs')], { cwd: ROOT, encoding: 'utf8' });
+  assert.deepEqual(out.trim().split('\n'), specIds(ROOT));
+});
+
+test('SW-30 self: deleting a requirement line from the specification breaks the requirements wire', () => {
+  const script = join(ROOT, 'scripts/measure/requirements.mjs');
+  const repo = makeRepo({ 'SPEC.md': '- **SW-01** one\n- **SW-02** two\n' });
+  const def = { type: 'set', better: 'higher', run: `node ${script}`, why: 'requirements may only grow' };
+  write(repo, 'safetywire.json', { version: 1, wires: { requirements: def } });
+  write(repo, 'safetywire.lock.json', { version: 1, wires: { requirements: ['SW-01', 'SW-02'] } });
+  assert.equal(cli(repo, ['check']).status, 0);
+  write(repo, 'SPEC.md', '- **SW-01** one\n');
+  assert.equal(cli(repo, ['check']).status, 1);
+});
+
+test('SW-30 self: the workflow runs the copy of the tool from the base commit', () => {
+  const workflow = read('.github/workflows/ci.yml');
+  assert.match(workflow, /^on:\n(?:.*\n)*?\s+pull_request:/m);
+  assert.match(workflow, /^\s+push:/m);
+  assert.match(workflow, /fetch-depth: 0/);
+  assert.match(workflow, /node-version: 22/);
+  assert.match(workflow, /npm test/);
+  assert.match(workflow, /git worktree add \.\.\/judge \$\{\{ github\.event\.pull_request\.base\.sha \}\}/);
+  assert.match(workflow, /node \.\.\/judge\/bin\/safetywire\.mjs check --base \$\{\{ github\.event\.pull_request\.base\.sha \}\} --report safetywire-report\.json/);
+  assert.match(workflow, /git worktree add \.\.\/judge \$\{\{ github\.event\.before \}\}/);
+  assert.match(workflow, /node \.\.\/judge\/bin\/safetywire\.mjs check --base \$\{\{ github\.event\.before \}\} --report safetywire-report\.json/);
+  assert.match(workflow, /upload-artifact/);
+  assert.doesNotMatch(workflow, /node bin\/safetywire\.mjs/);
 });
 
 test('SW-30 self: the lock holds zero dependencies, no network import and no untraced requirement', () => {
@@ -124,6 +205,7 @@ test('SW-25 action: action.yml is a composite action with base and report inputs
   assert.match(action, /using: composite/);
   assert.match(action, /node \$\{\{ github\.action_path \}\}\/bin\/safetywire\.mjs check/);
   assert.match(action, /--base/);
+  assert.ok(action.includes("default: ${{ github.event.pull_request.base.sha || github.event.before }}"));
   assert.match(action, /--report/);
 });
 

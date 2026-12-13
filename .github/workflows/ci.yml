@@ -1,0 +1,32 @@
+name: ci
+on:
+  pull_request:
+  push:
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm test
+      # The judge is the base commit, never the copy under review (SW-30).
+      - name: Safetywire, judged by the base of the pull request
+        if: github.event_name == 'pull_request'
+        run: |
+          git worktree add ../judge ${{ github.event.pull_request.base.sha }}
+          node ../judge/bin/safetywire.mjs check --base ${{ github.event.pull_request.base.sha }} --report safetywire-report.json
+      - name: Safetywire, judged by the commit before the push
+        if: github.event_name == 'push'
+        run: |
+          git worktree add ../judge ${{ github.event.before }}
+          node ../judge/bin/safetywire.mjs check --base ${{ github.event.before }} --report safetywire-report.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: safetywire-report
+          path: safetywire-report.json
+          if-no-files-found: ignore

@@ -2,9 +2,9 @@ name: Safetywire
 description: Stop a change when a measured property of the repository gets worse.
 inputs:
   base:
-    description: Ref whose merge base with HEAD holds the judge. On pull requests it defaults to origin/$GITHUB_BASE_REF.
+    description: Ref whose merge base with HEAD holds the judge. Defaults to the base commit of the pull request, or to the commit before the push.
     required: false
-    default: ''
+    default: ${{ github.event.pull_request.base.sha || github.event.before }}
   report:
     description: Path of the JSON evidence report to write.
     required: false
