@@ -44,6 +44,14 @@ export const repoRoot = (cwd) => git(cwd, ['rev-parse', '--show-toplevel']).trim
 
 export const listTracked = (root) => lines(git(root, ['ls-files', '-z']));
 
+// Tracked entries with their index mode: `ls-files -s -z` gives "<mode> <sha> <stage>\t<path>".
+export function listTrackedEntries(root) {
+  return lines(git(root, ['ls-files', '-s', '-z'])).map((entry) => {
+    const tab = entry.indexOf('\t');
+    return { mode: entry.slice(0, entry.indexOf(' ')), path: entry.slice(tab + 1) };
+  });
+}
+
 export function headCommit(root) {
   const out = gitOrNull(root, ['rev-parse', '--verify', '-q', 'HEAD^{commit}']);
   return out === null ? null : out.trim();

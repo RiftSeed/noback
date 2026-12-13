@@ -53,22 +53,22 @@ test('SW-07 match: globs support ** any depth, * in a segment and ? one char', (
 test('SW-07 match: counts wire yields one count per matching file', () => {
   const root = matchRepo();
   const def = wire({ type: 'counts', better: 'lower', match: { pattern: 'TODO', in: ['src/**/*.js'] } });
-  assert.deepEqual(measureWire('w', def, root), { 'src/a.js': 2, 'src/deep/b.js': 1 });
+  assert.deepEqual(measureWire('w', def, root), { 'src/a.js': 2, 'src/bin.js': 2, 'src/deep/b.js': 1 });
 });
 
 test('SW-07 match: number wire yields the total', () => {
   const root = matchRepo();
   const def = wire({ type: 'number', better: 'lower', match: { pattern: 'TODO', in: ['src/**', 'lib/*'] } });
-  assert.equal(measureWire('w', def, root), 5);
+  assert.equal(measureWire('w', def, root), 7);
 });
 
-test('SW-07 match: binary and untracked files are skipped', async () => {
+test('SW-07 match: untracked files are not searched and a NUL file is', async () => {
   const root = matchRepo();
   const { write } = await import('./helpers.mjs');
   write(root, 'src/untracked.js', 'TODO\n');
   const def = wire({ type: 'counts', better: 'lower', match: { pattern: 'TODO', in: ['src/**'] } });
   const counts = measureWire('w', def, root);
-  assert.equal(counts['src/bin.js'], undefined);
   assert.equal(counts['src/untracked.js'], undefined);
+  assert.equal(counts['src/bin.js'], 2);
   assert.equal(counts['src/a.js'], 2);
 });

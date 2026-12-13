@@ -59,7 +59,6 @@ function validateWire(name, raw) {
     wire.run = raw.run;
   } else {
     if (raw.type === 'set') fail(`${where}: "match" yields counts or a number, not a set`);
-    if (raw.timeout !== undefined) fail(`${where}: "timeout" only applies to run`);
     wire.match = validateMatch(raw.match, `${where}.match`);
   }
   if (raw.timeout !== undefined) {

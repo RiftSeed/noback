@@ -43,7 +43,7 @@ const own = (object, key) => (Object.hasOwn(object, key) ? object[key] : undefin
 const FIELDS = ['type', 'better', 'run', 'match', 'timeout'];
 
 function effectiveField(wire, field) {
-  if (field === 'timeout') return wire.run ? (wire.timeout ?? DEFAULT_TIMEOUT_S) : null;
+  if (field === 'timeout') return wire.timeout ?? DEFAULT_TIMEOUT_S;
   return wire[field] ?? null;
 }
 
