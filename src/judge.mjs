@@ -21,12 +21,13 @@ export function loadBaseState(root, ref) {
   const commit = mergeBase(root, ref);
   const configFile = showAt(root, commit, CONFIG_FILE);
   const lockFile = showAt(root, commit, LOCK_FILE);
-  return {
-    commit,
-    config: configFile ? parseConfig(configFile.toString('utf8'), `${CONFIG_FILE} at base`) : null,
-    lock: lockFile ? parseLock(lockFile.toString('utf8'), `${LOCK_FILE} at base`) : emptyLock(),
-    deviations: loadBaseDeviations(root, commit),
-  };
+  const config = configFile ? parseConfig(configFile.toString('utf8'), `${CONFIG_FILE} at base`) : null;
+  const lock = lockFile ? parseLock(lockFile.toString('utf8'), `${LOCK_FILE} at base`) : emptyLock();
+  // SW-17: a base wire without a base lock entry has nothing to be held to.
+  for (const name of Object.keys(config?.wires ?? {})) {
+    if (lockEntry(lock, name) === undefined) fail(`wire "${name}": no lock entry in the base (run safetywire tighten there)`);
+  }
+  return { commit, config, lock, deviations: loadBaseDeviations(root, commit) };
 }
 
 export function resolveBaseRef(option, env) {
@@ -120,7 +121,7 @@ export function detectLoosenings(root, base, working) {
 
 function signersFile(root, base, directory) {
   const signers = posix.normalize(base.config.approval.signers);
-  if (posix.isAbsolute(signers) || signers.startsWith('..')) fail(`approval.signers "${signers}" must be inside the repository`);
+  if (posix.isAbsolute(signers) || signers.split('/').includes('..')) fail(`approval.signers "${signers}" must be inside the repository`);
   const content = showAt(root, base.commit, signers);
   if (content === null) fail(`approval.signers "${signers}" does not exist in the base`);
   const path = join(directory, 'allowed_signers');
@@ -163,7 +164,7 @@ function pickBaseWire(name, base, working, covered) {
   const preferWorking = useWorking || covered.has(`lock:${name}`);
   const fromBase = lockEntry(base.lock, name);
   const fromTree = lockEntry(working.lock, name);
-  return { name, def, lockRaw: preferWorking ? (fromTree ?? fromBase) : (fromBase ?? fromTree) };
+  return { name, def, lockRaw: preferWorking ? (fromTree ?? fromBase) : fromBase };
 }
 
 // Which definition and lock judge each wire. SW-16: a new wire is judged by the working tree.

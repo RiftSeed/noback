@@ -55,6 +55,7 @@ function deviateWire(io, root, name, options) {
 
 // SW-20
 function deviateJudge(io, root, options) {
+  if (options.until !== undefined) fail('--until is not accepted with --judge');
   const ref = resolveBaseRef(options.base, io.env);
   if (ref === null) fail('deviate --judge needs --base <ref>');
   const common = commonFields(io, root, options);

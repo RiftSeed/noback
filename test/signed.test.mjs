@@ -129,3 +129,43 @@ test('SW-23 deviate --sign: needs a usable --key and leaves nothing behind on fa
   assert.equal(cli(repo, ['deviate', 'n', '--why', REASON, '--sign', '--key', join(tmp(), 'missing')]).status, 2);
   assert.equal(existsSync(join(repo, '.safetywire/deviations')) ? records(repo).length : 0, 0);
 });
+
+function signedAt(key, signers) {
+  const repo = makeRepo({
+    'value.txt': '3\n',
+    [signers]: signerLine('dev@example.com', key),
+    'safetywire.json': config(
+      { n: wire({ type: 'number', better: 'lower', run: 'cat value.txt' }) },
+      { approval: { mode: 'signed', signers } },
+    ),
+    'safetywire.lock.json': lockOf({ n: 3 }),
+  });
+  write(repo, 'value.txt', '5\n');
+  return repo;
+}
+
+test('SW-23 signers path: a file name that merely starts with two dots is accepted', () => {
+  const key = makeKey(tmp(), 'key');
+  const repo = signedAt(key, '..allowed_signers');
+  assert.equal(cli(repo, ['deviate', 'n', '--why', REASON, '--sign', '--key', key.path]).status, 0);
+  const { status, stdout } = verdict(repo);
+  assert.equal(status, 0, stdout);
+});
+
+test('SW-23 signers path: a path with a .. segment or an absolute path is refused', () => {
+  for (const signers of ['../allowed_signers', 'keys/../../allowed_signers', '/etc/allowed_signers']) {
+    const repo = makeRepo({
+      'value.txt': '3\n',
+      'safetywire.json': config(
+        { n: wire({ type: 'number', better: 'lower', run: 'cat value.txt' }) },
+        { approval: { mode: 'signed', signers } },
+      ),
+      'safetywire.lock.json': lockOf({ n: 3 }),
+    });
+    write(repo, 'value.txt', '5\n');
+    cli(repo, ['deviate', 'n', '--why', REASON]);
+    const { status, stderr } = verdict(repo);
+    assert.equal(status, 2, signers);
+    assert.match(stderr, /inside the repository/);
+  }
+});
