@@ -1,0 +1,12 @@
+{
+  "name": "safetywire",
+  "version": "0.1.0",
+  "description": "Quality numbers that can only tighten.",
+  "type": "module",
+  "bin": { "safetywire": "bin/safetywire.mjs" },
+  "files": ["bin", "src", "action.yml", "SPEC.md"],
+  "engines": { "node": ">=22" },
+  "scripts": { "test": "node --test test/" },
+  "license": "MIT",
+  "repository": "github:RiftSeed/safetywire"
+}
