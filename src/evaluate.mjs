@@ -2,7 +2,6 @@ import { isExpired } from './deviations.mjs';
 import { fail } from './errors.mjs';
 import { approvedRecords, coverLoosenings, detectLoosenings, judgedWires } from './judge.mjs';
 import { measureWire } from './measure.mjs';
-import { lockEntry } from './state.mjs';
 import { cmp } from './util.mjs';
 import { checkValue, difference, normalizeValue, worsening } from './values.mjs';
 
