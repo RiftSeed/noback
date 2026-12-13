@@ -1,105 +1,97 @@
-// Human text, step summary and annotations. Plain text, English, no colour
-// unless the caller says the output is a terminal (SW-05, SW-11, SW-25).
+// The human report (SW-05, SW-11): summary, broken wires, loosenings, passing wires.
 export const MAX_LISTED = 20;
 
 const paint = (color, code, text) => (color ? `\u001b[${code}m${text}\u001b[0m` : text);
 const bad = (color) => paint(color, 31, '✖');
 const good = (color) => paint(color, 32, '✔');
+const GAP = '   ';
 
-export function formatValue(type, value) {
-  if (type === 'number') return String(value);
-  if (type === 'set') return `${value.length} items`;
-  const total = Object.values(value).reduce((sum, count) => sum + count, 0);
-  return `${total} in ${Object.keys(value).length} keys`;
+export const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
+
+function entryLines(wire) {
+  const shown = wire.worse.slice(0, MAX_LISTED);
+  const width = Math.max(0, ...shown.filter((e) => e.kind === 'count').map((e) => e.key.length));
+  const lines = shown.map((entry) => {
+    if (entry.kind === 'number') return `    ${entry.lock} → ${entry.value}`;
+    if (entry.kind === 'count') return `    ${entry.key.padEnd(width)}${GAP}${entry.lock} → ${entry.value}`;
+    if (entry.change === 'added') return `    + ${entry.item}${GAP}not in the lock`;
+    return `    - ${entry.item}${GAP}in the lock, missing now`;
+  });
+  const hidden = wire.worse.length - shown.length;
+  if (hidden > 0) lines.push(`    ... and ${hidden} more`);
+  if (wire.worse.length > 1) lines.push(`    total: ${wire.worse.length}`);
+  return lines;
 }
 
-export function entryText(entry) {
-  if (entry.kind === 'number') return `measured ${entry.value}, lock ${entry.lock}`;
-  if (entry.kind === 'count') return `${entry.key}: ${entry.value} (lock ${entry.lock})`;
-  if (entry.change === 'added') return `+ ${entry.item} (not in the lock)`;
-  return `- ${entry.item} (in the lock, missing now)`;
-}
+const expiredLines = (wire) => wire.expired.map(
+  (item) => `    deviation ${item.id} expired on ${item.until}: bring the value back to ${JSON.stringify(item.from)}`,
+);
 
-function worseLines(wire) {
-  if (wire.worse.length === 0) return [];
-  const listed = wire.worse.slice(0, MAX_LISTED).map((entry) => `    ${entryText(entry)}`);
-  const hidden = wire.worse.length - listed.length;
-  if (hidden > 0) listed.push(`    ... and ${hidden} more`);
-  return [...listed, `    total: ${wire.worse.length}`];
-}
-
-function expiredLines(wire) {
-  return wire.expired.map(
-    (item) => `    deviation ${item.id} expired on ${item.until}: bring the value back to ${JSON.stringify(item.from)}`,
-  );
-}
+const deviateCommand = (target) => `safetywire deviate ${target} --why "..."`;
 
 function brokenBlock(wire, color) {
-  const lines = [`${bad(color)} ${wire.name} (${wire.type}, ${wire.better} is better)`];
-  lines.push(...worseLines(wire), ...expiredLines(wire));
-  lines.push(`  why: ${wire.why}`);
-  if (wire.refs.length > 0) lines.push(`  refs: ${wire.refs.join(', ')}`);
-  lines.push(
-    `  fix: bring the value back to the lock (${formatValue(wire.type, wire.lock)}). `
-    + `Loosening is a decision for a person: safetywire deviate ${wire.name} --why "<reason>"`,
-  );
+  const lines = [`${bad(color)} ${wire.name}`, ...entryLines(wire), ...expiredLines(wire), `  why   ${wire.why}`];
+  if (wire.refs.length > 0) lines.push(`  refs  ${wire.refs.join(', ')}`);
+  lines.push(`  fix   Bring it back, or record a decision: ${deviateCommand(wire.name)}`);
   return lines.join('\n');
 }
 
-function passLine(wire, color) {
-  const base = `${good(color)} ${wire.name}: ${formatValue(wire.type, wire.measured)} (lock ${formatValue(wire.type, wire.lock)})`;
-  return wire.verdict === 'improved' ? `${base}, improved, run safetywire tighten` : base;
-}
-
 function looseningFix(loosening) {
-  if (!loosening.coverable) return 'deviation records are append-only: restore the file as it is in the base';
+  if (!loosening.coverable) return 'Restore the file as it is in the base: deviation records are append-only';
   const target = loosening.key.startsWith('lock:') ? loosening.key.slice(5) : '--judge --base <ref>';
-  return `a loosening is a decision for a person: safetywire deviate ${target} --why "<reason>"`;
+  return `Restore it, or record a decision: ${deviateCommand(target)}`;
 }
 
-function looseningBlock(loosening, color) {
-  if (loosening.covered) return `${good(color)} loosening ${loosening.key} covered by ${loosening.covered_by}`;
-  return [`${bad(color)} loosening not covered: ${loosening.key}`, `    ${loosening.message}`, `  fix: ${looseningFix(loosening)}`].join('\n');
+const uncoveredBlock = (loosening, color) => [
+  `${bad(color)} loosening not covered: ${loosening.key}`,
+  `  ${loosening.message}`,
+  `  fix   ${looseningFix(loosening)}`,
+].join('\n');
+
+const invalidLine = (entry) => `! deviation record ${entry.path} is invalid and covers nothing: ${entry.reason}`;
+const IMPROVED = `${GAP}improved: run safetywire tighten`;
+
+function passDetail(wire) {
+  const improved = wire.verdict === 'improved';
+  if (wire.type === 'number') {
+    const sign = wire.better === 'lower' ? '≤' : '≥';
+    return `${wire.measured} ${sign} ${wire.lock}${improved ? IMPROVED : ''}`;
+  }
+  if (wire.type === 'set') {
+    const added = wire.difference?.added.length ?? 0;
+    const removed = wire.difference?.removed.length ?? 0;
+    const notes = [added > 0 ? `${added} added` : null, removed > 0 ? `${removed} removed` : null].filter(Boolean);
+    return [plural(wire.measured.length, 'item'), ...notes].join(', ');
+  }
+  const total = Object.values(wire.measured).reduce((sum, count) => sum + count, 0);
+  return `${total} in ${plural(Object.keys(wire.measured).length, 'file')}${improved ? IMPROVED : ''}`;
+}
+
+function summaryLine(result, broken, uncovered) {
+  const count = result.wires.length;
+  if (broken.length === 0 && uncovered.length === 0) {
+    return `safetywire: all ${plural(count, 'wire')} ${count === 1 ? 'holds' : 'hold'}`;
+  }
+  const tail = uncovered.length > 0 ? `, ${plural(uncovered.length, 'loosening')} not covered` : '';
+  return `safetywire: ${broken.length} of ${plural(count, 'wire')} broken${tail}`;
 }
 
 export function renderHuman(result, { color }) {
   const broken = result.wires.filter((wire) => wire.verdict === 'broken');
   const passing = result.wires.filter((wire) => wire.verdict !== 'broken');
   const uncovered = result.loosenings.filter((l) => !l.covered);
-  const covered = result.loosenings.filter((l) => l.covered);
-  const blocks = [
-    ...broken.map((wire) => brokenBlock(wire, color)),
-    ...uncovered.map((l) => looseningBlock(l, color)),
-    ...result.invalid.map((entry) => `! invalid deviation record ${entry.path}: ${entry.reason}, it covers nothing`),
-    ...passing.map((wire) => passLine(wire, color)),
-    ...covered.map((l) => looseningBlock(l, color)),
+  const width = Math.max(0, ...passing.map((wire) => wire.name.length));
+  const holding = [
+    ...result.loosenings.filter((l) => l.covered)
+      .map((l) => `${good(color)} loosening ${l.key} covered by ${l.covered_by}`),
+    ...passing.map((wire) => `${good(color)} ${wire.name.padEnd(width)}${GAP}${passDetail(wire)}`),
   ];
-  const tally = `safetywire: ${result.wires.length} wires, ${broken.length} broken, ${uncovered.length} loosenings not covered`;
-  return `${[...blocks, tally].join('\n\n').replace(/\n\n(✔)/g, '\n$1')}\n`;
-}
-
-const cell = (value) => {
-  const text = JSON.stringify(value);
-  return (text.length > 80 ? `${text.slice(0, 77)}...` : text).replaceAll('|', '\\|');
-};
-
-// SW-25: a Markdown table for the GitHub step summary.
-export function renderSummary(result) {
-  const rows = result.wires.map(
-    (wire) => `| ${wire.name} | ${wire.verdict} | ${cell(wire.lock)} | ${cell(wire.measured)} |`,
-  );
-  const loose = result.loosenings.map((l) => `- ${l.covered ? 'covered' : 'NOT covered'}: ${l.key}`);
-  const parts = ['## Safetywire', '', '| Wire | Verdict | Lock | Measured |', '| --- | --- | --- | --- |', ...rows, ''];
-  return `${[...parts, ...loose].join('\n')}\n`;
-}
-
-const escapeAnnotation = (text) => text.replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A');
-
-// SW-25: one ::error line per broken wire.
-export function renderAnnotations(result) {
-  const broken = result.wires.filter((wire) => wire.verdict === 'broken');
-  return broken.map((wire) => {
-    const first = wire.worse[0] ? entryText(wire.worse[0]) : expiredLines(wire)[0].trim();
-    return `::error title=safetywire::${escapeAnnotation(`wire "${wire.name}" got worse: ${first}`)}\n`;
-  }).join('');
+  const sections = [
+    summaryLine(result, broken, uncovered),
+    ...broken.map((wire) => brokenBlock(wire, color)),
+    ...uncovered.map((l) => uncoveredBlock(l, color)),
+    ...result.invalid.map(invalidLine),
+    ...(holding.length > 0 ? [holding.join('\n')] : []),
+  ];
+  return `${sections.join('\n\n')}\n`;
 }

@@ -7,7 +7,7 @@ test('SW-05 report: a worse number prints the two numbers', () => {
   const repo = numberRepo({ value: 5, lock: 3 });
   const { status, stdout } = cli(repo, ['check']);
   assert.equal(status, 1);
-  assert.match(stdout, /measured 5, lock 3/);
+  assert.match(stdout, /^ {4}3 → 5$/m);
 });
 
 test('SW-05 report: worse counts print each key with its two counts', () => {
@@ -18,8 +18,8 @@ test('SW-05 report: worse counts print each key with its two counts', () => {
   });
   const { status, stdout } = cli(repo, ['check']);
   assert.equal(status, 1);
-  assert.match(stdout, /a: 4 \(lock 1\)/);
-  assert.doesNotMatch(stdout, /b: 1/);
+  assert.match(stdout, /^ {4}a {3}1 → 4$/m);
+  assert.doesNotMatch(stdout, /^\s+b\b/m);
 });
 
 test('SW-05 report: worse sets print the items added or removed', () => {
@@ -32,8 +32,8 @@ test('SW-05 report: worse sets print the items added or removed', () => {
     'safetywire.lock.json': lockOf({ low: ['a', 'b'], high: ['a', 'b'] }),
   });
   const { stdout } = cli(repo, ['check']);
-  assert.match(stdout, /\+ c \(not in the lock\)/);
-  assert.match(stdout, /- b \(in the lock, missing now\)/);
+  assert.match(stdout, /^ {4}\+ c {3}not in the lock$/m);
+  assert.match(stdout, /^ {4}- b {3}in the lock, missing now$/m);
 });
 
 test('SW-05 report: at most 20 entries are printed and the total is stated', () => {
@@ -116,7 +116,7 @@ test('SW-11 check: a value better than the lock passes and is reported as improv
   const repo = numberRepo({ value: 2, lock: 3 });
   const { status, stdout } = cli(repo, ['check']);
   assert.equal(status, 0);
-  assert.match(stdout, /✔ n: 2 \(lock 3\), improved, run safetywire tighten/);
+  assert.match(stdout, /^✔ n {3}2 ≤ 3 {3}improved: run safetywire tighten$/m);
 });
 
 test('SW-11 output: broken wires come first with why, refs and a fix line', () => {
@@ -132,11 +132,9 @@ test('SW-11 output: broken wires come first with why, refs and a fix line', () =
   const brokenAt = stdout.indexOf('✖ z');
   const passAt = stdout.indexOf('✔ a');
   assert.ok(brokenAt >= 0 && passAt > brokenAt, stdout);
-  assert.match(stdout, /why: Keep it small\./);
-  assert.match(stdout, /refs: REQ-7, REQ-8/);
-  assert.match(stdout, /fix: bring the value back/);
-  assert.match(stdout, /decision for a person/);
-  assert.match(stdout, /safetywire deviate z --why/);
+  assert.match(stdout, /^ {2}why {3}Keep it small\.$/m);
+  assert.match(stdout, /^ {2}refs {2}REQ-7, REQ-8$/m);
+  assert.match(stdout, /^ {2}fix {3}Bring it back, or record a decision: safetywire deviate z --why "\.\.\."$/m);
 });
 
 test('SW-11 output: no colour codes when stdout is not a TTY or NO_COLOR is set', () => {
@@ -153,4 +151,60 @@ test('SW-11 check: runs from the repository root even in a subdirectory', () => 
   const repo = numberRepo({ value: 3, lock: 3 });
   write(repo, 'sub/keep.txt', 'x');
   assert.equal(cli(`${repo}/sub`, ['check']).status, 0);
+});
+
+const EXACT = `safetywire: 1 of 3 wires broken, 1 loosening not covered
+
+✖ suppressions
+    src/cart/total.ts   0 → 1
+  why   A suppression hides a problem instead of fixing it.
+  refs  REQ-7
+  fix   Bring it back, or record a decision: safetywire deviate suppressions --why "..."
+
+✖ loosening not covered: lock:suppressions
+  the lock entry is weaker than in the base
+  fix   Restore it, or record a decision: safetywire deviate suppressions --why "..."
+
+✔ page-weight-kb   487 ≤ 500   improved: run safetywire tighten
+✔ tests            5 items, 3 added
+`;
+
+test('SW-11 output: the report has the summary, broken wires, loosenings and passing wires in that shape', () => {
+  const repo = makeRepo({
+    'sup.json': '{"src/cart/total.ts": 1}\n',
+    'tests.txt': 'a\nb\nc\nd\ne\n',
+    'safetywire.json': config({
+      suppressions: wire({
+        type: 'counts', better: 'lower', run: 'cat sup.json', why: 'A suppression hides a problem instead of fixing it.', refs: ['REQ-7'],
+      }),
+      tests: wire({ type: 'set', better: 'higher', run: 'cat tests.txt' }),
+      'page-weight-kb': wire({ type: 'number', better: 'lower', run: 'echo 487' }),
+    }),
+    'safetywire.lock.json': lockOf({ suppressions: {}, tests: ['a', 'b'], 'page-weight-kb': 500 }),
+  });
+  write(repo, 'safetywire.lock.json', lockOf({ suppressions: { 'src/cart/total.ts': 1 }, tests: ['a', 'b'], 'page-weight-kb': 500 }));
+  const { status, stdout } = cli(repo, ['check', '--base', 'main']);
+  assert.equal(status, 1);
+  assert.equal(stdout, EXACT);
+});
+
+test('SW-11 output: all wires hold, and counts are pluralised', () => {
+  const repo = makeRepo({
+    'safetywire.json': config({
+      a: wire({ type: 'number', better: 'lower', run: 'echo 1' }),
+      b: wire({ type: 'counts', better: 'lower', run: 'echo \'{"x": 2}\'' }),
+      c: wire({ type: 'number', better: 'higher', run: 'echo 9' }),
+    }),
+    'safetywire.lock.json': lockOf({ a: 1, b: { x: 2 }, c: 9 }),
+  });
+  assert.equal(
+    cli(repo, ['check']).stdout,
+    'judge: working tree (a change can edit its own judge here; use --base in CI)\n'
+    + 'safetywire: all 3 wires hold\n\n✔ a   1 ≤ 1\n✔ b   2 in 1 file\n✔ c   9 ≥ 9\n',
+  );
+  const one = makeRepo({
+    'safetywire.json': config({ a: wire({ type: 'number', better: 'lower', run: 'echo 2' }) }),
+    'safetywire.lock.json': lockOf({ a: 1 }),
+  });
+  assert.match(cli(one, ['check']).stdout, /^safetywire: 1 of 1 wire broken$/m);
 });

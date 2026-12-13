@@ -24,7 +24,7 @@ test('SW-15 base: the judge is the merge base and the working tree is only measu
   assert.equal(cli(repo, ['check']).status, 0, 'without a base the weakened lock is the judge');
   const { status, stdout } = againstMain(repo);
   assert.equal(status, 1);
-  assert.match(stdout, /measured 5, lock 3/);
+  assert.match(stdout, /3 → 5/);
   assert.match(stdout, /lock:n/);
 });
 
