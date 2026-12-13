@@ -54,6 +54,7 @@ export function cleanEnv(extra = {}) {
   }
   delete env.NO_COLOR;
   delete env.SAFETYWIRE_TODAY;
+  delete env.CI;
   return { ...env, ...extra };
 }
 
@@ -78,4 +79,18 @@ export function numberRepo({ value = 3, lock = 3, better = 'lower', extra = {} }
     'safetywire.json': config({ n: wire({ type: 'number', better, run: 'cat value.txt' }) }, extra),
     'safetywire.lock.json': lockOf({ n: lock }),
   });
+}
+
+export const matchWire = (pattern, globs, fields = {}) =>
+  wire({ type: 'number', better: 'lower', match: { pattern, in: globs }, ...fields });
+
+// A repo on main with one match wire locked at `lock`, then a feature branch checked out.
+export function matchRepo(files, pattern, globs, lock, fields = {}) {
+  const repo = makeRepo({
+    ...files,
+    'safetywire.json': config({ t: matchWire(pattern, globs, fields) }),
+    'safetywire.lock.json': lockOf({ t: lock }),
+  });
+  git(repo, 'checkout', '-q', '-b', 'feature');
+  return repo;
 }
