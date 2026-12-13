@@ -1,5 +1,6 @@
 import { rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { digestOfItem, digestValue } from './cover.mjs';
 import { createRecord, isDateText, MIN_WHY, signRecord, writeRecord } from './deviations.mjs';
 import { fail } from './errors.mjs';
 import { identity, repoRoot } from './git.mjs';
@@ -45,7 +46,7 @@ function deviateWire(io, root, name, options) {
   if (def === undefined) fail(`unknown wire "${name}"`);
   const to = measureWire(name, def, root);
   const record = createRecord({
-    ...common, covers: [`lock:${name}`], wire: name, from: currentLock(def, name, state.lock), to,
+    ...common, covers: [{ item: `lock:${name}`, digest: digestValue(to) }], wire: name, from: currentLock(def, name, state.lock), to,
   });
   const rel = persist(io, root, record, options);
   writeLock(root, { ...state.lock.wires, [name]: to });
@@ -63,11 +64,11 @@ function deviateJudge(io, root, options) {
   const base = loadBaseState(root, ref);
   const covers = detectLoosenings(root, base, working)
     .filter((item) => item.coverable && !item.key.startsWith('lock:'))
-    .map((item) => item.key);
+    .map((item) => ({ item: item.key, digest: digestOfItem(item.key, working, root) }));
   if (covers.length === 0) fail('no loosening of the judge to cover');
   const record = createRecord({ ...common, covers, wire: null, from: null, to: null });
   const rel = persist(io, root, record, options);
-  io.out(`deviation ${record.id} written to ${rel}, covering ${covers.join(', ')}\n`);
+  io.out(`deviation ${record.id} written to ${rel}, covering ${covers.map((entry) => entry.item).join(', ')}\n`);
   return 0;
 }
 

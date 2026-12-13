@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { DEVIATIONS_DIR, onlyKeys, requireObject } from './config.mjs';
 import { fail } from './errors.mjs';
 import { listAt, showAt } from './git.mjs';
-import { cmp, parseJson, stringify } from './util.mjs';
+import { cmp, isPlainObject, parseJson, stringify } from './util.mjs';
 
 const FIELDS = ['id', 'covers', 'wire', 'from', 'to', 'why', 'refs', 'by', 'at', 'until'];
 const NAMESPACE = 'safetywire';
@@ -18,7 +18,10 @@ export function isDateText(text) {
 }
 
 const isText = (value) => typeof value === 'string' && value.trim() !== '';
-const isTextList = (value) => Array.isArray(value) && value.every(isText);
+const isCover = (entry) => {
+  if (!isPlainObject(entry) || Object.keys(entry).sort().join() !== 'digest,item') return false;
+  return isText(entry.item) && isText(entry.digest);
+};
 
 export function validateRecord(raw, label) {
   requireObject(raw, label);
@@ -27,7 +30,9 @@ export function validateRecord(raw, label) {
     if (!(field in raw)) fail(`${label}: missing field "${field}"`);
   }
   if (!isText(raw.id)) fail(`${label}: "id" must be a non-empty string`);
-  if (!isTextList(raw.covers)) fail(`${label}: "covers" must be an array of strings`);
+  if (!Array.isArray(raw.covers) || !raw.covers.every(isCover)) {
+    fail(`${label}: "covers" must be an array of { item, digest } entries`);
+  }
   if (raw.wire !== null && !isText(raw.wire)) fail(`${label}: "wire" must be a string or null`);
   if (!isText(raw.why) || raw.why.trim().length < MIN_WHY) fail(`${label}: "why" is too short`);
   if (!Array.isArray(raw.refs) || !raw.refs.every((ref) => typeof ref === 'string')) fail(`${label}: "refs" must be an array`);

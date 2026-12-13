@@ -1,11 +1,9 @@
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, posix } from 'node:path';
-import {
-  CONFIG_FILE, DEFAULT_TIMEOUT_S, LOCK_FILE, emptyLock, parseConfig, parseLock,
-} from './config.mjs';
-import { emailOf, loadBaseDeviations, loadWorkingDeviations, verifyRecord } from './deviations.mjs';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { CONFIG_FILE, LOCK_FILE, emptyLock, parseConfig, parseLock } from './config.mjs';
+import { loadBaseDeviations, loadWorkingDeviations } from './deviations.mjs';
 import { fail } from './errors.mjs';
+import { changedFields } from './fields.mjs';
 import { globToRegex, matchesAny } from './glob.mjs';
 import { changedSince, mergeBase, showAt } from './git.mjs';
 import { loadConfig, loadLock, lockEntry } from './state.mjs';
@@ -41,16 +39,6 @@ export function resolveBaseRef(option, env) {
 
 const loosening = (key, message, coverable = true) => ({ key, message, coverable });
 const own = (object, key) => (Object.hasOwn(object, key) ? object[key] : undefined);
-const FIELDS = ['type', 'better', 'run', 'match', 'timeout'];
-
-function effectiveField(wire, field) {
-  if (field === 'timeout') return wire.timeout ?? DEFAULT_TIMEOUT_S;
-  return wire[field] ?? null;
-}
-
-const changedFields = (before, after) =>
-  FIELDS.filter((field) => !deepEqual(effectiveField(before, field), effectiveField(after, field)));
-
 function lockLoosening(name, wire, baseLock, workLock) {
   const before = lockEntry(baseLock, name);
   if (before === undefined || checkValue(wire.type, before) !== null) return null;
@@ -59,7 +47,7 @@ function lockLoosening(name, wire, baseLock, workLock) {
   if (checkValue(wire.type, after) !== null) return loosening(`lock:${name}`, `the lock entry of "${name}" is not a ${wire.type} value`);
   const worse = worsening(wire.type, wire.better, normalizeValue(wire.type, after, name), normalizeValue(wire.type, before, name));
   if (worse.length === 0) return null;
-  return loosening(`lock:${name}`, `the lock entry of "${name}" is weaker than in the base`);
+  return loosening(`lock:${name}`, 'the lock entry is weaker than in the base');
 }
 
 function wireLoosenings(base, working) {
@@ -117,42 +105,6 @@ export function detectLoosenings(root, base, working) {
     ...wireLoosenings(base, working), ...settingLoosenings(base, working), ...judgeFileLoosenings(root, base),
   ] : [];
   return [...fromConfig, ...alteredRecords(root, base, working)].sort((a, b) => cmp(a.key, b.key));
-}
-
-function signersFile(root, base, directory) {
-  const signers = posix.normalize(base.config.approval.signers);
-  if (posix.isAbsolute(signers) || signers.split('/').includes('..')) fail(`approval.signers "${signers}" must be inside the repository`);
-  const content = showAt(root, base.commit, signers);
-  if (content === null) fail(`approval.signers "${signers}" does not exist in the base`);
-  const path = join(directory, 'allowed_signers');
-  writeFileSync(path, content);
-  return path;
-}
-
-
-// SW-21, SW-23: records that are new in the working tree and satisfy the base's approval mode.
-export function approvedRecords(root, base, working) {
-  const fresh = working.deviations.records.filter((entry) => !base.deviations.files.has(entry.path));
-  const mode = base.config?.approval.mode ?? 'record';
-  if (mode === 'record') return fresh.map((entry) => entry.record).sort((a, b) => cmp(a.id, b.id));
-  if (fresh.length === 0) return [];
-  const directory = mkdtempSync(join(tmpdir(), 'safetywire-'));
-  try {
-    const signersPath = signersFile(root, base, directory);
-    const ok = fresh.filter((entry) => verifyRecord({
-      recordPath: join(root, entry.path), signersPath, email: emailOf(entry.record.by),
-    }));
-    return ok.map((entry) => entry.record).sort((a, b) => cmp(a.id, b.id));
-  } finally {
-    rmSync(directory, { recursive: true, force: true });
-  }
-}
-
-export function coverLoosenings(loosenings, approved) {
-  return loosenings.map((item) => {
-    const record = item.coverable ? approved.find((r) => r.covers.includes(item.key)) : undefined;
-    return { ...item, covered: record !== undefined, covered_by: record ? record.id : null };
-  });
 }
 
 function pickBaseWire(name, base, working, covered) {

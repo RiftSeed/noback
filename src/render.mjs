@@ -70,6 +70,7 @@ export function renderHuman(result, { color }) {
   const blocks = [
     ...broken.map((wire) => brokenBlock(wire, color)),
     ...uncovered.map((l) => looseningBlock(l, color)),
+    ...result.invalid.map((entry) => `! invalid deviation record ${entry.path}: ${entry.reason}, it covers nothing`),
     ...passing.map((wire) => passLine(wire, color)),
     ...covered.map((l) => looseningBlock(l, color)),
   ];

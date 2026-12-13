@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { copyFileSync, existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { cli, config, lockOf, makeRepo, tmp, write, wire } from './helpers.mjs';
+import { cli, commitAll, config, git, lockOf, makeRepo, tmp, write, wire } from './helpers.mjs';
 
 const REASON = 'accepted for the migration';
 
@@ -168,4 +168,24 @@ test('SW-23 signers path: a path with a .. segment or an absolute path is refuse
     assert.equal(status, 2, signers);
     assert.match(stderr, /inside the repository/);
   }
+});
+
+test('SW-34 signed: a signed record merged earlier, copied with its signature, covers nothing', () => {
+  const key = makeKey(tmp(), 'key');
+  const repo = signedRepo(key);
+  const dir = join(repo, '.safetywire/deviations');
+  cli(repo, ['deviate', 'n', '--why', REASON, '--sign', '--key', key.path]);
+  commitAll(repo, 'accept 5, signed');
+  write(repo, 'value.txt', '3\n');
+  write(repo, 'safetywire.lock.json', lockOf({ n: 3 }));
+  commitAll(repo, 'tighten back to 3');
+  git(repo, 'checkout', '-q', '-b', 'attack');
+  write(repo, 'value.txt', '5\n');
+  write(repo, 'safetywire.lock.json', lockOf({ n: 5 }));
+  const name = records(repo).find((entry) => entry.endsWith('.json'));
+  copyFileSync(join(dir, name), join(dir, 'y.json'));
+  copyFileSync(join(dir, `${name}.sig`), join(dir, 'y.json.sig'));
+  const { status, stdout } = verdict(repo);
+  assert.equal(status, 1, stdout);
+  assert.match(stdout, /y\.json[^\n]*its id differs from its file name/);
 });

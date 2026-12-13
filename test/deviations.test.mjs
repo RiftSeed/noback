@@ -21,7 +21,7 @@ test('SW-19 deviate: writes a complete record and sets the lock to the measured 
   assert.equal(record.wire, 'n');
   assert.equal(record.from, 3);
   assert.equal(record.to, 5);
-  assert.deepEqual(record.covers, ['lock:n']);
+  assert.deepEqual(record.covers.map((entry) => entry.item), ['lock:n']);
   assert.deepEqual(record.refs, ['REQ-1', 'REQ-2']);
   assert.equal(record.until, '2099-01-01');
   assert.equal(record.why, REASON);
@@ -83,7 +83,7 @@ test('SW-20 deviate --judge: one record covers every loosening that is not a loc
   const all = records(repo);
   assert.equal(all.length, 1);
   assert.deepEqual(
-    all[0].covers,
+    all[0].covers.map((entry) => entry.item),
     ['approval', 'judge:scripts/measure/x.mjs', 'wire-changed:n', 'wire-removed:t'],
   );
   assert.equal(all[0].wire, null);

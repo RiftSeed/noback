@@ -24,6 +24,7 @@ export function buildReport({ root, base, result, now = new Date() }) {
     judge: base ? base.commit : 'working-tree',
     dirty: isDirty(root),
     wires: Object.fromEntries(result.wires.map((wire) => [wire.name, wireEntry(wire)])),
+    invalid_records: result.invalid,
     loosenings: result.loosenings,
     deviations: result.deviations,
     exit: result.exit,

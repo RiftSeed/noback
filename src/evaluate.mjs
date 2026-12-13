@@ -1,6 +1,7 @@
 import { isExpired } from './deviations.mjs';
 import { fail } from './errors.mjs';
-import { approvedRecords, coverLoosenings, detectLoosenings, judgedWires } from './judge.mjs';
+import { approvedRecords, coverLoosenings } from './cover.mjs';
+import { detectLoosenings, judgedWires } from './judge.mjs';
 import { measureWire } from './measure.mjs';
 import { cmp } from './util.mjs';
 import { checkValue, difference, normalizeValue, worsening } from './values.mjs';
@@ -45,17 +46,17 @@ function applyExpiry(wires, records, today) {
 
 const inForce = (records, today) => records
   .filter((record) => !isExpired(record, today))
-  .map(({ id, wire, covers, until, why }) => ({ id, wire, covers, until, why }))
+  .map(({ id, wire, covers, until, why }) => ({ id, wire, covers: covers.map((entry) => entry.item), until, why }))
   .sort((a, b) => cmp(a.id, b.id));
 
 export function evaluate({ root, working, base, today }) {
-  const approved = base ? approvedRecords(root, base, working) : [];
+  const { approved, invalid } = base ? approvedRecords(root, base, working) : { approved: [], invalid: [] };
   const found = base ? detectLoosenings(root, base, working) : [];
-  const loosenings = coverLoosenings(found, approved);
+  const loosenings = coverLoosenings(found, approved, working, root);
   const measured = judgedWires(working, base, loosenings)
     .map(({ name, def, lockRaw }) => evaluateWire(root, name, def, lockRaw));
   const records = working.deviations.records.map((entry) => entry.record);
   const wires = applyExpiry(measured, records, today);
   const failing = wires.some((wire) => wire.verdict === 'broken') || loosenings.some((item) => !item.covered);
-  return { wires, loosenings, deviations: inForce(records, today), exit: failing ? 1 : 0 };
+  return { wires, loosenings, invalid, deviations: inForce(records, today), exit: failing ? 1 : 0 };
 }
