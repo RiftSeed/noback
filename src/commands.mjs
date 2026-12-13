@@ -1,0 +1,95 @@
+import { appendFileSync, existsSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { CONFIG_FILE, LOCK_FILE } from './config.mjs';
+import { evaluate } from './evaluate.mjs';
+import { fail } from './errors.mjs';
+import { repoRoot } from './git.mjs';
+import { measureWire } from './measure.mjs';
+import { renderAnnotations, renderHuman, renderSummary } from './render.mjs';
+import { buildReport } from './report.mjs';
+import { loadConfig, loadLock, lockEntry, writeLock } from './state.mjs';
+import { stringify } from './util.mjs';
+import { normalizeValue, worsening } from './values.mjs';
+
+export function runCheck(io, options) {
+  const root = repoRoot(io.cwd);
+  const working = { config: loadConfig(root), lock: loadLock(root) };
+  const result = evaluate({ root, working });
+  const report = buildReport({ root, base: null, result });
+  if (options.report) writeFileSync(resolve(io.cwd, options.report), stringify(report));
+  if (io.env.GITHUB_STEP_SUMMARY) appendFileSync(io.env.GITHUB_STEP_SUMMARY, renderSummary(result));
+  if (options.json) {
+    io.out(stringify(report));
+    return report.exit;
+  }
+  io.out(renderHuman(result, { color: io.color }));
+  if (io.env.GITHUB_STEP_SUMMARY) io.out(renderAnnotations(result));
+  return report.exit;
+}
+
+function tightenOne(name, def, lockRaw, measured) {
+  if (lockRaw === undefined) return { kept: measured, line: `locked ${name} at its measured value`, worse: false };
+  const lock = normalizeValue(def.type, lockRaw, `wire "${name}": lock entry`);
+  if (worsening(def.type, def.better, measured, lock).length > 0) {
+    return { kept: lockRaw, line: `worse ${name}: left untouched, loosening is a decision for a person`, worse: true };
+  }
+  return { kept: measured, line: `tightened ${name}`, worse: false };
+}
+
+// SW-12: measure everything first so a measure error writes nothing.
+export function runTighten(io) {
+  const root = repoRoot(io.cwd);
+  const config = loadConfig(root);
+  const lock = loadLock(root);
+  const names = Object.keys(config.wires);
+  const measured = names.map((name) => measureWire(name, config.wires[name], root));
+  const wires = { ...lock.wires };
+  const lines = [];
+  let worse = 0;
+  names.forEach((name, index) => {
+    const step = tightenOne(name, config.wires[name], lockEntry(lock, name), measured[index]);
+    wires[name] = step.kept;
+    lines.push(step.line);
+    if (step.worse) worse += 1;
+  });
+  writeLock(root, wires);
+  io.out(`${lines.join('\n')}\n`);
+  return worse > 0 ? 1 : 0;
+}
+
+const STARTER = {
+  version: 1,
+  judge: [],
+  approval: { mode: 'record' },
+  wires: {
+    suppressions: {
+      type: 'counts',
+      better: 'lower',
+      match: { pattern: 'eslint-disable|@ts-ignore|@ts-expect-error|# noqa|type: ignore', in: ['src/**', 'lib/**'] },
+      why: 'A suppression hides a problem instead of fixing it.',
+    },
+    'skipped-tests': {
+      type: 'counts',
+      better: 'lower',
+      match: {
+        pattern: '\\.skip\\(|\\bxit\\(|\\bxdescribe\\(|@pytest\\.mark\\.skip|\\bt\\.Skip\\(',
+        in: ['test/**', 'tests/**', '**/*.test.*', '**/*.spec.*', '**/*_test.*'],
+      },
+      why: 'A skipped test checks nothing.',
+    },
+  },
+};
+
+// SW-14
+export function runInit(io) {
+  const root = repoRoot(io.cwd);
+  for (const file of [CONFIG_FILE, LOCK_FILE]) {
+    if (existsSync(join(root, file))) fail(`${file} already exists, init will not overwrite it`);
+  }
+  writeFileSync(join(root, CONFIG_FILE), stringify(STARTER));
+  const config = loadConfig(root);
+  const entries = Object.entries(config.wires).map(([name, def]) => [name, measureWire(name, def, root)]);
+  writeLock(root, Object.fromEntries(entries));
+  io.out(`wrote ${CONFIG_FILE} and ${LOCK_FILE}\n`);
+  return 0;
+}

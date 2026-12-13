@@ -1,0 +1,27 @@
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { CONFIG_FILE, LOCK_FILE, emptyLock, parseConfig, parseLock } from './config.mjs';
+import { fail } from './errors.mjs';
+import { stringify } from './util.mjs';
+
+export function readOptional(root, rel) {
+  const path = join(root, rel);
+  return existsSync(path) ? readFileSync(path, 'utf8') : null;
+}
+
+export function loadConfig(root) {
+  const text = readOptional(root, CONFIG_FILE);
+  if (text === null) fail(`${CONFIG_FILE} not found (run safetywire init)`);
+  return parseConfig(text);
+}
+
+export function loadLock(root) {
+  const text = readOptional(root, LOCK_FILE);
+  return text === null ? emptyLock() : parseLock(text);
+}
+
+export const lockEntry = (lock, name) => (Object.hasOwn(lock.wires, name) ? lock.wires[name] : undefined);
+
+export function writeLock(root, wires) {
+  writeFileSync(join(root, LOCK_FILE), stringify({ version: 1, wires }));
+}
