@@ -64,9 +64,19 @@ export function mergeBase(root, ref) {
   return git(root, ['merge-base', 'HEAD', ref]).trim();
 }
 
-// File content at a commit as a Buffer, or null when the path does not exist there.
-export const showAt = (root, commit, path) =>
-  gitOrNull(root, ['cat-file', 'blob', `${commit}:${path}`], { buffer: true });
+// SW-15: file content at a commit as a Buffer, or null only when the path does not
+// exist there. An unreadable commit or tree, or any other git failure, throws.
+export function showAt(root, commit, path) {
+  git(root, ['cat-file', '-e', `${commit}^{commit}`]);
+  const entries = lines(git(root, ['ls-tree', '-z', commit, '--', path])).map((entry) => {
+    const tab = entry.indexOf('\t');
+    const [, type, sha] = entry.slice(0, tab).split(' ');
+    return { type, sha, name: entry.slice(tab + 1) };
+  });
+  const found = entries.find((entry) => entry.name === path && entry.type === 'blob');
+  if (found === undefined) return null;
+  return git(root, ['cat-file', 'blob', found.sha], { buffer: true });
+}
 
 export const listAt = (root, commit, dir) =>
   lines(git(root, ['ls-tree', '-r', '-z', '--name-only', commit, '--', dir]));
