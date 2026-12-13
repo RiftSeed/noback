@@ -1,0 +1,24 @@
+{
+  "at": "2026-12-13T23:54:48.108Z",
+  "by": "RiftSeed <noreply@riftseed.com>",
+  "covers": [
+    {
+      "digest": "ce48d3105914b6e44c071e87c391e19a55df10ffc53e7cdf109eab5dfe22ff3a",
+      "item": "judge:scripts/measure/requirements.mjs"
+    },
+    {
+      "digest": "02d34f9def2b8f983aca606496555b9ac8924016be42b085332bec46785dd67b",
+      "item": "judge:scripts/measure/runtime-dependencies.mjs"
+    }
+  ],
+  "from": null,
+  "id": "20261213-judge-c770d24c",
+  "refs": [
+    "SW-27",
+    "SW-30"
+  ],
+  "to": null,
+  "until": null,
+  "why": "the dependency measure counts every field and a requirements measure is added",
+  "wire": null
+}
