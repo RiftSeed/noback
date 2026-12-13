@@ -89,6 +89,7 @@ export function validateConfig(raw) {
   if (raw.version !== 1) fail(`${CONFIG_FILE}: "version" must be 1`);
   const judge = raw.judge === undefined ? [] : stringList(raw.judge, 'judge');
   const wires = requireObject(raw.wires, 'wires');
+  if (Object.keys(wires).length === 0) fail('wires: a configuration needs at least one wire');
   const entries = Object.keys(wires).map((name) => {
     if (name === '__proto__') fail('wire name "__proto__" is not allowed');
     return [name, validateWire(name, wires[name])];
