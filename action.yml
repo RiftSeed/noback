@@ -1,0 +1,24 @@
+name: Safetywire
+description: Stop a change when a measured property of the repository gets worse.
+inputs:
+  base:
+    description: Ref whose merge base with HEAD holds the judge. On pull requests it defaults to origin/$GITHUB_BASE_REF.
+    required: false
+    default: ''
+  report:
+    description: Path of the JSON evidence report to write.
+    required: false
+    default: ''
+runs:
+  using: composite
+  steps:
+    - name: Run safetywire check
+      shell: bash
+      env:
+        SW_BASE: ${{ inputs.base }}
+        SW_REPORT: ${{ inputs.report }}
+      run: |
+        args=()
+        if [ -n "$SW_BASE" ]; then args+=(--base "$SW_BASE"); fi
+        if [ -n "$SW_REPORT" ]; then args+=(--report "$SW_REPORT"); fi
+        node ${{ github.action_path }}/bin/safetywire.mjs check "${args[@]}"

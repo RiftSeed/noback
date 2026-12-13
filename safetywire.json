@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "judge": ["scripts/measure/**"],
+  "approval": { "mode": "record" },
+  "wires": {
+    "network-imports": {
+      "type": "counts",
+      "better": "lower",
+      "match": {
+        "pattern": "['\"](?:node:)?(?:http2?|https|net|dgram|tls|dns)(?:/\\w+)?['\"]|\\bfetch\\s*\\(",
+        "in": ["src/**", "bin/**"]
+      },
+      "why": "Safetywire must never touch the network.",
+      "refs": ["SW-28"]
+    },
+    "runtime-dependencies": {
+      "type": "number",
+      "better": "lower",
+      "run": "node scripts/measure/runtime-dependencies.mjs",
+      "why": "A dependency is code nobody here reviewed.",
+      "refs": ["SW-27"]
+    },
+    "tests": {
+      "type": "set",
+      "better": "higher",
+      "run": "node scripts/measure/list-tests.mjs",
+      "why": "A test may be added, never silently removed.",
+      "refs": ["SW-30"]
+    },
+    "untraced-requirements": {
+      "type": "set",
+      "better": "lower",
+      "run": "node scripts/measure/untraced-requirements.mjs",
+      "why": "Every requirement must be named by a test.",
+      "refs": ["SW-29"]
+    }
+  }
+}
