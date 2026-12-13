@@ -1,0 +1,78 @@
+import { execFileSync } from 'node:child_process';
+import { SafetywireError, fail } from './errors.mjs';
+import { sortedUnique } from './util.mjs';
+
+const MAX_BUFFER = 256 * 1024 * 1024;
+
+function reason(error) {
+  if (error.code === 'ENOENT') return 'git is not installed';
+  const stderr = String(error.stderr ?? '').trim().split('\n')[0];
+  return stderr || error.message.split('\n')[0];
+}
+
+function runGit(cwd, args, buffer) {
+  return execFileSync('git', args, {
+    cwd,
+    encoding: buffer ? 'buffer' : 'utf8',
+    maxBuffer: MAX_BUFFER,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+}
+
+// Throws on any git failure (SW-09: a git failure is an error).
+export function git(cwd, args, { buffer = false } = {}) {
+  try {
+    return runGit(cwd, args, buffer);
+  } catch (error) {
+    throw new SafetywireError(`git ${args[0]} failed: ${reason(error)}`, { cause: error });
+  }
+}
+
+// Returns null only when git ran and exited non-zero; a missing git still throws.
+export function gitOrNull(cwd, args, { buffer = false } = {}) {
+  try {
+    return runGit(cwd, args, buffer);
+  } catch (error) {
+    if (typeof error.status === 'number') return null;
+    throw new SafetywireError(`git ${args[0]} failed: ${reason(error)}`, { cause: error });
+  }
+}
+
+const lines = (text) => text.split('\0').filter((entry) => entry !== '');
+
+export const repoRoot = (cwd) => git(cwd, ['rev-parse', '--show-toplevel']).trim();
+
+export const listTracked = (root) => lines(git(root, ['ls-files', '-z']));
+
+export function headCommit(root) {
+  const out = gitOrNull(root, ['rev-parse', '--verify', '-q', 'HEAD^{commit}']);
+  return out === null ? null : out.trim();
+}
+
+export const isDirty = (root) => git(root, ['status', '--porcelain']).trim() !== '';
+
+export function mergeBase(root, ref) {
+  if (ref.startsWith('-')) fail(`invalid base ref "${ref}"`);
+  return git(root, ['merge-base', 'HEAD', ref]).trim();
+}
+
+// File content at a commit as a Buffer, or null when the path does not exist there.
+export const showAt = (root, commit, path) =>
+  gitOrNull(root, ['cat-file', 'blob', `${commit}:${path}`], { buffer: true });
+
+export const listAt = (root, commit, dir) =>
+  lines(git(root, ['ls-tree', '-r', '-z', '--name-only', commit, '--', dir]));
+
+// Tracked changes against the commit plus untracked files, sorted.
+export function changedSince(root, commit) {
+  const changed = lines(git(root, ['diff', '--name-only', '-z', '--no-renames', commit]));
+  const untracked = lines(git(root, ['ls-files', '--others', '--exclude-standard', '-z']));
+  return sortedUnique([...changed, ...untracked]);
+}
+
+export function identity(root) {
+  const email = (gitOrNull(root, ['config', 'user.email']) ?? '').trim();
+  const name = (gitOrNull(root, ['config', 'user.name']) ?? '').trim();
+  if (email === '') fail('git identity missing: set user.email (and user.name)');
+  return name === '' ? `<${email}>` : `${name} <${email}>`;
+}
