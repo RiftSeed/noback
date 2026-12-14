@@ -211,7 +211,7 @@ test('NB-11 output: all ratchets hold, and counts are pluralised', () => {
   assert.equal(
     cli(repo, ['check']).stdout,
     'judge: working tree (a change can edit its own judge here; use --base in CI)\n'
-    + 'noback: all 3 ratchets hold\n\n✔ a   1 ≤ 1\n✔ b   2 in 1 file\n✔ c   9 ≥ 9\n',
+    + 'noback: all 3 ratchets hold\n\n✔ a   1 ≤ 1\n✔ b   2 in 1 key\n✔ c   9 ≥ 9\n',
   );
   const one = makeRepo({
     'noback.json': config({ a: ratchet({ type: 'number', better: 'lower', run: 'echo 2' }) }),

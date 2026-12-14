@@ -4,17 +4,18 @@ import { CONFIG_FILE, LOCK_FILE, validateConfig } from './config.mjs';
 import { escapeText as esc } from './escape.mjs';
 import { evaluate } from './evaluate.mjs';
 import { fail } from './errors.mjs';
-import { headCommit, repoRoot } from './git.mjs';
+import { headCommit, repoRoot, trackedPaths } from './git.mjs';
 import { assertJudgeReaches, loadBaseState, loadWorkingState, resolveBaseRef } from './judge.mjs';
 import { measureRatchet } from './measure.mjs';
-import { renderHuman } from './render.mjs';
+import { goneKeys, hasFileKeys } from './moved.mjs';
+import { brief, renderHuman } from './render.mjs';
 import { assertCleanStart, trackedState } from './tree.mjs';
 import { renderAnnotations, renderSummary } from './summary.mjs';
 import { buildReport } from './report.mjs';
 import { loadConfig, loadLock, lockEntry, writeLock } from './state.mjs';
 import { todayOf } from './today.mjs';
 import { stringify } from './util.mjs';
-import { normalizeValue, worsening } from './values.mjs';
+import { isSame, normalizeValue, worsening } from './values.mjs';
 
 const JUDGE_LINE = 'judge: working tree (a change can edit its own judge here; use --base in CI)';
 const ADOPTION_LINE = 'judge: working tree (the base has no noback.json)';
@@ -58,13 +59,16 @@ export function runCheck(io, options) {
   return report.exit;
 }
 
-function tightenOne(name, def, lockRaw, measured) {
+function tightenOne(root, name, def, lockRaw, measured) {
   if (lockRaw === undefined) return { kept: measured, line: `locked ${esc(name)} at its measured value`, worse: false };
   const lock = normalizeValue(def.type, lockRaw, `ratchet "${name}": lock entry`);
-  if (worsening(def.type, def.better, measured, lock).length > 0) {
+  if (worsening(def.type, def.better, measured, lock, goneKeys(hasFileKeys(def), lock, root)).length > 0) {
     return { kept: lockRaw, line: `worse ${esc(name)}: left untouched, loosening is a decision for a person`, worse: true };
   }
-  return { kept: measured, line: `tightened ${esc(name)}`, worse: false };
+  // NB-40: "tightened" only when the lock moved.
+  if (isSame(measured, lock)) return { kept: measured, line: `unchanged ${esc(name)}`, worse: false };
+  const fileKeys = hasFileKeys(def);
+  return { kept: measured, line: `tightened ${esc(name)}: ${brief(def.type, lock, fileKeys)} → ${brief(def.type, measured, fileKeys)}`, worse: false };
 }
 
 // NB-12: measure everything first so a measure error writes nothing.
@@ -78,7 +82,7 @@ export function runTighten(io) {
   const lines = [];
   let worse = 0;
   names.forEach((name, index) => {
-    const step = tightenOne(name, config.ratchets[name], lockEntry(lock, name), measured[index]);
+    const step = tightenOne(root, name, config.ratchets[name], lockEntry(lock, name), measured[index]);
     ratchets[name] = step.kept;
     lines.push(step.line);
     if (step.worse) worse += 1;
@@ -110,17 +114,23 @@ const STARTER = {
   },
 };
 
+const INIT_NEXT = 'next: commit both files, then run "noback check --base <your main branch>" on every change';
+
 // NB-14
 export function runInit(io) {
   const root = repoRoot(io.cwd);
   for (const file of [CONFIG_FILE, LOCK_FILE]) {
     if (existsSync(join(root, file))) fail(`${file} already exists, init will not overwrite it`);
   }
+  // NB-40: in an empty repository the starter globs reach nothing, and the reason is not the globs.
+  if (trackedPaths(root).length === 0) fail('git tracks no file here yet: add your files (git add), then run noback init');
   // Measure first: a failed measure must leave no file behind.
   const config = validateConfig(STARTER);
   const entries = Object.entries(config.ratchets).map(([name, def]) => [name, measureRatchet(name, def, root)]);
   writeFileSync(join(root, CONFIG_FILE), `${JSON.stringify(STARTER, null, 2)}\n`);
   writeLock(root, Object.fromEntries(entries));
-  io.out(`wrote ${CONFIG_FILE} and ${LOCK_FILE}\n`);
+  const width = Math.max(...entries.map(([name]) => name.length));
+  const values = entries.map(([name, value]) => `  ${name.padEnd(width)}   ${brief(config.ratchets[name].type, value, true)}`);
+  io.out(`wrote ${CONFIG_FILE} and ${LOCK_FILE}\n\n${values.join('\n')}\n\n${INIT_NEXT}\n`);
   return 0;
 }

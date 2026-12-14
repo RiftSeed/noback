@@ -1,6 +1,7 @@
 // The human report (NB-05, NB-11): summary, slipped ratchets, loosenings, passing ratchets.
 // Whatever comes from the repository is escaped before it is printed (NB-36).
 import { escapeText as esc } from './escape.mjs';
+import { movedAmount } from './moved.mjs';
 
 export const MAX_LISTED = 20;
 
@@ -10,6 +11,11 @@ const good = (color) => paint(color, 32, '✔');
 const GAP = '   ';
 
 export const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
+
+// NB-39: why a deleted file did not pay for the rises (lower), or was not made up for (higher).
+const movedLine = ({ better, moved }) => (better === 'lower'
+  ? `deleted files held ${moved.freed}, the rises add up to ${moved.taken}`
+  : `deleted files held ${moved.freed}, the other files rose by ${moved.taken}`);
 
 function entryLines(ratchet) {
   const shown = ratchet.worse.slice(0, MAX_LISTED);
@@ -23,6 +29,7 @@ function entryLines(ratchet) {
   const hidden = ratchet.worse.length - shown.length;
   if (hidden > 0) lines.push(`    ... and ${hidden} more`);
   if (ratchet.worse.length > 1) lines.push(`    total: ${ratchet.worse.length}`);
+  if (ratchet.moved && ratchet.worse.length > 0) lines.push(`    ${movedLine(ratchet)}`);
   return lines;
 }
 
@@ -55,6 +62,15 @@ const uncoveredBlock = (loosening, color) => [
 const invalidLine = (entry) => `! deviation record ${esc(entry.path)} is invalid and covers nothing: ${esc(entry.reason)}`;
 const IMPROVED = `${GAP}improved: run noback tighten`;
 
+// One line for a value: a number, the size of a set, or a total and where it sits.
+// Only a `match` ratchet is known to have files for keys (NB-39).
+export function brief(type, value, fileKeys) {
+  if (type === 'number') return String(value);
+  if (type === 'set') return plural(value.length, 'item');
+  const total = Object.values(value).reduce((sum, count) => sum + count, 0);
+  return `${total} in ${plural(Object.keys(value).length, fileKeys ? 'file' : 'key')}`;
+}
+
 function passDetail(ratchet) {
   const improved = ratchet.verdict === 'improved';
   if (ratchet.type === 'number') {
@@ -67,8 +83,9 @@ function passDetail(ratchet) {
     const notes = [added > 0 ? `${added} added` : null, removed > 0 ? `${removed} removed` : null].filter(Boolean);
     return [plural(ratchet.measured.length, 'item'), ...notes].join(', ');
   }
-  const total = Object.values(ratchet.measured).reduce((sum, count) => sum + count, 0);
-  return `${total} in ${plural(Object.keys(ratchet.measured).length, 'file')}${improved ? IMPROVED : ''}`;
+  const amount = movedAmount(ratchet.moved);
+  const moved = amount > 0 ? `, ${amount} moved from deleted files` : '';
+  return `${brief('counts', ratchet.measured, ratchet.fileKeys)}${moved}${improved ? IMPROVED : ''}`;
 }
 
 function summaryLine(result, slipped, uncovered) {
@@ -92,6 +109,10 @@ export function renderHuman(result, { color }) {
   ];
   const notes = result.ratchets.flatMap((ratchet) => ratchet.not_searched
     .map((path) => `note  ${esc(ratchet.name)}: submodule not searched: ${esc(path)}`));
+  // NB-40: a deviation with an end date is a deadline, so it is shown until it lapses.
+  const dated = result.deviations.filter((item) => item.until !== null && item.until !== undefined)
+    .map((item) => `note  deviation ${esc(item.id)} on ${item.ratchet ? esc(item.ratchet) : 'the judge'} ends on ${item.until}: ${esc(item.why)}`);
+  notes.push(...dated);
   const sections = [
     summaryLine(result, slipped, uncovered),
     ...slipped.map((ratchet) => slippedBlock(ratchet, color)),

@@ -19,6 +19,19 @@ npx noback init      # writes noback.json with two starter ratchets, and locks t
 npx noback check     # run it in CI on every change
 ```
 
+`init` measures the repository as it is today and tells you what it found:
+
+```
+wrote noback.json and noback.lock.json
+
+  suppressions    12 in 5 files
+  skipped-tests   3 in 2 files
+
+next: commit both files, then run "noback check --base <your main branch>" on every change
+```
+
+From that moment a change that adds one more is stopped, and says where:
+
 ```
 noback: 1 of 3 ratchets slipped
 
@@ -41,7 +54,7 @@ A measurement is any command that prints a value, or a built-in pattern match th
 | Shape | Example | "One direction" means |
 |---|---|---|
 | `number` | page weight, build time budget, open TODOs | never above (or never below) the lock |
-| `counts` | suppressions per file, lint errors per rule | never above the lock for any key, so a problem cannot be moved to another file |
+| `counts` | suppressions per file, lint errors per rule | never above the lock for any key, so a problem cannot be moved to another file; a renamed, split or merged file is not a slip |
 | `set` | the list of tests, the list of skipped tests | items may only be added (or only removed) |
 
 ```json
@@ -132,6 +145,7 @@ A measure that exits with an error, a typo in the configuration, a missing lock 
 The line to remember: a `match` ratchet runs no code of the change, so the change cannot lie to it. A `run` ratchet is as honest as the command it runs.
 
 - It must be run from a copy the change cannot edit: a released version, or the base commit. A tool run from the tree under review can be rewritten by that tree.
+- For per-file counts measured with `match`, a file that git no longer tracks frees what the lock held for it, and other files may take it. Noback cannot tell a moved file from a deleted one and an unrelated change of the same size, nor from a file moved to where no glob reaches. What it guarantees then is the total against the lock, over the files the globs reach. Whatever is better than the lock is slack that such a change can spend: run `tighten` after every improvement.
 - It measures only what the globs and commands cover. Code moved outside a glob is no longer measured; prefer broad globs.
 - A `match` ratchet runs no code of the change. A `run` ratchet does: it is as honest as the command it runs and the files that command reads. List those files under `judge`, so that editing one is a loosening.
 - A step that executes code of the change before the check (a build, the tests) can alter what the check will measure. Run the check first, or in a job of its own.

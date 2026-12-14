@@ -29,15 +29,31 @@ const ALLOWED = {
 
 const MAX_POSITIONALS = { check: 0, tighten: 0, init: 0, deviate: 1 };
 
-const USAGE = `usage: noback <command> [options]
+// NB-40
+const USAGE = `noback: what got better does not go back
 
-commands:
-  check [--base <ref> | --no-base] [--report <file>] [--json]
-                                                    measure every ratchet against the lock
-  tighten                                           lock improvements, never loosen
-  init                                              write a starter noback.json
-  deviate <ratchet> --why <text> [--until D] [--refs a,b] [--sign --key <file>]
-  deviate --judge --base <ref> --why <text>         record a decision of a person
+A ratchet is a measurement and the one direction it may move.
+The rules are in noback.json, the values they are held to in noback.lock.json.
+
+  noback init
+      write a starter noback.json with two ratchets, and lock them
+  noback check [--base <ref> | --no-base] [--report <file>] [--json]
+      measure every ratchet and compare it with the lock;
+      with --base, the rules and the lock are read from that commit (use it in CI)
+  noback tighten
+      lower the lock to what is measured now; it never loosens
+  noback deviate <ratchet> --why <text> [--until YYYY-MM-DD] [--refs a,b]
+      accept a worse value as the decision of a person, on record
+  noback deviate --judge --base <ref> --why <text>
+      accept a change to the rules themselves, on record
+  both forms of deviate: --sign --key <file> signs the record
+
+exit status
+  0  every ratchet holds
+  1  a ratchet slipped, or a rule was loosened without a record
+  2  an error; an error never counts as a pass
+
+docs: https://github.com/RiftSeed/noback
 `;
 
 function parse(argv) {
@@ -68,7 +84,7 @@ function dispatch(argv, io) {
     return 0;
   }
   if (command === undefined) fail('no command given, try: noback check');
-  if (!(command in ALLOWED)) fail(`unknown command "${command}"`);
+  if (!Object.hasOwn(ALLOWED, command)) fail(`unknown command "${command}" (commands: ${Object.keys(ALLOWED).join(', ')}; see noback --help)`);
   checkOptions(command, values, rest);
   if (command === 'check') return runCheck(io, values);
   if (command === 'tighten') return runTighten(io);

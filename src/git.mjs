@@ -41,7 +41,15 @@ export function gitOrNull(cwd, args, { buffer = false } = {}) {
 
 const lines = (text) => text.split('\0').filter((entry) => entry !== '');
 
-export const repoRoot = (cwd) => git(cwd, ['rev-parse', '--show-toplevel']).trim();
+// NB-40: the commonest first error gets its own words.
+export function repoRoot(cwd) {
+  try {
+    return runGit(cwd, ['rev-parse', '--show-toplevel'], false).trim();
+  } catch (error) {
+    if (/not a git repository/i.test(String(error.stderr ?? ''))) fail('this directory is not inside a git repository (run git init, or move into one)');
+    throw new NobackError(`git rev-parse failed: ${reason(error)}`, { cause: error });
+  }
+}
 
 // A path from git: its bytes, and the text used for globs, keys and display (NB-07).
 const pathEntry = (bytes) => ({ bytes, path: pathText(bytes) });
@@ -97,7 +105,10 @@ export function resolveCommit(root, ref, { exact = false } = {}) {
   if (ref.startsWith('-')) fail(`invalid base ref "${ref}"`);
   if (exact && !refExists(root, ref)) fail(`the base ref ${ref} does not exist`);
   const target = exact ? ref : refOf(root, ref);
-  return git(root, ['rev-parse', '--verify', '--end-of-options', `${target}^{commit}`]).trim();
+  const commit = gitOrNull(root, ['rev-parse', '--verify', '--quiet', '--end-of-options', `${target}^{commit}`]);
+  // NB-40: a shallow clone is the usual reason in CI.
+  if (commit === null) fail(`the base "${ref}" is not a commit, a branch or a tag of this repository (in CI a shallow clone does not have it: clone the full history)`);
+  return commit.trim();
 }
 
 // `merge-base --is-ancestor` answers with its exit status: 0 yes, 1 no, anything else is a failure.

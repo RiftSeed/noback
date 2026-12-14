@@ -5,6 +5,7 @@ import { fail } from './errors.mjs';
 import { changedFields } from './fields.mjs';
 import { compileGlob, matchesAny } from './glob.mjs';
 import { changedSince, isAncestorOfHead, listAt, resolveCommit, showAt, trackedPaths } from './git.mjs';
+import { goneKeys, hasFileKeys } from './moved.mjs';
 import { underRoot } from './paths.mjs';
 import { loadConfig, loadLock, lockEntry } from './state.mjs';
 import { cmp, deepEqual, sortedUnique } from './util.mjs';
@@ -59,18 +60,20 @@ export function resolveBaseRef(option, env) {
 
 const loosening = (key, message, coverable = true) => ({ key, message, coverable });
 const own = (object, key) => (Object.hasOwn(object, key) ? object[key] : undefined);
-function lockLoosening(name, ratchet, baseLock, workLock) {
+function lockLoosening(root, name, ratchet, baseLock, workLock) {
   const before = lockEntry(baseLock, name);
   if (before === undefined || checkValue(ratchet.type, before) !== null) return null;
   const after = lockEntry(workLock, name);
   if (after === undefined) return loosening(`lock:${name}`, `the lock entry of "${name}" was removed`);
   if (checkValue(ratchet.type, after) !== null) return loosening(`lock:${name}`, `the lock entry of "${name}" is not a ${ratchet.type} value`);
-  const worse = worsening(ratchet.type, ratchet.better, normalizeValue(ratchet.type, after, name), normalizeValue(ratchet.type, before, name));
+  const held = normalizeValue(ratchet.type, before, name);
+  // NB-39: the lock of a change may follow a moved file.
+  const worse = worsening(ratchet.type, ratchet.better, normalizeValue(ratchet.type, after, name), held, goneKeys(hasFileKeys(ratchet), held, root));
   if (worse.length === 0) return null;
   return loosening(`lock:${name}`, 'the lock entry is weaker than in the base');
 }
 
-function ratchetLoosenings(base, working) {
+function ratchetLoosenings(root, base, working) {
   const found = [];
   for (const name of Object.keys(base.config.ratchets)) {
     const before = base.config.ratchets[name];
@@ -81,7 +84,7 @@ function ratchetLoosenings(base, working) {
     }
     const fields = changedFields(before, after);
     if (fields.length > 0) found.push(loosening(`ratchet-changed:${name}`, `ratchet "${name}" changed: ${fields.join(', ')}`));
-    const weaker = lockLoosening(name, before, base.lock, working.lock);
+    const weaker = lockLoosening(root, name, before, base.lock, working.lock);
     if (weaker) found.push(weaker);
   }
   return found;
@@ -125,7 +128,7 @@ function alteredRecords(root, base, working) {
 // NB-17
 export function detectLoosenings(root, base, working) {
   const fromConfig = base.config ? [
-    ...ratchetLoosenings(base, working), ...settingLoosenings(base, working), ...judgeFileLoosenings(root, base),
+    ...ratchetLoosenings(root, base, working), ...settingLoosenings(base, working), ...judgeFileLoosenings(root, base),
   ] : [];
   return [...fromConfig, ...alteredRecords(root, base, working)].sort((a, b) => cmp(a.key, b.key));
 }

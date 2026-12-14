@@ -10,6 +10,8 @@ const ratchetEntry = (ratchet) => ({
   lock: ratchet.lock,
   measured: ratchet.measured,
   difference: ratchet.difference,
+  // NB-39: present only where something moved, so every other entry reads as before.
+  ...(ratchet.moved ? { moved: ratchet.moved } : {}),
   expired: ratchet.expired,
   not_searched: ratchet.not_searched,
 });

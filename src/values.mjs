@@ -87,10 +87,33 @@ export function normalizeValue(type, raw, label) {
 
 const own = (object, key) => (Object.hasOwn(object, key) ? object[key] : 0);
 
-function worseCounts(better, value, lock) {
+const NONE = new Set();
+const sum = (numbers) => numbers.reduce((total, number) => total + number, 0);
+
+function countEntries(value, lock) {
   const keys = sortedUnique([...Object.keys(value), ...Object.keys(lock)]);
-  const entries = keys.map((key) => ({ kind: 'count', key, lock: own(lock, key), value: own(value, key) }));
-  return entries.filter((e) => (better === 'lower' ? e.value > e.lock : e.value < e.lock));
+  return keys.map((key) => ({ kind: 'count', key, lock: own(lock, key), value: own(value, key) }));
+}
+
+// NB-39: what the keys of deleted files held, and what the other keys took in the same change.
+// `taken` counts every rise with `lower`, and the rises of the files that still exist with `higher`.
+export function movedCounts(better, value, lock, gone = NONE) {
+  const entries = countEntries(value, lock);
+  const freed = sum(entries.filter((e) => gone.has(e.key) && e.value < e.lock).map((e) => e.lock - e.value));
+  if (freed === 0) return null;
+  const rises = entries.filter((e) => e.value > e.lock && (better === 'lower' || !gone.has(e.key)));
+  return { freed, taken: sum(rises.map((e) => e.value - e.lock)) };
+}
+
+function worseCounts(better, value, lock, gone) {
+  const entries = countEntries(value, lock);
+  const moved = movedCounts(better, value, lock, gone);
+  if (better === 'lower') {
+    const rises = entries.filter((e) => e.value > e.lock);
+    return moved && moved.taken <= moved.freed ? [] : rises;
+  }
+  const falls = entries.filter((e) => e.value < e.lock);
+  return moved && moved.taken >= moved.freed ? falls.filter((e) => !gone.has(e.key)) : falls;
 }
 
 function worseSet(better, value, lock) {
@@ -103,13 +126,13 @@ function worseSet(better, value, lock) {
 }
 
 // NB-04, NB-05: what got worse, empty when the ratchet holds.
-export function worsening(type, better, value, lock) {
+export function worsening(type, better, value, lock, gone = NONE) {
   if (type === 'number') {
     const worse = better === 'lower' ? value > lock : value < lock;
     return worse ? [{ kind: 'number', lock, value }] : [];
   }
   if (type === 'set') return worseSet(better, value, lock);
-  return worseCounts(better, value, lock);
+  return worseCounts(better, value, lock, gone);
 }
 
 export const isSame = (a, b) => deepEqual(a, b);

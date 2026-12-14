@@ -42,12 +42,14 @@ function currentLock(def, name, lock) {
 // NB-33: what the decision replaces is the lock entry the working tree holds before it is rewritten.
 const wasOfLock = (lock, name) => (lockEntry(lock, name) === undefined ? ABSENT : digestValue(lockEntry(lock, name)));
 
+const NEXT = 'next: commit the record and noback.lock.json together with the change\n';
+
 // NB-19
 function deviateRatchet(io, root, name, options) {
   const common = commonFields(io, root, options);
   const state = loadWorkingState(root);
   const def = Object.hasOwn(state.config.ratchets, name) ? state.config.ratchets[name] : undefined;
-  if (def === undefined) fail(`unknown ratchet "${name}"`);
+  if (def === undefined) fail(`unknown ratchet "${name}" (ratchets: ${Object.keys(state.config.ratchets).join(', ')})`);
   const to = measureRatchet(name, def, root);
   const record = createRecord({
     ...common,
@@ -56,7 +58,7 @@ function deviateRatchet(io, root, name, options) {
   });
   const rel = persist(io, root, record, options);
   writeLock(root, { ...state.lock.ratchets, [name]: to });
-  io.out(`deviation ${esc(record.id)} written to ${esc(rel)}, lock of ${esc(name)} set to the measured value\n`);
+  io.out(`deviation ${esc(record.id)} written to ${esc(rel)}, lock of ${esc(name)} set to the measured value\n${NEXT}`);
   return 0;
 }
 

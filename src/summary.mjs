@@ -1,5 +1,6 @@
 // GitHub step summary and annotations (NB-25). Repository text is escaped (NB-36).
 import { escapeAnnotation, escapeSummary } from './escape.mjs';
+import { movedAmount } from './moved.mjs';
 
 export function entryText(entry) {
   if (entry.kind === 'number') return `measured ${entry.value}, lock ${entry.lock}`;
@@ -33,8 +34,11 @@ export function renderSummary(result) {
     (ratchet) => `| ${escapeSummary(ratchet.name)} | ${ratchet.verdict} | ${cell(ratchet.lock)} | ${cell(ratchet.measured)} |`,
   );
   const loose = result.loosenings.map((l) => `- ${l.covered ? 'covered' : 'NOT covered'}: ${escapeSummary(l.key)}`);
+  // NB-39: a pass that rests on a moved file says so.
+  const moved = result.ratchets.filter((ratchet) => ratchet.verdict !== 'slipped' && movedAmount(ratchet.moved) > 0)
+    .map((ratchet) => `- ${escapeSummary(ratchet.name)}: ${movedAmount(ratchet.moved)} moved from deleted files`);
   const parts = ['## Noback', '', '| Ratchet | Verdict | Lock | Measured |', '| --- | --- | --- | --- |', ...rows, ''];
-  return `${[...parts, ...loose].join('\n')}\n`;
+  return `${[...parts, ...loose, ...moved].join('\n')}\n`;
 }
 
 export function renderAnnotations(result) {

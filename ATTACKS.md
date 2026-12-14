@@ -30,6 +30,8 @@ A new way in is the most useful report this project can receive. Open an issue w
 | An empty configuration | Nothing to check, exit 0 | NB-10 |
 | A new ratchet whose command rewrites the tree | Later measures saw a doctored tree | NB-38 |
 | A measure that rewrites a file and a later one that puts it back | Only the start and the end were compared | NB-38 |
+| A plain `git mv` of a file that holds matches | Read as a new file getting worse: a false alarm that teaches people to record decisions without reading them | NB-39 |
+| A sparse checkout, or a tracked file removed from the working tree only | The first form of NB-39 took a missing file for a deleted one: every file left out paid for new matches | NB-39 |
 | The tool run from the commit under review | The change edited the tool | NB-30 |
 | A test inside a block comment | Its title still counted | NB-29 |
 | A file name with a line break and `::error::` | Forged lines in the CI log and summary | NB-36 |
@@ -41,4 +43,4 @@ Editing, deleting or replacing a record that exists in the base. A signature fro
 
 ## Open by design
 
-These are the limits listed in [SPEC.md](SPEC.md) under "What Noback cannot guarantee". The last re-attack showed one of them in practice: a test file of the change, loaded by a `run` measure of this repository, rewrote another measure and put it back. The check after every measure now catches that form; a process that times its edits between two checks would not be caught. The short form: a `match` ratchet runs no code of the change, so the change cannot lie to it; a `run` ratchet is as honest as the command it runs; and nothing here replaces branch protection or review.
+These are the limits listed in [SPEC.md](SPEC.md) under "What Noback cannot guarantee". The last re-attack showed one of them in practice: a test file of the change, loaded by a `run` measure of this repository, rewrote another measure and put it back. The check after every measure now catches that form; a process that times its edits between two checks would not be caught. Since NB-39 a deleted file frees its count for other files: a file moved to where no glob reaches, or slack that was never tightened, can pay for new matches, and what holds is the total against the lock. The short form: a `match` ratchet runs no code of the change, so the change cannot lie to it; a `run` ratchet is as honest as the command it runs; and nothing here replaces branch protection or review.

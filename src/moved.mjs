@@ -1,0 +1,27 @@
+// NB-39: on a `counts` ratchet measured with `match` a key is a file, so a deleted file can be told
+// from a cleaned one. What deleted files held may move to other files: a rename, a split or a
+// merge is not a slip, and the total still cannot get worse.
+import { listTrackedEntries } from './git.mjs';
+
+const NONE = new Set();
+const trackedByRoot = new Map();
+
+export const hasFileKeys = (def) => Boolean(def.match) && def.type === 'counts';
+
+// One listing per run: no measure may change what git tracks (NB-38).
+function trackedPaths(root) {
+  if (!trackedByRoot.has(root)) trackedByRoot.set(root, new Set(listTrackedEntries(root).map((entry) => entry.path)));
+  return trackedByRoot.get(root);
+}
+
+// The keys of `lock` that git no longer tracks. A tracked file that is only missing from the
+// working tree (a sparse checkout, an unstaged removal) is not deleted, and frees nothing.
+export function goneKeys(fileKeys, lock, root) {
+  const keys = fileKeys ? Object.keys(lock) : [];
+  if (keys.length === 0) return NONE;
+  const tracked = trackedPaths(root);
+  return new Set(keys.filter((key) => !tracked.has(key)));
+}
+
+// How much moved, for the output: the smaller of what was freed and what was taken.
+export const movedAmount = (moved) => (moved ? Math.min(moved.freed, moved.taken) : 0);

@@ -3,15 +3,18 @@ import { fail } from './errors.mjs';
 import { approvedRecords, coverLoosenings } from './cover.mjs';
 import { detectLoosenings, judgedRatchets } from './judge.mjs';
 import { measureDetailed } from './measure.mjs';
+import { goneKeys, hasFileKeys } from './moved.mjs';
 import { assertUnchanged, trackedState } from './tree.mjs';
 import { cmp } from './util.mjs';
-import { checkValue, difference, normalizeValue, worsening } from './values.mjs';
+import { checkValue, difference, movedCounts, normalizeValue, worsening } from './values.mjs';
 
 export function evaluateRatchet(root, name, def, lockRaw) {
   if (lockRaw === undefined) fail(`ratchet "${name}": no lock entry (run noback tighten)`);
   const lock = normalizeValue(def.type, lockRaw, `ratchet "${name}": lock entry`);
   const { value: measured, notSearched } = measureDetailed(name, def, root);
-  const worse = worsening(def.type, def.better, measured, lock);
+  const fileKeys = hasFileKeys(def);
+  const gone = goneKeys(fileKeys, lock, root);
+  const worse = worsening(def.type, def.better, measured, lock, gone);
   const changed = difference(def.type, measured, lock);
   return {
     name,
@@ -22,6 +25,8 @@ export function evaluateRatchet(root, name, def, lockRaw) {
     lock,
     measured,
     worse,
+    fileKeys,
+    moved: fileKeys ? movedCounts(def.better, measured, lock, gone) : null,
     expired: [],
     not_searched: notSearched,
     difference: changed,
@@ -30,17 +35,18 @@ export function evaluateRatchet(root, name, def, lockRaw) {
 }
 
 // NB-22: a lapsed deviation holds its ratchet to the value it started from.
-function expiredFor(ratchet, records, today) {
+function expiredFor(root, ratchet, records, today) {
   const lapsed = records.filter((record) => record.ratchet === ratchet.name && isExpired(record, today));
   const usable = lapsed.filter((record) => record.from !== null && checkValue(ratchet.type, record.from) === null);
   const found = usable.map((record) => ({ record, from: normalizeValue(ratchet.type, record.from, record.id) }));
-  const stillWorse = found.filter(({ from }) => worsening(ratchet.type, ratchet.better, ratchet.measured, from).length > 0);
+  const isWorse = (from) => worsening(ratchet.type, ratchet.better, ratchet.measured, from, goneKeys(ratchet.fileKeys, from, root)).length > 0;
+  const stillWorse = found.filter(({ from }) => isWorse(from));
   return stillWorse.map(({ record, from }) => ({ id: record.id, until: record.until, from }));
 }
 
-function applyExpiry(ratchets, records, today) {
+function applyExpiry(root, ratchets, records, today) {
   return ratchets.map((ratchet) => {
-    const expired = expiredFor(ratchet, records, today);
+    const expired = expiredFor(root, ratchet, records, today);
     if (expired.length === 0) return ratchet;
     return { ...ratchet, expired, verdict: 'slipped' };
   });
@@ -70,7 +76,7 @@ export function evaluate({ root, working, base, today, before }) {
   const loosenings = coverLoosenings(found, approved, working, root, base);
   const measured = measureInOrder(root, base, judgedRatchets(working, base, loosenings), before);
   const records = working.deviations.records.map((entry) => entry.record);
-  const ratchets = applyExpiry(measured, records, today);
+  const ratchets = applyExpiry(root, measured, records, today);
   const failing = ratchets.some((ratchet) => ratchet.verdict === 'slipped') || loosenings.some((item) => !item.covered);
   return { ratchets, loosenings, invalid, deviations: inForce(records, today), exit: failing ? 1 : 0 };
 }
