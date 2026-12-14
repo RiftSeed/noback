@@ -18,7 +18,7 @@ test('NB-07 glob: a path with U+2028 or a newline still matches src/**', () => {
 });
 
 test('NB-07 glob: a judge file with a line separator in its path is reported as a loosening', () => {
-  const repo = matchRepo({ 'src/ok.ts': 'x\n' }, 'TODO', ['src/**'], 0);
+  const repo = matchRepo({ 'src/ok.ts': 'x\n', 'scripts/measure/base.mjs': 'x\n' }, 'TODO', ['src/**'], 0);
   write(repo, 'noback.json', config({ t: matchRatchet('TODO', ['src/**']) }, { judge: ['scripts/measure/**'] }));
   commitAll(repo, 'judge globs');
   git(repo, 'checkout', '-q', '-B', 'main');

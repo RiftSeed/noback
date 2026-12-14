@@ -4,7 +4,7 @@ import { loadBaseDeviations, loadWorkingDeviations } from './deviations.mjs';
 import { fail } from './errors.mjs';
 import { changedFields } from './fields.mjs';
 import { compileGlob, matchesAny } from './glob.mjs';
-import { changedSince, isAncestorOfHead, listAt, resolveCommit, showAt } from './git.mjs';
+import { changedSince, isAncestorOfHead, listAt, resolveCommit, showAt, trackedPaths } from './git.mjs';
 import { underRoot } from './paths.mjs';
 import { loadConfig, loadLock, lockEntry } from './state.mjs';
 import { cmp, deepEqual, sortedUnique } from './util.mjs';
@@ -30,6 +30,19 @@ export function loadBaseState(root, ref) {
     if (lockEntry(lock, name) === undefined) fail(`ratchet "${name}": no lock entry in the base (run noback tighten there)`);
   }
   return { commit, config, lock, deviations: loadBaseDeviations(root, commit) };
+}
+
+// NB-17: a judge glob that reaches no tracked file is a typo that would switch the judge off.
+// The files are those of the tree that holds the configuration: the base commit, or the working tree.
+export function assertJudgeReaches(root, base, working) {
+  const holder = base?.config ? base : working;
+  const globs = holder.config.judge;
+  if (globs.length === 0) return;
+  const paths = base?.config ? listAt(root, base.commit).map((entry) => entry.path) : trackedPaths(root);
+  for (const glob of globs) {
+    const matcher = compileGlob(glob);
+    if (!paths.some((path) => matcher.test(path))) fail(`judge glob "${glob}" reaches no tracked file: a typo cannot switch the judge off`);
+  }
 }
 
 export function resolveBaseRef(option, env) {

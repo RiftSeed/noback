@@ -5,7 +5,7 @@ import { escapeText as esc } from './escape.mjs';
 import { evaluate } from './evaluate.mjs';
 import { fail } from './errors.mjs';
 import { headCommit, repoRoot } from './git.mjs';
-import { loadBaseState, loadWorkingState, resolveBaseRef } from './judge.mjs';
+import { assertJudgeReaches, loadBaseState, loadWorkingState, resolveBaseRef } from './judge.mjs';
 import { measureRatchet } from './measure.mjs';
 import { renderHuman } from './render.mjs';
 import { assertCleanStart, assertUnchanged, trackedState } from './tree.mjs';
@@ -38,6 +38,7 @@ export function runCheck(io, options) {
   const root = repoRoot(io.cwd);
   const working = loadWorkingState(root);
   const base = chooseBase(root, options, io.env);
+  assertJudgeReaches(root, base, working);
   const before = trackedState(root);
   if (isCi(io.env)) assertCleanStart(before);
   const result = evaluate({ root, working, base, today: todayOf(io.env) });

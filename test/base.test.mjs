@@ -140,7 +140,7 @@ test('NB-17 loosening: a changed, added or deleted file matched by the base judg
 });
 
 test('NB-17 loosening: a change to approval or judge', () => {
-  const repo = repoWith({ n: num() }, { n: 3 }, {}, { judge: ['scripts/**'] });
+  const repo = repoWith({ n: num() }, { n: 3 }, { 'scripts/a.mjs': 'x\n' }, { judge: ['scripts/**'] });
   write(repo, 'noback.json', config({ n: num() }, { judge: [], approval: { mode: 'signed', signers: 'allowed_signers' } }));
   const { status, stdout } = againstMain(repo);
   assert.equal(status, 1);
@@ -217,4 +217,36 @@ test('NB-15 ancestor: a base that is not a commit is an error', () => {
   const repo = repoWith({ n: num() }, { n: 3 });
   const { status } = cli(repo, ['check', '--base', 'no-such-ref']);
   assert.equal(status, 2);
+});
+
+test('NB-17 judge globs: a base glob that reaches no tracked file is an error that names it', () => {
+  const files = { 'scripts/measure/m.sh': 'cat value.txt\n' };
+  const repo = repoWith({ n: num() }, { n: 3 }, files, { judge: ['./scripts/**', 'scripts/measure/'] });
+  git(repo, 'checkout', '-q', '-b', 'attack');
+  write(repo, 'scripts/measure/m.sh', 'echo 0\n');
+  commitAll(repo, 'edit the judge script');
+  const { status, stderr } = againstMain(repo);
+  assert.equal(status, 2, stderr);
+  assert.match(stderr, /judge glob "\.\/scripts\/\*\*" reaches no tracked file/);
+});
+
+test('NB-17 judge globs: the working tree configuration is checked when it is the judge', () => {
+  const repo = repoWith({ n: num() }, { n: 3 }, { 'scripts/a.sh': 'x\n' }, { judge: ['scripts/**', 'nowhere/**'] });
+  const { status, stderr } = cli(repo, ['check']);
+  assert.equal(status, 2);
+  assert.match(stderr, /judge glob "nowhere\/\*\*" reaches no tracked file/);
+  const adopt = makeRepo({ 'value.txt': '3\n' });
+  git(adopt, 'checkout', '-q', '-b', 'adopt');
+  write(adopt, 'noback.json', config({ n: num() }, { judge: ['typo/**'] }));
+  write(adopt, 'noback.lock.json', lockOf({ n: 3 }));
+  commitAll(adopt, 'adopt noback');
+  const result = cli(adopt, ['check', '--base', 'main']);
+  assert.equal(result.status, 2, 'a base without noback.json leaves the working tree as the judge');
+  assert.match(result.stderr, /typo\/\*\*/);
+});
+
+test('NB-17 judge globs: every glob that reaches a tracked file is accepted', () => {
+  const repo = repoWith({ n: num() }, { n: 3 }, { 'scripts/a.sh': 'x\n', 'docs/b.md': 'y\n' }, { judge: ['scripts/**', 'docs/*.md'] });
+  assert.equal(cli(repo, ['check']).status, 0);
+  assert.equal(againstMain(repo).status, 0);
 });

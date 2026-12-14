@@ -79,7 +79,7 @@ test('NB-36 errors: an error message that carries repository text is escaped', (
 });
 
 test('NB-36 output: a judge file whose path has a control character is escaped in the loosening lines', () => {
-  const repo = matchRepo({ 'src/a.ts': 'x\n' }, 'TODO', ['src/**'], 0);
+  const repo = matchRepo({ 'src/a.ts': 'x\n', 'judge/base.mjs': 'x\n' }, 'TODO', ['src/**'], 0);
   git(repo, 'checkout', '-q', 'main');
   write(repo, 'noback.json', config({ t: matchRatchet('TODO', ['src/**']) }, { judge: ['judge/**'] }));
   commitAll(repo, 'judge globs');

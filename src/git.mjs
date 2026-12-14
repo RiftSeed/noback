@@ -60,6 +60,8 @@ export function listTrackedEntries(root) {
   });
 }
 
+export const trackedPaths = (root) => listTrackedEntries(root).map((entry) => entry.path);
+
 export function headCommit(root) {
   const out = gitOrNull(root, ['rev-parse', '--verify', '-q', 'HEAD^{commit}']);
   return out === null ? null : out.trim();
