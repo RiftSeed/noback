@@ -7,7 +7,8 @@
 // a two-pointer match inside one segment. Total time stays within the product of the lengths.
 
 // A `**` glued to other characters (`a**b`) cannot cross a segment: it reads as `*`.
-const segmentsOf = (glob) => glob.split('/').map((part) => (part === '**' ? part : part.replace(/\*{2,}/g, '*')));
+// A segment becomes an array of code points: `?` is one character, not one UTF-16 code unit.
+const segmentsOf = (glob) => glob.split('/').map((part) => (part === '**' ? part : Array.from(part.replace(/\*{2,}/g, '*'))));
 
 // Greedy match with one backtrack point: the last `*` seen.
 function segmentMatches(glob, text) {
@@ -59,7 +60,7 @@ function matchSegments(pattern, parts) {
 
 export function compileGlob(glob) {
   const pattern = segmentsOf(glob);
-  return { test: (path) => matchSegments(pattern, path.split('/')) };
+  return { test: (path) => matchSegments(pattern, path.split('/').map((part) => Array.from(part))) };
 }
 
 export const matchesAny = (path, matchers) => matchers.some((matcher) => matcher.test(path));

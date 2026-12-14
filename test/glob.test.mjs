@@ -77,3 +77,12 @@ test('NB-07 glob: ** spans segments, * and ? stay inside one', () => {
   yes('src/**.ts', 'src/a.ts');
   no('src/**.ts', 'src/a/b.ts');
 });
+
+test('NB-07 glob: ? matches one code point, not one UTF-16 code unit', () => {
+  assert.ok(compile('gate/?.sh').test('gate/😀.sh'));
+  assert.ok(!compile('gate/??.sh').test('gate/😀.sh'));
+  assert.ok(compile('gate/??.sh').test('gate/😀a.sh'));
+  assert.ok(compile('gate/*.sh').test('gate/😀.sh'));
+  assert.ok(compile('a?c').test('aéc'));
+  assert.ok(!compile('a?c').test('a😀😀c'));
+});
