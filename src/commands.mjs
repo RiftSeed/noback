@@ -16,6 +16,7 @@ import { stringify } from './util.mjs';
 import { normalizeValue, worsening } from './values.mjs';
 
 const JUDGE_LINE = 'judge: working tree (a change can edit its own judge here; use --base in CI)';
+const ADOPTION_LINE = 'judge: working tree (the base has no noback.json)';
 const isCi = (env) => env.CI !== undefined && env.CI !== '' && env.CI !== 'false';
 
 // NB-15, NB-32: the base, or null when the working tree judges itself.
@@ -45,6 +46,7 @@ export function runCheck(io, options) {
     return report.exit;
   }
   if (base === null) io.out(`${JUDGE_LINE}\n`);
+  else if (base.config === null) io.out(`${ADOPTION_LINE}\n`);
   io.out(renderHuman(result, { color: io.color }));
   if (io.env.GITHUB_STEP_SUMMARY) io.out(renderAnnotations(result));
   return report.exit;

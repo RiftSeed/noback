@@ -22,7 +22,8 @@ export function buildReport({ root, base, result, now = new Date() }) {
     timestamp: now.toISOString(),
     head: headCommit(root),
     base: base ? base.commit : null,
-    judge: base ? base.commit : 'working-tree',
+    // NB-32: a base without a configuration judges nothing; the working tree does.
+    judge: base?.config ? base.commit : 'working-tree',
     dirty: isDirty(root),
     ratchets: Object.fromEntries(result.ratchets.map((ratchet) => [ratchet.name, ratchetEntry(ratchet)])),
     invalid_records: result.invalid,

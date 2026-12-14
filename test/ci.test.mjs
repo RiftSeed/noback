@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cli, commitAll, git, numberRepo, write } from './helpers.mjs';
+import { cli, commitAll, config, git, lockOf, makeRepo, numberRepo, ratchet, write } from './helpers.mjs';
 
 const JUDGE_LINE = 'judge: working tree (a change can edit its own judge here; use --base in CI)';
 
@@ -62,4 +62,35 @@ test('NB-32 judge: with a base the report names the full base commit and no judg
   assert.equal(report.judge, sha);
   assert.equal(sha.length, 40);
   assert.doesNotMatch(cli(repo, ['check', '--base', 'main']).stdout, /^judge:/m);
+});
+
+// First adoption: the base commit has no noback.json, so only the working tree can judge.
+function adoptionRepo() {
+  const repo = makeRepo({ 'value.txt': '3\n' });
+  git(repo, 'checkout', '-q', '-b', 'adopt');
+  write(repo, 'noback.json', config({ n: ratchet({ type: 'number', better: 'lower', run: 'cat value.txt' }) }));
+  write(repo, 'noback.lock.json', lockOf({ n: 3 }));
+  commitAll(repo, 'adopt noback');
+  return repo;
+}
+
+test('NB-32 adoption: a base without noback.json makes the working tree the judge, said on the first line', () => {
+  const repo = adoptionRepo();
+  const human = cli(repo, ['check', '--base', 'main']);
+  assert.equal(human.status, 0, human.stdout);
+  assert.equal(human.stdout.split('\n')[0], 'judge: working tree (the base has no noback.json)');
+});
+
+test('NB-32 adoption: the report field judge says the working tree, not the base commit', () => {
+  const repo = adoptionRepo();
+  const report = JSON.parse(cli(repo, ['check', '--base', 'main', '--json']).stdout);
+  assert.equal(report.judge, 'working-tree');
+  assert.equal(report.base, git(repo, 'rev-parse', 'main'));
+});
+
+test('NB-32 adoption: in CI a base without noback.json is allowed and still says so', () => {
+  const repo = adoptionRepo();
+  const { status, stdout } = cli(repo, ['check', '--base', 'main'], { env: { CI: 'true' } });
+  assert.equal(status, 0, stdout);
+  assert.match(stdout.split('\n')[0], /^judge: working tree \(the base has no noback\.json\)/);
 });
