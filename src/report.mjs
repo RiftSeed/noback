@@ -15,7 +15,7 @@ const ratchetEntry = (ratchet) => ({
 });
 
 // NB-24: the evidence. Key order is stable because the writer sorts keys.
-export function buildReport({ root, base, result, now = new Date() }) {
+export function buildReport({ root, base, result, today, now = new Date() }) {
   return {
     schema: 'noback.report/1',
     tool: { name: 'noback', version: VERSION },
@@ -29,6 +29,7 @@ export function buildReport({ root, base, result, now = new Date() }) {
     invalid_records: result.invalid,
     loosenings: result.loosenings,
     deviations: result.deviations,
+    today: { date: today.date, source: today.source },
     exit: result.exit,
   };
 }

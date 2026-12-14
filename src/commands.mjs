@@ -41,9 +41,10 @@ export function runCheck(io, options) {
   assertJudgeReaches(root, base, working);
   const before = trackedState(root);
   if (isCi(io.env)) assertCleanStart(before);
-  const result = evaluate({ root, working, base, today: todayOf(io.env) });
+  const today = todayOf(io.env);
+  const result = evaluate({ root, working, base, today: today.date });
   assertUnchanged(before, trackedState(root));
-  const report = buildReport({ root, base, result });
+  const report = buildReport({ root, base, result, today });
   if (options.report) writeFileSync(resolve(io.cwd, options.report), stringify(report));
   if (io.env.GITHUB_STEP_SUMMARY) appendFileSync(io.env.GITHUB_STEP_SUMMARY, renderSummary(result));
   if (options.json) {
@@ -52,6 +53,7 @@ export function runCheck(io, options) {
   }
   if (base === null) io.out(`${JUDGE_LINE}\n`);
   else if (base.config === null) io.out(`${ADOPTION_LINE}\n`);
+  if (today.source !== 'clock') io.out(`today: ${today.date} (${today.source})\n`);
   io.out(renderHuman(result, { color: io.color }));
   if (io.env.GITHUB_STEP_SUMMARY) io.out(renderAnnotations(result));
   return report.exit;

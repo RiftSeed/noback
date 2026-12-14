@@ -136,3 +136,30 @@ test('NB-26 json: an error prints nothing on stdout and exits 2', () => {
   assert.equal(stdout, '');
   assert.ok(stderr.length > 0);
 });
+
+test('NB-24 today: the report names the date used for expiries and where it came from', () => {
+  const repo = numberRepo({ value: 3, lock: 3 });
+  const clock = JSON.parse(cli(repo, ['check', '--json']).stdout);
+  assert.deepEqual(Object.keys(clock.today), ['date', 'source']);
+  assert.match(clock.today.date, /^\d{4}-\d\d-\d\d$/);
+  assert.equal(clock.today.source, 'clock');
+  const forced = JSON.parse(cli(repo, ['check', '--json'], { env: { NOBACK_TODAY: '2031-02-03' } }).stdout);
+  assert.deepEqual(forced.today, { date: '2031-02-03', source: 'NOBACK_TODAY' });
+  const empty = JSON.parse(cli(repo, ['check', '--json'], { env: { NOBACK_TODAY: '' } }).stdout);
+  assert.equal(empty.today.source, 'clock');
+});
+
+test('NB-24 today: a forced date is printed on one line after the judge line, a clock date is not printed', () => {
+  const repo = numberRepo({ value: 3, lock: 3 });
+  const lines = cli(repo, ['check'], { env: { NOBACK_TODAY: '2031-02-03' } }).stdout.split('\n');
+  assert.match(lines[0], /^judge: working tree/);
+  assert.equal(lines[1], 'today: 2031-02-03 (NOBACK_TODAY)');
+  assert.equal(lines.filter((line) => line.startsWith('today:')).length, 1);
+  assert.doesNotMatch(cli(repo, ['check']).stdout, /^today:/m);
+  git(repo, 'checkout', '-q', '-b', 'feature');
+  write(repo, 'other.txt', 'x\n');
+  commitAll(repo, 'work');
+  const withBase = cli(repo, ['check', '--base', 'main'], { env: { NOBACK_TODAY: '2031-02-03' } }).stdout.split('\n');
+  assert.equal(withBase[0], 'today: 2031-02-03 (NOBACK_TODAY)');
+  assert.equal(cli(repo, ['check', '--base', 'main', '--json'], { env: { NOBACK_TODAY: '2031-02-03' } }).stdout[0], '{');
+});
