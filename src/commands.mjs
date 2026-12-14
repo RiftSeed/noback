@@ -8,6 +8,7 @@ import { headCommit, repoRoot } from './git.mjs';
 import { loadBaseState, loadWorkingState, resolveBaseRef } from './judge.mjs';
 import { measureRatchet } from './measure.mjs';
 import { renderHuman } from './render.mjs';
+import { assertCleanStart, assertUnchanged, trackedState } from './tree.mjs';
 import { renderAnnotations, renderSummary } from './summary.mjs';
 import { buildReport } from './report.mjs';
 import { loadConfig, loadLock, lockEntry, writeLock } from './state.mjs';
@@ -37,7 +38,10 @@ export function runCheck(io, options) {
   const root = repoRoot(io.cwd);
   const working = loadWorkingState(root);
   const base = chooseBase(root, options, io.env);
+  const before = trackedState(root);
+  if (isCi(io.env)) assertCleanStart(before);
   const result = evaluate({ root, working, base, today: todayOf(io.env) });
+  assertUnchanged(before, trackedState(root));
   const report = buildReport({ root, base, result });
   if (options.report) writeFileSync(resolve(io.cwd, options.report), stringify(report));
   if (io.env.GITHUB_STEP_SUMMARY) appendFileSync(io.env.GITHUB_STEP_SUMMARY, renderSummary(result));

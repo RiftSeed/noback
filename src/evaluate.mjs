@@ -50,12 +50,20 @@ const inForce = (records, today) => records
   .map(({ id, ratchet, covers, until, why }) => ({ id, ratchet, covers: covers.map((entry) => entry.item), until, why }))
   .sort((a, b) => cmp(a.id, b.id));
 
+// NB-38: the ratchets of the base run first, then those only the change holds, each group in
+// name order; the result goes back to name order, so the output does not show the difference.
+function measureInOrder(root, base, picks) {
+  const inBase = (pick) => Boolean(base?.config) && Object.hasOwn(base.config.ratchets, pick.name);
+  const ordered = [...picks.filter(inBase), ...picks.filter((pick) => !inBase(pick))];
+  const done = ordered.map(({ name, def, lockRaw }) => evaluateRatchet(root, name, def, lockRaw));
+  return done.sort((a, b) => cmp(a.name, b.name));
+}
+
 export function evaluate({ root, working, base, today }) {
   const { approved, invalid } = base ? approvedRecords(root, base, working) : { approved: [], invalid: [] };
   const found = base ? detectLoosenings(root, base, working) : [];
   const loosenings = coverLoosenings(found, approved, working, root);
-  const measured = judgedRatchets(working, base, loosenings)
-    .map(({ name, def, lockRaw }) => evaluateRatchet(root, name, def, lockRaw));
+  const measured = measureInOrder(root, base, judgedRatchets(working, base, loosenings));
   const records = working.deviations.records.map((entry) => entry.record);
   const ratchets = applyExpiry(measured, records, today);
   const failing = ratchets.some((ratchet) => ratchet.verdict === 'slipped') || loosenings.some((item) => !item.covered);
