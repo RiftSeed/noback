@@ -11,10 +11,20 @@ const { pattern, files } = JSON.parse(readFileSync(0, 'utf8'));
 // m: `^` and `$` match at every line boundary, as the specification says.
 const regex = new RegExp(pattern, 'gm');
 const MARK = /^(?:\ufeff|\ufffe|\u00ef\u00bb\u00bf|\u00ff\u00fe|\u00fe\u00ff)/;
+// The configuration refuses a pattern that matches the empty text. One that matches no length only
+// inside a text (a word boundary, a lookahead) is met here, and stops the measure the same way.
+function noLength() {
+  process.stderr.write('the pattern matched a text of no length, so it would count positions, not findings\n');
+  process.exit(1);
+}
+
 // Counted one by one: a list of every match of a large file would be built only to be measured.
 function count(text) {
   let total = 0;
-  for (const _found of text.replace(MARK, '').matchAll(regex)) total += 1;
+  for (const found of text.replace(MARK, '').matchAll(regex)) {
+    if (found[0] === '') noLength();
+    total += 1;
+  }
   return total;
 }
 

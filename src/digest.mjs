@@ -7,7 +7,7 @@ import { blobAt, listAt } from './git.mjs';
 import { pathBytes, underRoot } from './paths.mjs';
 import { lockEntry } from './state.mjs';
 import { storedForm } from './stored.mjs';
-import { canonical } from './util.mjs';
+import { canonical, sortedUnique } from './util.mjs';
 
 export const ABSENT = 'absent';
 const JUDGE_PREFIX = 'judge:';
@@ -16,6 +16,11 @@ const own = (object, key) => (Object.hasOwn(object, key) ? object[key] : undefin
 
 // The digest of a value is the SHA-256 of its canonical JSON (sorted keys, no whitespace).
 export const digestValue = (value) => sha256(JSON.stringify(canonical(value)));
+
+// A lock entry that is a set has one digest whatever order it was written in: the tool writes it
+// sorted, a person may not.
+const isTextList = (entry) => Array.isArray(entry) && entry.every((item) => typeof item === 'string');
+export const digestLockEntry = (entry) => digestValue(isTextList(entry) ? sortedUnique(entry) : entry);
 
 // The key of a judge item holds the escaped text of the path; the file is opened by its bytes.
 function fileDigest(root, path) {
@@ -40,7 +45,7 @@ function readItem(item, { lock, config }, file) {
   if (item.startsWith(JUDGE_PREFIX)) return file(item.slice(JUDGE_PREFIX.length));
   if (item.startsWith('lock:')) {
     const entry = lockEntry(lock, item.slice(5));
-    return entry === undefined ? ABSENT : digestValue(entry);
+    return entry === undefined ? ABSENT : digestLockEntry(entry);
   }
   if (item.startsWith('ratchet-removed:') || item.startsWith('ratchet-changed:')) {
     const ratchet = own(config.ratchets, item.slice(item.indexOf(':') + 1));

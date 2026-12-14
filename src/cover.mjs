@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, join, posix } from 'node:path';
+import { basename, join } from 'node:path';
+import { signersPath } from './config.mjs';
 import { emailOf, verifyRecord } from './deviations.mjs';
 import { fail } from './errors.mjs';
 import { digestOfItem, wasOfItem } from './digest.mjs';
@@ -24,7 +25,10 @@ function baseIds(base) {
 
 // NB-34, NB-35: a record must be named by its id, its id must be new, and it must belong to this
 // repository: its `repo` is a first commit of the base, so history the change adds cannot vouch for it.
-function splitValid(fresh, base, root) {
+const DAY_MS = 86400000;
+const dayAfter = (date) => new Date(Date.parse(`${date}T00:00:00Z`) + DAY_MS).toISOString().slice(0, 10);
+
+function splitValid(fresh, base, root, today) {
   const known = baseIds(base);
   const mine = fresh.length > 0 ? repoRoots(root, base.commit) : [];
   const valid = [];
@@ -37,6 +41,9 @@ function splitValid(fresh, base, root) {
       invalid.push({ path: entry.path, id: entry.record.id, reason: 'its id already exists in the base' });
     } else if (!mine.includes(entry.record.repo)) {
       invalid.push({ path: entry.path, id: entry.record.id, reason: 'it was written for another repository' });
+    } else if (entry.record.at.slice(0, 10) > dayAfter(today)) {
+      // One day of slack, for a clock that runs a little ahead.
+      invalid.push({ path: entry.path, id: entry.record.id, reason: `its date ${entry.record.at.slice(0, 10)} is in the future` });
     } else {
       valid.push(entry);
     }
@@ -45,8 +52,7 @@ function splitValid(fresh, base, root) {
 }
 
 function signersFile(root, base, directory) {
-  const signers = posix.normalize(base.config.approval.signers);
-  if (posix.isAbsolute(signers) || signers.split('/').includes('..')) fail(`approval.signers "${signers}" must be inside the repository`);
+  const signers = signersPath(base.config.approval);
   const content = showAt(root, base.commit, signers);
   if (content === null) fail(`approval.signers "${signers}" does not exist in the base`);
   const path = join(directory, 'allowed_signers');
@@ -68,9 +74,9 @@ function signedOnly(root, base, valid, files) {
 }
 
 // NB-21, NB-23, NB-34: new records that are valid and satisfy the base's approval mode.
-export function approvedRecords(root, base, working) {
+export function approvedRecords(root, base, working, today) {
   const fresh = working.deviations.records.filter((entry) => !base.deviations.files.has(entry.path));
-  const { valid, invalid } = splitValid(fresh, base, root);
+  const { valid, invalid } = splitValid(fresh, base, root, today);
   const mode = base.config?.approval.mode ?? 'record';
   const ok = mode === 'record' ? valid : signedOnly(root, base, valid, working.deviations.files);
   // NB-23: a record that fails the signature is named, with the way to sign it.

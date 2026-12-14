@@ -15,6 +15,9 @@ const ratchetEntry = (ratchet) => ({
   ...(movedAmount(ratchet.moved) > 0 ? { moved: ratchet.moved } : {}),
   expired: ratchet.expired,
   not_searched: ratchet.not_searched,
+  idle_globs: ratchet.idle_globs,
+  // A `run` that printed nothing while the lock held something: it passes, and may be a broken command.
+  emptied: ratchet.emptied,
 });
 
 // NB-24: the evidence. Key order is stable because the writer sorts keys.
@@ -32,7 +35,9 @@ export function buildReport({ root, base, result, today, now = new Date() }) {
     invalid_records: result.invalid,
     loosenings: result.loosenings,
     deviations: result.deviations,
+    judge_changes: result.judge_changes,
     decisions: result.decisions,
+    idle_records: result.idle,
     behind: result.behind,
     today: { date: today.date, source: today.source },
     exit: result.exit,

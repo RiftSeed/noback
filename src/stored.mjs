@@ -3,31 +3,27 @@
 // while the repository holds one form. Records and judge files are read in that form: a record
 // checked out on Windows is not "altered", and a digest taken there is the digest taken anywhere.
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { fail } from './errors.mjs';
-import { underRoot } from './paths.mjs';
 
 const MAX_BUFFER = 256 * 1024 * 1024;
 const LF = 0x0a;
-const CR = 0x0d;
-const QUOTE = 0x22;
+const NUL = Buffer.from([0]);
+const TAB = 0x09;
+// One second after the epoch: for git a time of zero means that the index has no time at all.
+const OLDEST = 1;
 
-// `git hash-object --stdin-paths` reads one path per line and unquotes a line that starts with a
-// quote. A path it would misread is read as it is on disk: no checkout converts a file it cannot name here.
-const isPlainLine = (path) => path.length > 0 && path[0] !== QUOTE && !path.includes(LF) && !path.includes(CR);
-
-function run(root, objects, args, input) {
-  const result = spawnSync('git', args, {
-    cwd: root, input, maxBuffer: MAX_BUFFER, stdio: ['pipe', 'pipe', 'pipe'],
-    // The objects go to a directory of their own: a check writes nothing into the repository.
-    env: { ...process.env, GIT_OBJECT_DIRECTORY: objects },
-  });
-  if (result.error) fail(`git ${args[0]} failed: ${result.error.code === 'ENOENT' ? 'git is not installed' : result.error.message}`);
-  if (result.status !== 0) fail(`git ${args[0]} failed: ${String(result.stderr).trim().split('\n')[0]}`);
+function git(root, env, args, input) {
+  const name = args.find((arg) => !arg.startsWith('-') && !arg.includes('='));
+  const result = spawnSync('git', args, { cwd: root, input, maxBuffer: MAX_BUFFER, stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, ...env } });
+  if (result.error) fail(`git ${name} failed: ${result.error.code === 'ENOENT' ? 'git is not installed' : result.error.message}`);
+  if (result.status !== 0) fail(`git ${name} failed: ${String(result.stderr).trim().split('\n')[0]}`);
   return result.stdout;
 }
+
+const gitPath = (root, name) => resolve(root, git(root, {}, ['rev-parse', '--git-path', name]).toString('utf8').replace(/\r?\n$/, ''));
 
 // The output of `git cat-file --batch`: "<id> blob <size>\n<bytes>\n" for every id asked.
 function splitBatch(output, count) {
@@ -44,20 +40,45 @@ function splitBatch(output, count) {
   return blobs;
 }
 
+// `git ls-files -s -z`: "<mode> <id> <stage>\t<path>\0". Returns the id of each path, by its bytes.
+function stagedIds(listing) {
+  const ids = new Map();
+  let at = 0;
+  while (at < listing.length) {
+    const end = listing.indexOf(0, at);
+    const tab = listing.indexOf(TAB, at);
+    ids.set(listing.subarray(tab + 1, end).toString('latin1'), listing.subarray(at, tab).toString('latin1').split(' ')[1]);
+    at = end + 1;
+  }
+  return ids;
+}
+
 // `paths` are byte strings relative to the root, of files that exist. Returns one Buffer for each.
+// The files are added to a copy of the index, the way `git add` would: git then applies every rule
+// it has, the one that leaves alone a file it already stores with CRLF included. The copy and the
+// objects it writes live in a directory of their own: a check writes nothing into the repository.
 export function storedForms(root, paths) {
-  const plain = paths.filter(isPlainLine);
-  if (plain.length === 0) return paths.map((path) => readFileSync(underRoot(root, path)));
-  const objects = mkdtempSync(join(tmpdir(), 'noback-objects-'));
+  if (paths.length === 0) return [];
+  const scratch = mkdtempSync(join(tmpdir(), 'noback-stored-'));
   try {
-    const listed = Buffer.concat(plain.flatMap((path) => [path, Buffer.from('\n')]));
-    const ids = run(root, objects, ['hash-object', '-w', '--stdin-paths'], listed).toString('latin1').split('\n').filter((id) => id !== '');
-    if (ids.length !== plain.length) fail('git hash-object returned an unexpected answer');
-    const blobs = splitBatch(run(root, objects, ['cat-file', '--batch'], `${ids.join('\n')}\n`), ids.length);
-    const byPath = new Map(plain.map((path, index) => [path.toString('latin1'), blobs[index]]));
-    return paths.map((path) => byPath.get(path.toString('latin1')) ?? readFileSync(underRoot(root, path)));
+    const index = gitPath(root, 'index');
+    if (existsSync(index)) {
+      copyFileSync(index, join(scratch, 'index'));
+      // Git trusts the size and the times of a file that is older than its index, and reads the
+      // content of one that is not. A copy made now would make every file look older, and a file
+      // rewritten in the instant of a commit would be read as it was. With the oldest date git
+      // accepts on the copy, no file is older than the index, and each one asked for is read.
+      utimesSync(join(scratch, 'index'), OLDEST, OLDEST);
+    }
+    mkdirSync(join(scratch, 'objects'));
+    const env = { GIT_INDEX_FILE: join(scratch, 'index'), GIT_OBJECT_DIRECTORY: join(scratch, 'objects'), GIT_ALTERNATE_OBJECT_DIRECTORIES: gitPath(root, 'objects') };
+    git(root, env, ['-c', 'core.fsmonitor=false', 'update-index', '--add', '-z', '--stdin'], Buffer.concat(paths.flatMap((path) => [path, NUL])));
+    const ids = stagedIds(git(root, env, ['ls-files', '-s', '-z']));
+    const wanted = paths.map((path) => ids.get(path.toString('latin1')));
+    if (wanted.includes(undefined)) fail('git update-index returned an unexpected answer');
+    return splitBatch(git(root, env, ['cat-file', '--batch'], `${wanted.join('\n')}\n`), wanted.length);
   } finally {
-    rmSync(objects, { recursive: true, force: true });
+    rmSync(scratch, { recursive: true, force: true });
   }
 }
 

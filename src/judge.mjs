@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { posix } from 'node:path';
-import { CONFIG_FILE, LOCK_FILE, emptyLock, parseConfig, parseLock } from './config.mjs';
+import { CONFIG_FILE, LOCK_FILE, emptyLock, parseConfig, parseLock, signersPath } from './config.mjs';
 import { loadBaseDeviations, loadWorkingDeviations } from './deviations.mjs';
 import { fail } from './errors.mjs';
 import { changedFields } from './fields.mjs';
@@ -41,8 +41,7 @@ export function loadBaseState(root, base) {
 export function assertJudgeReaches(root, base, working) {
   const holder = base?.config ? base : working;
   const globs = holder.config.judge;
-  if (globs.length === 0) return;
-  const paths = base?.config ? listAt(root, base.commit).map((entry) => entry.path) : trackedPaths(root);
+  const paths = globs.length === 0 ? [] : base?.config ? listAt(root, base.commit).map((entry) => entry.path) : trackedPaths(root);
   for (const glob of globs) {
     const matcher = compileGlob(glob);
     if (!paths.some((path) => matcher.test(path))) fail(`judge glob "${glob}" reaches no tracked file: a typo cannot switch the judge off`);
@@ -50,19 +49,21 @@ export function assertJudgeReaches(root, base, working) {
   if (base?.config) assertNextJudge(root, base, working);
 }
 
-// What the change sets for the checks that come after it is held to the same rule now, in its own
-// tree: a new glob that reaches nothing, or a list of signers that is not there, would stop every later check.
+// What the change leaves is the judge of the checks that come after it, and it is held to the same
+// rule now, in its own tree: a glob that reaches nothing, or a list of signers that is not there,
+// would stop every later check, the one that puts the file back included.
 function assertNextJudge(root, base, working) {
   const paths = trackedPaths(root);
-  const added = working.config.judge.filter((glob) => !base.config.judge.includes(glob));
-  for (const glob of added) {
+  for (const glob of working.config.judge) {
     const matcher = compileGlob(glob);
-    if (!paths.some((path) => matcher.test(path))) fail(`judge glob "${glob}", added by this change, reaches no tracked file: a typo cannot switch the judge off`);
+    if (paths.some((path) => matcher.test(path))) continue;
+    if (!base.config.judge.includes(glob)) fail(`judge glob "${glob}", added by this change, reaches no tracked file: a typo cannot switch the judge off`);
+    fail(`judge glob "${glob}" reaches no tracked file in this change: remove the glob in the same change, or keep a file under it`);
   }
   const { mode, signers } = working.config.approval;
-  if (mode === 'signed' && !deepEqual(base.config.approval, working.config.approval) && !paths.includes(posix.normalize(signers))) {
-    fail(`approval.signers "${signers}", set by this change, is not a tracked file`);
-  }
+  if (mode !== 'signed' || paths.includes(signersPath(working.config.approval))) return;
+  if (!deepEqual(base.config.approval, working.config.approval)) fail(`approval.signers "${signers}", set by this change, is not a tracked file`);
+  fail(`approval.signers "${signers}" is not a tracked file in this change: no record could be signed after it`);
 }
 
 // NB-15: `--base <name>`, or under GitHub Actions exactly the remote branch of GITHUB_BASE_REF.
@@ -117,6 +118,20 @@ function settingLoosenings(base, working) {
   if (!deepEqual(before, working.config.approval) && !stricter) found.push(loosening('approval', 'the approval setting changed'));
   const gone = base.config.judge.filter((glob) => !working.config.judge.includes(glob));
   if (gone.length > 0) found.push(loosening('judge', `removed from the judge globs: ${gone.join(', ')}`));
+  return found;
+}
+
+// NB-17: what the change makes stricter passes without a record, and is still told: a list of
+// signers the change brings with it decides who can accept a step back from now on.
+export function judgeChanges(base, working) {
+  if (!base?.config) return [];
+  const found = [];
+  const { mode, signers } = working.config.approval;
+  if (base.config.approval.mode === 'record' && mode === 'signed') {
+    found.push({ key: 'approval', message: `records must be signed from now on, by a key listed in ${signers}: check whose keys that file holds` });
+  }
+  const added = working.config.judge.filter((glob) => !base.config.judge.includes(glob));
+  if (added.length > 0) found.push({ key: 'judge', message: `added to the judge globs: ${added.join(', ')}` });
   return found;
 }
 

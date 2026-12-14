@@ -1,6 +1,8 @@
 // GitHub step summary and annotations (NB-25). Repository text is escaped (NB-36).
+import { decisionText } from './decision.mjs';
 import { escapeAnnotation, escapeSummary } from './escape.mjs';
 import { movedAmount } from './moved.mjs';
+import { brief } from './render.mjs';
 
 export function entryText(entry) {
   if (entry.kind === 'number') return `measured ${entry.value}, lock ${entry.lock}`;
@@ -50,9 +52,12 @@ export function renderSummary(result) {
   // NB-07, NB-31: what the globs reached and was not searched is named here too, every path of it.
   const left = result.ratchets.filter((ratchet) => ratchet.not_searched.length > 0)
     .map((ratchet) => `- ${escapeSummary(ratchet.name)}: not searched (a submodule, or a link to a directory): ${ratchet.not_searched.map(escapeSummary).join(', ')}`);
-  const decisions = result.decisions.map((item) => `- decision in this change: ${escapeSummary(item.id)} on ${item.ratchet ? escapeSummary(item.ratchet) : 'the judge'}, by ${escapeSummary(item.by)}${item.until ? `, until ${item.until}` : ''}: ${escapeSummary(item.why)}`);
+  const decisions = result.decisions.map((item) => `- decision in this change: ${decisionText(item, escapeSummary)}`);
   const behind = result.behind.map((name) => `- ${escapeSummary(name)}: the lock is behind what is measured (--tight)`);
-  return `${[...parts, ...loose, ...moved, ...left, ...behind, ...decisions].join('\n')}\n`;
+  const emptied = result.ratchets.filter((ratchet) => ratchet.emptied)
+    .map((ratchet) => `- ${escapeSummary(ratchet.name)}: the command printed nothing, and the lock holds ${brief(ratchet.type, ratchet.lock, false)}: check that it still measures`);
+  const judge = result.judge_changes.map((item) => `- judge change: ${escapeSummary(item.message)}`);
+  return `${[...parts, ...loose, ...moved, ...left, ...emptied, ...behind, ...judge, ...decisions].join('\n')}\n`;
 }
 
 const PLAIN_ID = /^[A-Za-z0-9._-]+$/;
@@ -65,11 +70,16 @@ export function renderAnnotations(result) {
   });
   // A covered loosening passes the check. The person who reviews the change must still see it.
   const decisions = result.decisions.map((item) => {
-    const text = `this change accepts a worse value on ${item.ratchet ? `"${item.ratchet}"` : 'the judge'}, by ${item.by}: ${item.why}`;
+    const what = item.renews ? `takes the place of the deviation ${item.renews}` : 'accepts a worse value';
+    const who = `${item.by} (${item.signed ? 'signed' : 'name not verified'})`;
+    const text = `this change ${what} on ${item.ratchet ? `"${item.ratchet}"` : 'the judge'}, by ${who}: ${item.why}`;
     // The warning sits on the record, so it shows in the diff of the pull request. An id made of
     // anything but plain characters names no file here: a property of a workflow command is not escaped text.
     const where = PLAIN_ID.test(item.id) ? `file=.noback/deviations/${item.id}.json,line=1,` : '';
     return `::warning ${where}title=noback decision to review::${escapeAnnotation(text)}\n`;
   });
-  return [...errors, ...decisions].join('');
+  // Who may sign from now on is a decision too, taken by whoever wrote the list.
+  const judge = result.judge_changes.filter((item) => item.key === 'approval')
+    .map((item) => `::warning file=noback.json,line=1,title=noback judge change to review::${escapeAnnotation(item.message)}\n`);
+  return [...errors, ...decisions, ...judge].join('');
 }

@@ -6,7 +6,7 @@ import { evaluate } from './evaluate.mjs';
 import { fail } from './errors.mjs';
 import { headCommit, repoRoot, trackedPaths } from './git.mjs';
 import { assertJudgeReaches, loadBaseState, loadWorkingState, resolveBaseRef } from './judge.mjs';
-import { measureRatchet } from './measure.mjs';
+import { globsOf, measureRatchet } from './measure.mjs';
 import { goneKeys, hasFileKeys } from './moved.mjs';
 import { brief, renderHuman } from './render.mjs';
 import { assertCleanStart, trackedState } from './tree.mjs';
@@ -77,7 +77,9 @@ export function runTighten(io) {
   const config = loadConfig(root);
   const lock = loadLock(root);
   const names = Object.keys(config.ratchets);
-  const measured = names.map((name) => measureRatchet(name, config.ratchets[name], root));
+  // A ratchet that has a lock entry was measured with its globs before: one of them may reach nothing now.
+  const settled = (name) => (lockEntry(lock, name) === undefined ? [] : globsOf(config.ratchets[name]));
+  const measured = names.map((name) => measureRatchet(name, config.ratchets[name], root, settled(name)));
   const ratchets = { ...lock.ratchets };
   const lines = [];
   let worse = 0;
@@ -87,6 +89,9 @@ export function runTighten(io) {
     lines.push(step.line);
     if (step.worse) worse += 1;
   });
+  // An entry of a ratchet that is gone is not removed here: taking it out is part of removing the ratchet.
+  const orphans = Object.keys(lock.ratchets).filter((name) => !names.includes(name)).sort();
+  lines.push(...orphans.map((name) => `kept ${esc(name)}: the lock holds it and ${CONFIG_FILE} has no ratchet of that name`));
   writeLock(root, ratchets);
   io.out(`${lines.join('\n')}\n`);
   return worse > 0 ? 1 : 0;
@@ -105,15 +110,19 @@ const SUPPRESSIONS = [
   'eslint-disable', '@ts-ignore', '@ts-expect-error', '@ts-nocheck', 'biome-ignore',
   '#\\s*noqa', '#\\s*type:\\s*ignore', '#\\s*pylint:\\s*disable', '#\\s*pyright:\\s*ignore',
   '//\\s*nolint', '#!?\\[allow\\(', '@SuppressWarnings', 'rubocop:disable',
+  // A rule switched off for a whole file, and the comments of mypy, staticcheck, bandit and gosec.
+  '/\\*\\s*eslint\\s', '#\\s*mypy:\\s*ignore-errors', '//\\s*lint:(?:file-)?ignore', '#\\s*nosec\\b',
 ].join('|');
 const SKIPPED = [
-  '\\b(?:it|test|describe)\\.(?:skip|todo)\\b', '\\bx(?:it|test|describe)\\(',
+  // Not followed by a number: `it.skip(1)` is an iterator, not a test.
+  '\\b(?:it|test|describe)\\.(?:skip|todo|fixme)\\b(?!\\s*\\(\\s*\\d)', '\\bx(?:it|test|describe)\\(',
   '@pytest\\.mark\\.skip\\b', '@unittest\\.skip', '\\bt\\.Skip(?:f|Now)?\\(',
   '#\\[ignore', '@Disabled\\b', '@Ignore\\b',
 ].join('|');
-// Anchored at the start of a line: a test that is commented out no longer counts.
+// Anchored at the start of a line: a test commented out line by line no longer counts.
+// `concurrent` and `each` still run; `only`, `skip` and `todo` are not counted here.
 const TESTS = [
-  '^\\s*(?:it|test)\\(', '^\\s*(?:async\\s+)?def test_', '^func Test', '^\\s*#\\[(?:\\w+::)?test\\]', '^\\s*@Test\\b',
+  '^\\s*(?:it|test)(?:\\.(?:concurrent|sequential|each))*\\s*[(`]', '^\\s*(?:async\\s+)?def test_', '^func Test', '^\\s*#\\[(?:\\w+::)?test\\]', '^\\s*@Test\\b',
 ].join('|');
 
 // Written as is, so the keys keep this human order (NB-14).

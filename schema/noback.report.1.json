@@ -4,7 +4,7 @@
   "title": "noback.report/1",
   "description": "What `noback check --report <file>` and `noback check --json` write. Fields may be added within /1; none is removed or changes meaning.",
   "type": "object",
-  "required": ["schema", "tool", "timestamp", "head", "base", "judge", "dirty", "ratchets", "loosenings", "invalid_records", "deviations", "decisions", "behind", "today", "exit"],
+  "required": ["schema", "tool", "timestamp", "head", "base", "judge", "dirty", "ratchets", "loosenings", "invalid_records", "deviations", "judge_changes", "decisions", "idle_records", "behind", "today", "exit"],
   "properties": {
     "schema": { "const": "noback.report/1" },
     "tool": {
@@ -75,18 +75,34 @@
     },
     "decisions": {
       "type": "array",
-      "description": "The new records of this change that cover one of its loosenings: what a reviewer is asked to read.",
+      "description": "The new records of this change that cover one of its loosenings, or take the place of another record: what a reviewer is asked to read.",
       "items": {
         "type": "object",
-        "required": ["id", "ratchet", "by", "why", "until"],
+        "required": ["id", "ratchet", "by", "signed", "why", "until", "renews"],
         "properties": {
           "id": { "type": "string" },
           "ratchet": { "type": ["string", "null"] },
-          "by": { "type": "string" },
+          "by": { "type": "string", "description": "The name the record states." },
+          "signed": { "type": "boolean", "description": "True when the base asks for signed records, so a key it lists vouches for the name. False in mode record: nothing checked the name." },
           "why": { "type": "string" },
-          "until": { "type": ["string", "null"] }
+          "until": { "type": ["string", "null"] },
+          "renews": { "type": ["string", "null"], "description": "The id of the record this one takes the place of: its deadline is moved, or dropped when until is null." }
         }
       }
+    },
+    "judge_changes": {
+      "type": "array",
+      "description": "What the change makes stricter in the judge. It needs no record and is still shown: the move to signed records, and globs added to judge.",
+      "items": {
+        "type": "object",
+        "required": ["key", "message"],
+        "properties": { "key": { "enum": ["approval", "judge"] }, "message": { "type": "string" } }
+      }
+    },
+    "idle_records": {
+      "type": "array",
+      "description": "The ids of new records that cover nothing and renew nothing.",
+      "items": { "type": "string" }
     },
     "behind": {
       "type": "array",
@@ -113,7 +129,7 @@
     },
     "ratchet": {
       "type": "object",
-      "required": ["type", "better", "why", "refs", "verdict", "lock", "measured", "difference", "expired", "not_searched"],
+      "required": ["type", "better", "why", "refs", "verdict", "lock", "measured", "difference", "expired", "not_searched", "idle_globs", "emptied"],
       "properties": {
         "type": { "enum": ["number", "counts", "set"] },
         "better": { "enum": ["lower", "higher"] },
@@ -146,7 +162,9 @@
             }
           }
         },
-        "not_searched": { "type": "array", "description": "Paths the globs reached and `match` did not search: submodules and links to directories.", "items": { "type": "string" } }
+        "not_searched": { "type": "array", "description": "Paths the globs reached and `match` did not search: submodules and links to directories.", "items": { "type": "string" } },
+        "emptied": { "type": "boolean", "description": "True when a `run` printed nothing while the lock holds something: the ratchet passes, and the command may be broken." },
+        "idle_globs": { "type": "array", "description": "Globs of `match.in` that reach no tracked file now, and did when the rule was last accepted: their last file was deleted.", "items": { "type": "string" } }
       }
     }
   }

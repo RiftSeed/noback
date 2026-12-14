@@ -1,3 +1,4 @@
+import { posix } from 'node:path';
 import { fail } from './errors.mjs';
 import { isPlainObject, parseJson, sortedUnique } from './util.mjs';
 
@@ -94,12 +95,22 @@ function validateApproval(raw) {
   return { mode: 'signed', signers: raw.signers };
 }
 
+// NB-23: the list of signers, as a path inside the repository.
+export function signersPath(approval) {
+  const signers = posix.normalize(approval.signers);
+  if (posix.isAbsolute(signers) || signers.split('/').includes('..')) fail(`approval.signers "${signers}" must be inside the repository`);
+  return signers;
+}
+
 // NB-08, NB-10: strict validation, returns a normalized copy.
 export function validateConfig(raw) {
   requireObject(raw, CONFIG_FILE);
   onlyKeys(raw, ['version', 'judge', 'approval', 'ratchets'], CONFIG_FILE);
   if (raw.version !== 1) fail(`${CONFIG_FILE}: "version" must be 1`);
   const judge = raw.judge === undefined ? [] : stringList(raw.judge, 'judge');
+  // `!` leaves files out of a `match`. In the judge it would leave them unguarded, so it is kept free.
+  const leftOut = judge.find((glob) => glob.startsWith('!'));
+  if (leftOut !== undefined) fail(`judge: "${leftOut}" starts with !, and a judge glob cannot leave files out`);
   const ratchets = requireObject(raw.ratchets, 'ratchets');
   if (Object.keys(ratchets).length === 0) fail('ratchets: a configuration needs at least one ratchet');
   const entries = Object.keys(ratchets).map((name) => {

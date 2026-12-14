@@ -124,6 +124,22 @@ test('NB-14 init: the starter does not count other uses of the same words', () =
   assert.equal(lock.tests, 1);
 });
 
+test('NB-14 init: the starter knows the other common spellings, and the forms of a test that still run', () => {
+  const repo = makeRepo({
+    'src/iter.rs': 'let rest = it.skip(1);\n',
+    'test/a.test.ts': 'it.concurrent("a", () => {});\nit.each([1, 2])("n %i", () => {});\ntest.each`\n  n\n  ${1}\n`("b $n", () => {});\ntest("c", () => {});\n',
+    'test/b.test.ts': 'it.skip.each([1, 2])("n %i", () => {});\ndescribe.skip(`group`, () => {});\n',
+    'src/a.js': '/* eslint no-console: "off" */\nconsole.log(1);\n',
+    'src/b.py': '# mypy: ignore-errors\nx = input()  # nosec\n',
+    'src/c.go': '//lint:ignore U1000 kept for later\nfunc unused() {}\n',
+  });
+  assert.equal(cli(repo, ['init']).status, 0);
+  const lock = JSON.parse(readFileSync(join(repo, 'noback.lock.json'), 'utf8')).ratchets;
+  assert.equal(lock.tests, 4, 'concurrent, each in both forms, and a plain test');
+  assert.deepEqual(lock['skipped-tests'], { 'test/b.test.ts': 2 }, 'it.skip(1) is an iterator, not a skipped test');
+  assert.deepEqual(lock.suppressions, { 'src/a.js': 1, 'src/b.py': 2, 'src/c.go': 1 });
+});
+
 test('NB-14 init: the starter files pass check straight away', () => {
   const repo = makeRepo({ 'src/a.js': 'let x = 1;\n' });
   assert.equal(cli(repo, ['init']).status, 0);

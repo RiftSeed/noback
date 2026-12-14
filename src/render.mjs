@@ -1,5 +1,6 @@
 // The human report (NB-05, NB-11): summary, slipped ratchets, loosenings, passing ratchets.
 // Whatever comes from the repository is escaped before it is printed (NB-36).
+import { decisionText } from './decision.mjs';
 import { escapeText as esc } from './escape.mjs';
 import { movedAmount } from './moved.mjs';
 
@@ -74,7 +75,7 @@ const uncoveredBlock = (loosening, color) => [
 ].join('\n');
 
 const invalidLine = (entry) => `! deviation record ${esc(entry.path)} is invalid and covers nothing: ${esc(entry.reason)}`;
-const IMPROVED = `${GAP}improved: run noback tighten`;
+const improvedNote = (ratchet) => `${GAP}improved${ratchet.stated ? '' : ': run noback tighten'}`;
 // The total is the same and it sits under other keys: nothing improved, and the lock names what moved.
 const RESTATE = `${GAP}same total, elsewhere: run noback tighten`;
 
@@ -92,7 +93,7 @@ function passDetail(ratchet) {
   const improved = ratchet.verdict === 'improved';
   if (ratchet.type === 'number') {
     const sign = ratchet.better === 'lower' ? '≤' : '≥';
-    return `${ratchet.measured} ${sign} ${ratchet.lock}${improved ? IMPROVED : ''}`;
+    return `${ratchet.measured} ${sign} ${ratchet.lock}${improved ? improvedNote(ratchet) : ''}`;
   }
   if (ratchet.type === 'set') {
     const added = ratchet.difference?.added.length ?? 0;
@@ -102,7 +103,7 @@ function passDetail(ratchet) {
   }
   const amount = movedAmount(ratchet.moved);
   const moved = amount > 0 ? `, ${amount} moved from deleted files` : '';
-  const next = improved ? IMPROVED : ratchet.difference !== null ? RESTATE : '';
+  const next = improved ? improvedNote(ratchet) : ratchet.difference !== null && !ratchet.stated ? RESTATE : '';
   return `${brief('counts', ratchet.measured, ratchet.fileKeys)}${moved}${next}`;
 }
 
@@ -154,7 +155,8 @@ export function renderHuman(result, { color }) {
       .map((l) => `${good(color)} loosening ${esc(l.key)} covered by ${l.records.map(esc).join(', then ')}`),
     ...passing.map((ratchet) => `${good(color)} ${esc(ratchet.name).padEnd(width)}${GAP}${passDetail(ratchet)}`),
   ];
-  const notes = [...notSearchedNotes(result.ratchets), ...emptiedNotes(result.ratchets)];
+  const idle = result.ratchets.flatMap((ratchet) => ratchet.idle_globs.map((glob) => `note  ${esc(ratchet.name)}: the glob "${esc(glob)}" reaches no tracked file now`));
+  const notes = [...notSearchedNotes(result.ratchets), ...emptiedNotes(result.ratchets), ...idle];
   // NB-41
   const behind = result.behind.map((name) => [
     `${bad(color)} ${esc(name)}`,
@@ -162,11 +164,11 @@ export function renderHuman(result, { color }) {
     '  fix   run noback tighten and commit noback.lock.json (asked by --tight)',
   ].join('\n'));
   // A decision that arrives with the change is shown to whoever reviews it, never only counted as a pass.
-  const decisions = result.decisions.map((item) => `decision in this change: ${esc(item.id)} on ${item.ratchet ? esc(item.ratchet) : 'the judge'}, by ${esc(item.by)}${item.until ? `, until ${item.until}` : ''}: ${esc(item.why)}`);
+  const decisions = result.decisions.map((item) => `decision in this change: ${decisionText(item, esc)}`);
   // NB-40: a deviation with an end date is a deadline, so it is shown until it lapses.
   const dated = result.deviations.filter((item) => item.until !== null && item.until !== undefined)
     .map((item) => `note  deviation ${esc(item.id)} on ${item.ratchet ? esc(item.ratchet) : 'the judge'} ends on ${item.until}: ${esc(item.why)}`);
-  notes.push(...dated);
+  notes.push(...result.judge_changes.map((item) => `note  judge change: ${esc(item.message)}`), ...dated, ...result.idle.map((id) => `note  record ${esc(id)} in this change covers nothing and renews nothing: delete it`));
   const sections = [
     summaryLine(result, slipped, uncovered),
     ...slipped.map((ratchet) => slippedBlock(ratchet, color)),

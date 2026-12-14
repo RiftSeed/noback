@@ -274,7 +274,7 @@ test('docs: the README states the line to remember, what a record binds, and the
   assert.match(readme, /The line to remember: a `match` ratchet runs no code of the change, so the change cannot lie to it\. A `run` ratchet is as honest as the command it runs\./);
   assert.match(readme, /A record states what it replaced and what it accepted, both by digest, and the repository it was written for\./);
   assert.match(readme, /a lint against network modules and code built at run time/);
-  assert.match(readme, /# before any step that runs code of the change\n- uses: RiftSeed\/noback@v0\.1\.0/);
+  assert.match(readme, /# before any step that runs code of the change\n\s*- uses: RiftSeed\/noback@v0\.1\.0/);
   assert.match(read('action.yml'), /meant for pull requests and protected branches/);
 });
 

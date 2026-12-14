@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { readFileSync, readdirSync, statSync, utimesSync } from 'node:fs';
 import { join } from 'node:path';
+import { storedForm } from '../src/stored.mjs';
 import { cli, commitAll, config, git, lockOf, makeRepo, ratchet, tmp, write } from './helpers.mjs';
 
 const DIR = '.noback/deviations';
@@ -33,30 +34,43 @@ test('NB-07 own files: noback.json, the lock and .noback are never searched, wha
   assert.deepEqual(report.ratchets.t.measured, { 'a.txt': 1 });
 });
 
-test('NB-07 globs: one glob among several that reaches no file is an error that names it', () => {
-  const files = { 'src/a.ts': 'TODO\n', 'lib/b.ts': 'TODO\n' };
+const todo = (globs) => config({ t: ratchet({ type: 'counts', better: 'lower', match: { pattern: 'TODO', in: globs } }) });
+
+test('NB-07 globs: a new glob among several that reaches no file is an error that names it', () => {
   for (const [glob, hint] of [['tset/**', /the glob "tset\/\*\*" reaches no tracked file/], ['lib/**/*.{ts,tsx}', /no braces/], ['./lib/**', /no leading \.\//]]) {
-    const repo = makeRepo({
-      ...files,
-      'noback.json': config({ t: ratchet({ type: 'counts', better: 'lower', match: { pattern: 'TODO', in: ['src/**', glob] } }) }),
-      'noback.lock.json': lockOf({ t: { 'src/a.ts': 1 } }),
-    });
-    const { status, stderr } = cli(repo, ['check']);
-    assert.equal(status, 2, glob);
-    assert.match(stderr, hint, glob);
+    // A ratchet with no lock yet: `tighten` is where its globs are first tried.
+    const fresh = makeRepo({ 'src/a.ts': 'TODO\n', 'lib/b.ts': 'TODO\n', 'noback.json': todo(['src/**', glob]) });
+    const first = cli(fresh, ['tighten']);
+    assert.equal(first.status, 2, glob);
+    assert.match(first.stderr, hint, glob);
+    // A glob the change adds to a ratchet of the base, once a person accepted the new rule.
+    const repo = makeRepo({ 'src/a.ts': 'TODO\n', 'lib/b.ts': 'TODO\n', 'noback.json': todo(['src/**']), 'noback.lock.json': lockOf({ t: { 'src/a.ts': 1 } }) });
+    write(repo, 'noback.json', todo(['src/**', glob]));
+    assert.equal(cli(repo, ['deviate', '--judge', '--base', 'main', '--why', 'the rule now reads one more directory']).status, 0);
+    const added = cli(repo, ['check', '--base', 'main']);
+    assert.equal(added.status, 2, glob);
+    assert.match(added.stderr, hint, glob);
   }
 });
 
-test('NB-07 globs: a directory emptied by the change leaves its glob with nothing to reach, and that is an error', () => {
-  const repo = makeRepo({
-    'src/a.ts': 'x\n', 'legacy/b.ts': 'TODO\n',
-    'noback.json': config({ t: ratchet({ type: 'counts', better: 'lower', match: { pattern: 'TODO', in: ['src/**', 'legacy/**'] } }) }),
-    'noback.lock.json': lockOf({ t: { 'legacy/b.ts': 1 } }),
-  });
-  git(repo, 'mv', 'legacy/b.ts', 'elsewhere.ts');
+test('NB-07 globs: a directory emptied by the change leaves its glob with nothing to reach, and that is a note', () => {
+  const repo = makeRepo({ 'src/a.ts': 'x\n', 'legacy/b.ts': 'TODO\n', 'noback.json': todo(['src/**', 'legacy/**']), 'noback.lock.json': lockOf({ t: { 'legacy/b.ts': 1 } }) });
+  git(repo, 'rm', '-q', 'legacy/b.ts');
+  for (const args of [['check', '--base', 'main'], ['check']]) {
+    const { status, stdout, stderr } = cli(repo, args);
+    assert.equal(status, 0, stderr);
+    assert.ok(stdout.includes('note  t: the glob "legacy/**" reaches no tracked file now'), stdout);
+  }
+  assert.deepEqual(JSON.parse(cli(repo, ['check', '--base', 'main', '--json']).stdout).ratchets.t.idle_globs, ['legacy/**']);
+  assert.equal(cli(repo, ['tighten']).status, 0, 'the lock follows without an error');
+});
+
+test('NB-07 globs: when every glob reaches nothing, nothing was measured and that stays an error', () => {
+  const repo = makeRepo({ 'legacy/b.ts': 'TODO\n', 'keep.txt': 'x\n', 'noback.json': todo(['legacy/**']), 'noback.lock.json': lockOf({ t: { 'legacy/b.ts': 1 } }) });
+  git(repo, 'rm', '-q', 'legacy/b.ts');
   const { status, stderr } = cli(repo, ['check', '--base', 'main']);
   assert.equal(status, 2);
-  assert.match(stderr, /the glob "legacy\/\*\*" reaches no tracked file/);
+  assert.match(stderr, /its globs reach no file, so nothing was measured/);
 });
 
 test('NB-06 run: a command that prints nothing where the lock held something passes with a note', () => {
@@ -115,6 +129,58 @@ test('NB-33 line endings: a record on the judge written where files have CRLF co
   const { status, stdout, stderr } = cli(plain, ['check', '--base', 'origin/main~1']);
   assert.equal(status, 0, stdout + stderr);
   assert.match(stdout, /loosening judge:scripts\/measure\.sh covered by/);
+});
+
+test('NB-33 line endings: a judge file the repository itself stores with CRLF has one digest everywhere', () => {
+  const origin = makeRepo({
+    'value.txt': '3\n', 'scripts/measure.cmd': 'type value.txt\r\n',
+    'noback.json': config({ n: ratchet({ type: 'number', better: 'lower', run: 'cat value.txt' }) }, { judge: ['scripts/**'] }),
+    'noback.lock.json': lockOf({ n: 3 }),
+  });
+  // Where line endings are converted, git leaves alone a file it already stores with CRLF.
+  const clone = cloneWithCrlf(origin);
+  write(clone, 'scripts/measure.cmd', 'type value.txt\r\nrem one more line\r\n');
+  assert.equal(cli(clone, ['deviate', '--judge', '--base', 'origin/main', '--why', 'the measure gains a comment']).status, 0);
+  commitAll(clone, 'edit the measure');
+  assert.equal(cli(clone, ['check', '--base', 'origin/main']).status, 0);
+  const plain = join(tmp(), 'plain');
+  git(clone, 'clone', '-q', clone, plain);
+  const { status, stdout, stderr } = cli(plain, ['check', '--base', 'origin/main~1']);
+  assert.equal(status, 0, stdout + stderr);
+  assert.match(stdout, /loosening judge:scripts\/measure\.cmd covered by/);
+});
+
+test('NB-38 stored form: reading a file as git stores it leaves the index and the objects of the repository alone', () => {
+  const repo = makeRepo({
+    'value.txt': '3\n', 'scripts/measure.sh': 'cat value.txt\n',
+    'noback.json': config({ n: ratchet({ type: 'number', better: 'lower', run: 'cat value.txt' }) }, { judge: ['scripts/**'] }),
+    'noback.lock.json': lockOf({ n: 3 }),
+  });
+  write(repo, 'scripts/measure.sh', 'cat value.txt\n# edited and not staged\n');
+  write(repo, 'scripts/new "quoted".sh', 'echo 1\n');
+  const objects = () => git(repo, 'count-objects', '-v');
+  const before = { index: readFileSync(join(repo, '.git/index')), objects: objects(), status: git(repo, 'status', '--porcelain') };
+  const { status, stdout } = cli(repo, ['check', '--base', 'main']);
+  assert.equal(status, 1);
+  assert.match(stdout, /loosening not covered: judge:scripts\/measure\.sh/);
+  assert.ok(readFileSync(join(repo, '.git/index')).equals(before.index), 'the index is the same file');
+  assert.equal(objects(), before.objects, 'no object was written');
+  assert.equal(git(repo, 'status', '--porcelain'), before.status);
+});
+
+test('NB-38 stored form: a file edited without changing its size or its time is still read as it is now', () => {
+  const repo = makeRepo({ 'scripts/measure.sh': 'echo one\n' });
+  // What happens by chance when a file is rewritten in the instant of a commit: same size, same
+  // times. Git then believes the file did not change, and a copy of its index would say the old content.
+  git(repo, 'config', 'core.trustctime', 'false');
+  const path = join(repo, 'scripts/measure.sh');
+  const then = new Date('2020-01-01T00:00:00Z');
+  utimesSync(path, then, then);
+  git(repo, 'update-index', '--really-refresh');
+  write(repo, 'scripts/measure.sh', 'echo two\n');
+  utimesSync(path, then, then);
+  assert.equal(git(repo, 'status', '--porcelain'), '', 'git itself believes the file did not change');
+  assert.equal(storedForm(repo, Buffer.from('scripts/measure.sh')).toString('utf8'), 'echo two\n');
 });
 
 test('NB-19 size: a record without an end date keeps only what the decision changed', () => {

@@ -9,6 +9,10 @@ inputs:
     description: Path of the JSON evidence report to write.
     required: false
     default: ''
+  tight:
+    description: Set to true to fail also when noback.lock.json does not state exactly what is measured (noback check --tight).
+    required: false
+    default: 'false'
 runs:
   using: composite
   steps:
@@ -17,6 +21,7 @@ runs:
       env:
         NB_BASE: ${{ inputs.base }}
         NB_REPORT: ${{ inputs.report }}
+        NB_TIGHT: ${{ inputs.tight }}
       run: |
         args=()
         if [ "$NB_BASE" = "0000000000000000000000000000000000000000" ]; then
@@ -27,4 +32,10 @@ runs:
           args+=(--base "$NB_BASE")
         fi
         if [ -n "$NB_REPORT" ]; then args+=(--report "$NB_REPORT"); fi
+        if [ "$NB_TIGHT" = "true" ]; then
+          args+=(--tight)
+        elif [ "$NB_TIGHT" != "false" ]; then
+          echo "::error title=Noback::The input tight must be true or false, not \"$NB_TIGHT\"."
+          exit 2
+        fi
         node "$GITHUB_ACTION_PATH/bin/noback.mjs" check "${args[@]}"

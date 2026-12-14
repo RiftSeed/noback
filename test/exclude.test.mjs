@@ -51,6 +51,15 @@ test('NB-07 globs: narrowing a ratchet with an exclusion is a loosening against 
   assert.match(stdout, /src\/a\.js {3}0 → 1/, 'the base still measures with its own globs');
 });
 
+test('NB-07 pattern: a match of no length inside a file is a measure error, not a count of positions', () => {
+  for (const pattern of ['\\b', '(?=x)', 'y|\\b']) {
+    const repo = makeRepo({ 'a.js': 'x y\n', 'noback.json': config({ t: matchRatchet(pattern, ['*.js']) }), 'noback.lock.json': lockOf({ t: 0 }) });
+    const { status, stderr } = cli(repo, ['check']);
+    assert.equal(status, 2, pattern);
+    assert.match(stderr, /ratchet "t": the search failed: the pattern matched a text of no length, so it would count positions, not findings/, pattern);
+  }
+});
+
 test('NB-07 pattern: a pattern that matches the empty text is refused', () => {
   for (const pattern of ['x*', '(?:TODO)?', '^']) {
     const repo = makeRepo({ 'a.js': 'x\n', 'noback.json': config({ t: matchRatchet(pattern, ['*.js']) }), 'noback.lock.json': lockOf({ t: 0 }) });

@@ -46,7 +46,7 @@ test('NB-13 lock: a lock left with a merge conflict says which file to take and 
   for (const command of ['check', 'tighten']) {
     const { status, stderr } = cli(repo, [command]);
     assert.equal(status, 2, command);
-    assert.match(stderr, /noback\.lock\.json holds a merge conflict: take the file of the branch you are merging into \(git checkout <that branch> -- noback\.lock\.json\), then run noback tighten/);
+    assert.match(stderr, /noback\.lock\.json holds a merge conflict: take the file of the base branch, the one this change is judged by \(git checkout <base branch> -- noback\.lock\.json\), then run noback tighten/);
   }
   // The way out the message names, followed to the end.
   git(repo, 'checkout', 'main', '--', 'noback.lock.json');

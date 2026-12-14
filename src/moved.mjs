@@ -6,6 +6,9 @@ import { listTrackedEntries } from './git.mjs';
 const NONE = new Set();
 const trackedByRoot = new Map();
 
+// The listing is kept for one run. Each command starts by forgetting it.
+export const forgetTracked = () => trackedByRoot.clear();
+
 export const hasFileKeys = (def) => Boolean(def.match) && def.type === 'counts';
 
 // One listing per run: no measure may change what git tracks (NB-38).

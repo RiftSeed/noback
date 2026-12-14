@@ -87,7 +87,7 @@ test('NB-22 renewal: a lapsed deviation is renewed with a new record, which says
   assert.equal(renewal.to, 5);
   const held = cli(repo, ['check', '--base', 'main'], on('2026-03-02'));
   assert.equal(held.status, 0, held.stdout);
-  assert.match(held.stdout, /^decision in this change: \S+ on n, by Test Dev <dev@example\.com>, until 2026-06-01: the migration needs one more quarter$/m);
+  assert.match(held.stdout, /^decision in this change: \S+ on n, by Test Dev <dev@example\.com> \(name not verified\), in place of \S+, until 2026-06-01: the migration needs one more quarter$/m);
 });
 
 test('NB-22 renewal: when the renewal lapses too, the old value is due again', () => {

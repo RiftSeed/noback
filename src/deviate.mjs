@@ -1,7 +1,7 @@
 import { rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { digestOfItem, digestValue, wasOfItem, ABSENT } from './digest.mjs';
-import { createRecord, isDateText, MIN_WHY, signRecord, writeRecord } from './deviations.mjs';
+import { digestLockEntry, digestOfItem, digestValue, wasOfItem, ABSENT } from './digest.mjs';
+import { CHANGED, createRecord, isDateText, MIN_WHY, signRecord, WHOLE, writeRecord } from './deviations.mjs';
 import { escapeText as esc } from './escape.mjs';
 import { fail } from './errors.mjs';
 import { identity, repoIdentifier, repoRoot } from './git.mjs';
@@ -12,14 +12,16 @@ import { lockEntry, writeLock } from './state.mjs';
 import { todayOf } from './today.mjs';
 import { checkValue, normalizeValue, onlyChanged } from './values.mjs';
 
+// `at` is the time of the clock on the date `todayOf` gives: the two differ only when NOBACK_TODAY sets the date.
 function commonFields(io, root, options) {
   const why = (options.why ?? '').trim();
   if (why.length < MIN_WHY) fail(`--why is mandatory and needs at least ${MIN_WHY} characters`);
   if (options.until !== undefined && !isDateText(options.until)) fail('--until must be a valid date, YYYY-MM-DD');
-  if (options.until !== undefined && options.until < todayOf(io.env).date) fail(`--until ${options.until} is in the past: the deviation would lapse at once`);
+  const today = todayOf(io.env).date;
+  if (options.until !== undefined && options.until < today) fail(`--until ${options.until} is in the past: the deviation would lapse at once`);
   if (Boolean(options.sign) !== (options.key !== undefined)) fail('--sign and --key go together');
   const refs = (options.refs ?? '').split(',').map((ref) => ref.trim()).filter((ref) => ref !== '');
-  return { why, refs, until: options.until ?? null, by: identity(root), at: new Date().toISOString(), repo: repoIdentifier(root) };
+  return { why, refs, until: options.until ?? null, by: identity(root), at: `${today}${new Date().toISOString().slice(10)}`, repo: repoIdentifier(root) };
 }
 
 // Writes the record, and its signature when asked; a failed signature leaves nothing behind.
@@ -51,10 +53,9 @@ function currentLock(def, name, lock) {
 }
 
 // NB-33: what the decision replaces is the lock entry the working tree holds before it is rewritten.
-const wasOfLock = (lock, name) => (lockEntry(lock, name) === undefined ? ABSENT : digestValue(lockEntry(lock, name)));
+const wasOfLock = (lock, name) => (lockEntry(lock, name) === undefined ? ABSENT : digestLockEntry(lockEntry(lock, name)));
 
-const NEXT = 'next: commit the record and noback.lock.json together with the change\n';
-const NEXT_JUDGE = 'next: commit the record together with the change\n';
+const nextLine = (options, withLock) => `next: commit the record${options.sign ? ', its .sig' : ''}${withLock ? ' and noback.lock.json' : ''} together with the change\n`;
 
 // NB-19
 function deviateRatchet(io, root, name, options) {
@@ -64,6 +65,8 @@ function deviateRatchet(io, root, name, options) {
   if (def === undefined) fail(`unknown ratchet "${name}" (ratchets: ${Object.keys(state.config.ratchets).join(', ')})`);
   assertSignedWhenRequired(state.config.approval, options);
   const held = currentLock(def, name, state.lock);
+  // NB-22: a deadline is the day a value is due back, and without a lock entry there is none.
+  if (held === null && options.until !== undefined) fail(`"${name}" has no lock entry, so --until has no value to return to: run noback tighten first, or leave --until out`);
   const records = state.deviations.records.map((entry) => entry.record);
   // With a lock to compare with, a record is written only for something to accept: a value worse
   // than the lock, or a lapsed deviation that asks for the old value. The second is a renewal, and
@@ -73,19 +76,21 @@ function deviateRatchet(io, root, name, options) {
     fail(`"${name}" is not worse than its lock, and no lapsed deviation holds it back: there is nothing to accept`);
   }
   const to = now === null ? measureRatchet(name, def, root) : now.ratchet.measured;
-  const renewed = now !== null && now.ratchet.worse.length === 0 ? now.expired[0] : null;
+  // NB-22: the record names the lapsed deviation it takes the place of. Nothing else moves a deadline.
+  const renewed = now?.expired[0] ?? null;
   // NB-19: with an end date the old value is due back, so both values are kept whole.
   const start = renewed ? renewed.from : held;
-  const shown = common.until === null ? onlyChanged(def.type, start, to) : { from: start, to };
+  const isWhole = common.until !== null || def.type === 'number' || start === null;
+  const shown = isWhole ? { from: start, to } : onlyChanged(def.type, start, to);
   const record = createRecord({
     ...common,
     covers: [{ item: `lock:${name}`, was: wasOfLock(state.lock, name), digest: digestValue(to) }],
-    ratchet: name, ...shown,
+    ratchet: name, ...shown, values: isWhole ? WHOLE : CHANGED, renews: renewed?.id ?? null,
   });
   const rel = persist(io, root, record, options);
   writeLock(root, { ...state.lock.ratchets, [name]: to });
   const what = renewed ? `it takes the place of the lapsed ${esc(renewed.id)}` : `lock of ${esc(name)} set to the measured value`;
-  io.out(`deviation ${esc(record.id)} written to ${esc(rel)}, ${what}\n${NEXT}`);
+  io.out(`deviation ${esc(record.id)} written to ${esc(rel)}, ${what}\n${nextLine(options, true)}`);
   return 0;
 }
 
@@ -104,7 +109,7 @@ function deviateJudge(io, root, options) {
   if (covers.length === 0) fail('no loosening of the judge to cover');
   const record = createRecord({ ...common, covers, ratchet: null, from: null, to: null });
   const rel = persist(io, root, record, options);
-  io.out(`deviation ${esc(record.id)} written to ${esc(rel)}, covering ${esc(covers.map((entry) => entry.item).join(', '))}\n${NEXT_JUDGE}`);
+  io.out(`deviation ${esc(record.id)} written to ${esc(rel)}, covering ${esc(covers.map((entry) => entry.item).join(', '))}\n${nextLine(options, false)}`);
   return 0;
 }
 

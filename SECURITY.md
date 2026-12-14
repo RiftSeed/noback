@@ -13,7 +13,7 @@ What is listed under "What Noback cannot guarantee" in the [README](README.md) i
 
 ## How to report
 
-In private, through GitHub: on the repository page, **Security**, then **Report a vulnerability**. Include the version (`noback --version`), the commands that reproduce it and what you expected.
+In private, through GitHub: on the repository page, **Security**, then **Report a vulnerability**. Include the version (`noback --version`), the commands that reproduce it and what you expected. If that button is not there, open an issue that says only that you have a report to make, with no detail, and a private channel is opened for it.
 
 Please do not open a public issue for a way around the check before it is fixed.
 

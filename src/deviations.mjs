@@ -10,8 +10,15 @@ import { storedForms } from './stored.mjs';
 import { cmp, isPlainObject, parseJson, stringify } from './util.mjs';
 
 const FIELDS = ['id', 'repo', 'covers', 'ratchet', 'from', 'to', 'why', 'refs', 'by', 'at', 'until'];
-// The format of a record. A record without the field was written before the field existed and is format 1.
+// Fields a record may leave out: a record without them was written before they existed.
+// `version` is then 1, `renews` is null, and `values` is not stated.
+const LATER_FIELDS = ['version', 'renews', 'values'];
 export const RECORD_VERSION = 1;
+// `from` and `to` hold the whole values, or only what the decision changed (see onlyChanged).
+export const WHOLE = 'whole';
+export const CHANGED = 'changed';
+const AT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$/;
+const isTimestamp = (text) => typeof text === 'string' && AT.test(text) && isDateText(text.slice(0, 10)) && Number.isFinite(Date.parse(text));
 const NAMESPACE = 'noback';
 export const MIN_WHY = 10;
 
@@ -29,7 +36,7 @@ const isCover = (entry) => {
 
 export function validateRecord(raw, label) {
   requireObject(raw, label);
-  onlyKeys(raw, [...FIELDS, 'version'], label);
+  onlyKeys(raw, [...FIELDS, ...LATER_FIELDS], label);
   if ('version' in raw && raw.version !== RECORD_VERSION) {
     fail(`${label}: "version" is ${JSON.stringify(raw.version)}, and this noback reads version ${RECORD_VERSION}: use a newer noback`);
   }
@@ -44,9 +51,16 @@ export function validateRecord(raw, label) {
   if (raw.ratchet !== null && !isText(raw.ratchet)) fail(`${label}: "ratchet" must be a string or null`);
   if (!isText(raw.why) || raw.why.trim().length < MIN_WHY) fail(`${label}: "why" is too short`);
   if (!Array.isArray(raw.refs) || !raw.refs.every((ref) => typeof ref === 'string')) fail(`${label}: "refs" must be an array`);
-  if (!isText(raw.by) || !isText(raw.at)) fail(`${label}: "by" and "at" must be strings`);
+  if (!isText(raw.by)) fail(`${label}: "by" must be a non-empty string`);
+  if (!isTimestamp(raw.at)) fail(`${label}: "at" must be a UTC timestamp like 2026-01-31T12:00:00.000Z`);
   if (raw.until !== null && !isDateText(raw.until)) fail(`${label}: "until" must be YYYY-MM-DD or null`);
-  return raw;
+  const renews = raw.renews ?? null;
+  if (renews !== null && (!isText(renews) || raw.ratchet === null)) fail(`${label}: "renews" must be the id of a record on the same ratchet, or null`);
+  const values = raw.values ?? null;
+  if (values !== null && values !== WHOLE && values !== CHANGED) fail(`${label}: "values" must be "${WHOLE}", "${CHANGED}" or null`);
+  // NB-22: the value to return to must be there whole on the day the deviation lapses.
+  if (values === CHANGED && raw.until !== null) fail(`${label}: a record with an end date keeps whole values`);
+  return { ...raw, renews, values };
 }
 
 const slash = (name) => `${DEVIATIONS_DIR}/${name}`;
@@ -77,10 +91,11 @@ export const isExpired = (record, today) => record.until !== null && record.unti
 
 const slugOf = (text) => text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'judge';
 
-export function createRecord({ repo, covers, ratchet, from, to, why, refs, by, at, until }) {
+export function createRecord({ repo, covers, ratchet, from, to, why, refs, by, at, until, renews = null, values = null }) {
   const digest = createHash('sha256').update(JSON.stringify([covers, ratchet, from, to, why, by, at])).digest('hex');
   const stamp = at.slice(0, 10).replaceAll('-', '');
-  return { version: RECORD_VERSION, id: `${stamp}-${slugOf(ratchet ?? 'judge')}-${digest.slice(0, 8)}`, repo, covers, ratchet, from, to, why, refs, by, at, until };
+  const id = `${stamp}-${slugOf(ratchet ?? 'judge')}-${digest.slice(0, 8)}`;
+  return { version: RECORD_VERSION, id, repo, covers, ratchet, from, to, values, why, refs, by, at, until, renews };
 }
 
 // Returns the repository-relative path. Never overwrites a record.

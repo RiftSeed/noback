@@ -113,7 +113,9 @@ test('NB-23 signed: a signers file missing from the base is an error', () => {
     { n: ratchet({ type: 'number', better: 'lower', run: 'cat value.txt' }) },
     { approval: { mode: 'signed', signers: 'no-such-file' } },
   ));
-  assert.equal(verdict(repo).status, 1, 'the base approval still decides, and the change is a loosening');
+  const renamed = verdict(repo);
+  assert.equal(renamed.status, 2, 'a list the change names and does not bring would stop every later check');
+  assert.match(renamed.stderr, /approval\.signers "no-such-file", set by this change, is not a tracked file/);
   const orphan = makeRepo({
     'value.txt': '3\n',
     'noback.json': config(

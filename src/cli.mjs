@@ -3,6 +3,7 @@ import { runCheck, runInit, runTighten } from './commands.mjs';
 import { runDeviate } from './deviate.mjs';
 import { escapeText } from './escape.mjs';
 import { fail } from './errors.mjs';
+import { forgetTracked } from './moved.mjs';
 import { VERSION } from './version.mjs';
 
 const OPTIONS = {
@@ -49,6 +50,8 @@ The rules are in noback.json, the values they are held to in noback.lock.json.
   noback deviate --judge --base <ref> --why <text>
       accept a change to the rules themselves, on record
   both forms of deviate: --sign --key <file> signs the record
+  noback --version
+      print the version
 
 exit status
   0  every ratchet holds
@@ -75,6 +78,7 @@ function checkOptions(command, values, positionals) {
 }
 
 function dispatch(argv, io) {
+  forgetTracked();
   const { values, positionals } = parse(argv);
   if (values.version) {
     io.out(`${VERSION}\n`);

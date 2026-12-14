@@ -17,7 +17,9 @@ test('NB-19 deviate: writes a complete record and sets the lock to the measured 
   const { status } = cli(repo, ['deviate', 'n', '--why', REASON, '--until', '2099-01-01', '--refs', 'REQ-1,REQ-2']);
   assert.equal(status, 0);
   const [record] = records(repo);
-  assert.deepEqual(Object.keys(record).sort(), ['at', 'by', 'covers', 'from', 'id', 'ratchet', 'refs', 'repo', 'to', 'until', 'version', 'why']);
+  assert.deepEqual(Object.keys(record).sort(), ['at', 'by', 'covers', 'from', 'id', 'ratchet', 'refs', 'renews', 'repo', 'to', 'until', 'values', 'version', 'why']);
+  assert.equal(record.renews, null);
+  assert.equal(record.values, 'whole', 'with an end date both values are kept whole');
   assert.equal(record.version, 1);
   assert.equal(record.ratchet, 'n');
   assert.equal(record.from, 3);

@@ -1,6 +1,6 @@
 # Attacks
 
-Before its first release Noback went through three hostile reviews, a re-attack of the last fixes, an independent review after a field test on real projects, and a release board of four reviewers (architecture, quality, release management, and a sceptic of the whole idea). Each reviewer played a coding agent that wants CI green without doing the work, and controlled the whole commit under review. This file lists every way in that was found, and the requirement and tests that now close it. It also lists what was tried and held, and what is still open by design.
+Before its first release Noback went through three hostile reviews, a re-attack of the last fixes, an independent review after a field test on real projects, and a release board of four reviewers (architecture, quality, release management, and a sceptic of the whole idea) that met until it had nothing left to ask. The hostile reviewers played a coding agent that wants CI green without doing the work, and controlled the whole commit under review; the board also read the code, the documents and the release plan. This file lists every way in that was found, and the requirement and tests that now close it. It also lists what was tried and held, and what is still open by design.
 
 A new way in is the most useful report this project can receive. Report it in private, as [SECURITY.md](SECURITY.md) says, with the commands that reproduce it.
 
@@ -42,6 +42,11 @@ A new way in is the most useful report this project can receive. Report it in pr
 | A measure that rewrites a file and a later one that puts it back | Only the start and the end were compared | NB-38 |
 | A plain `git mv` of a file that holds matches | Read as a new file getting worse: a false alarm that teaches people to record decisions without reading them | NB-39 |
 | A sparse checkout, or a tracked file removed from the working tree only | The first form of NB-39 took a missing file for a deleted one: every file left out paid for new matches | NB-39 |
+| A later decision on a ratchet that has a deadline, taken for another reason | The deadline was dropped with no line of output | NB-22 |
+| A record written by hand, covering nothing and dated in the future | It took the place of a lapsed deviation, unseen | NB-19, NB-22 |
+| A change that empties a judge glob, or names a judge file that does not exist | It passed, and every later check was an error, the one that fixes it included | NB-17 |
+| A change that moves to signed records and brings its own list of signers | It passed with no line of output | NB-17 |
+| A judge file the repository stores with CRLF, on a machine that converts line endings | The same record covered the change on one machine and not on another | NB-18 |
 | The tool run from the commit under review | The change edited the tool | NB-30 |
 | A test inside a block comment | Its title still counted | NB-29 |
 | A file name with a line break and `::error::` | Forged lines in the CI log and summary | NB-36 |

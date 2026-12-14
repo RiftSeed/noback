@@ -73,7 +73,10 @@ function countAll(name, ratchet, root, paths) {
 // the configuration, names the very thing a ratchet counts.
 const OWN_FILES = ['noback.json', 'noback.lock.json', '.noback/**'].map(compileGlob);
 
-export function matchFiles(name, ratchet, root) {
+// `settled` are the globs that reached a file when the rule was last accepted: the base holds them,
+// or the lock was written with them. One of those may reach nothing now, when its last file was
+// deleted, and that is told in a note. A glob that is new must reach a file, or it is a typo.
+export function matchFiles(name, ratchet, root, settled = []) {
   // A glob that starts with `!` leaves out what it matches, wherever it stands in the list.
   const asked = ratchet.match.in.filter((glob) => !glob.startsWith('!'));
   const wanted = asked.map(compileGlob);
@@ -82,8 +85,9 @@ export function matchFiles(name, ratchet, root) {
   const tracked = listTrackedEntries(root);
   // Each glob on its own: one typo among several globs must not read as "nothing to find there".
   const idle = asked.filter((glob, index) => !tracked.some((entry) => wanted[index].test(entry.path)));
-  if (idle.length > 0 && idle.length < asked.length) {
-    fail(`ratchet "${name}": the glob "${idle[0]}" reaches no tracked file (a glob takes **, * and ?, with no braces and no leading ./): fix it, or remove it from "in"`);
+  const typo = idle.find((glob) => !settled.includes(glob));
+  if (typo !== undefined && idle.length < asked.length) {
+    fail(`ratchet "${name}": the glob "${typo}" reaches no tracked file (a glob takes **, * and ?, with no braces and no leading ./): fix it, or remove it from "in"`);
   }
   const reached = tracked
     .filter((entry) => matchesAny(entry.path, wanted) && !matchesAny(entry.path, leftOut) && !matchesAny(entry.path, OWN_FILES))
@@ -96,5 +100,5 @@ export function matchFiles(name, ratchet, root) {
   const counts = countAll(name, ratchet, root, found.map((file) => file.real));
   const entries = found.map((file, index) => [file.rel, counts[index]]);
   const value = ratchet.type === 'number' ? entries.reduce((sum, [, count]) => sum + count, 0) : countsFromEntries(entries);
-  return { value, notSearched, linkedDirectories };
+  return { value, notSearched, linkedDirectories, idleGlobs: idle };
 }

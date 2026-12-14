@@ -4,10 +4,11 @@
   "description": "What got better does not go back: ratchets for any measured property of a repository.",
   "type": "module",
   "exports": {
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./schema/noback.report.1.json": "./schema/noback.report.1.json"
   },
   "bin": { "noback": "bin/noback.mjs" },
-  "files": ["bin", "src", "schema", "action.yml", "SPEC.md", "ATTACKS.md", "CHANGELOG.md"],
+  "files": ["bin", "src", "schema", "action.yml", "SPEC.md", "ATTACKS.md", "SECURITY.md", "CHANGELOG.md"],
   "engines": { "node": ">=22" },
   "scripts": { "test": "node --test test/" },
   "license": "MIT",

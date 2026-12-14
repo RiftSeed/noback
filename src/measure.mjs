@@ -33,14 +33,17 @@ function runCommand(name, ratchet, root) {
 }
 
 // The value, and what a `match` reached and did not search: submodules (NB-07) and links to directories (NB-31).
-export function measureDetailed(name, ratchet, root) {
-  if (ratchet.match) return matchFiles(name, ratchet, root);
+export function measureDetailed(name, ratchet, root, settled = []) {
+  if (ratchet.match) return matchFiles(name, ratchet, root, settled);
   const stdout = runCommand(name, ratchet, root);
   try {
-    return { value: parseValue(ratchet.type, stdout), notSearched: [], linkedDirectories: [] };
+    return { value: parseValue(ratchet.type, stdout), notSearched: [], linkedDirectories: [], idleGlobs: [] };
   } catch (error) {
     throw new NobackError(`ratchet "${name}": ${error.message}`, { cause: error });
   }
 }
 
-export const measureRatchet = (name, ratchet, root) => measureDetailed(name, ratchet, root).value;
+export const measureRatchet = (name, ratchet, root, settled = []) => measureDetailed(name, ratchet, root, settled).value;
+
+// The globs of a `match` ratchet, as the ones a lock or a base already accepted.
+export const globsOf = (ratchet) => ratchet?.match?.in ?? [];
