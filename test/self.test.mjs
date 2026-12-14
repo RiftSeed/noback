@@ -46,7 +46,7 @@ test('NB-27 dependencies: the measure counts every runtime dependency field', ()
   assert.equal(countDeps({ bundleDependencies: ['x'], devDependencies: { y: '1' } }), 1);
 });
 
-test('NB-27 licence: MIT, copyright 2026 RiftSeed', () => {
+test('package: licence MIT, copyright 2026 RiftSeed', () => {
   assert.match(read('LICENSE'), /^MIT License\n\nCopyright \(c\) 2026 RiftSeed\n/);
   assert.equal(readJson('package.json').license, 'MIT');
 });
@@ -94,7 +94,7 @@ test('NB-28 network: the dynamic-code ratchet is locked at zero and catches what
 test('NB-29 traceability: every NB identifier of SPEC.md appears in a test title', async () => {
   const { specIds, testTitles } = await import('../scripts/measure/titles.mjs');
   const ids = specIds(ROOT);
-  assert.equal(ids.length, 34);
+  assert.equal(ids.length, 37);
   const titles = testTitles(ROOT);
   for (const id of ids) {
     assert.ok(titles.some((title) => title.startsWith(`${id} `)), `no test title starts with ${id}`);
@@ -104,7 +104,7 @@ test('NB-29 traceability: every NB identifier of SPEC.md appears in a test title
 test('NB-29 traceability: the measure lists an identifier that no title names', () => {
   const repo = makeRepo({
     'SPEC.md': '- **NB-01** one\n- **NB-02** two\n- **NB-03** three\n',
-    'test/a.mjs': "test('NB-01 first', () => {});\ntest(\"NB-03 third, with 'quotes'\", () => {});\n",
+    'test/a.test.mjs': "import test from 'node:test';\ntest('NB-01 first', () => {});\ntest(\"NB-03 third, with 'quotes'\", () => {});\n",
   });
   const script = join(ROOT, 'scripts/measure/untraced-requirements.mjs');
   const ratchets = { n: { type: 'set', better: 'lower', run: `node ${script}`, why: 'untraced ids' } };
@@ -183,13 +183,14 @@ test('NB-30 self: the test list may only grow', () => {
   assert.equal(ratchets.tests.type, 'set');
   assert.equal(ratchets.tests.better, 'higher');
   const script = join(ROOT, 'scripts/measure/list-tests.mjs');
-  const repo = makeRepo({ 'test/a.mjs': "test('NB-01 kept', () => {});\ntest('NB-02 added', () => {});\n" });
+  const head = "import test from 'node:test';\n";
+  const repo = makeRepo({ 'test/a.test.mjs': `${head}test('NB-01 kept', () => {});\ntest('NB-02 added', () => {});\n` });
   const def = { ...ratchets.tests, run: `node ${script}` };
   write(repo, 'noback.json', { version: 1, ratchets: { tests: def } });
   write(repo, 'noback.lock.json', { version: 1, ratchets: { tests: ['NB-01 kept', 'NB-02 added'] } });
   commitAll(repo, 'baseline');
   assert.equal(cli(repo, ['check']).status, 0);
-  write(repo, 'test/a.mjs', "test('NB-01 kept', () => {});\ntest('NB-03 new', () => {});\n");
+  write(repo, 'test/a.test.mjs', `${head}test('NB-01 kept', () => {});\ntest('NB-03 new', () => {});\n`);
   const { status, stdout } = cli(repo, ['check']);
   assert.equal(status, 1);
   assert.match(stdout, /- NB-02 added {3}in the lock, missing now/);
@@ -200,18 +201,22 @@ test('NB-30 self: check passes on this repository', () => {
   assert.equal(status, 0, stdout);
 });
 
-test('NB-25 action: action.yml is a composite action with base and report inputs', () => {
+test('NB-37 action: a composite action that runs check from its own copy with the base and an optional report', () => {
   const action = read('action.yml');
-  assert.match(action, /^inputs:\n  base:/m);
-  assert.match(action, /^  report:/m);
   assert.match(action, /using: composite/);
+  // The tool is the action's own copy, never the checkout under review.
   assert.match(action, /node \$\{\{ github\.action_path \}\}\/bin\/noback\.mjs check/);
-  assert.match(action, /--base/);
-  assert.ok(action.includes("default: ${{ github.event.pull_request.base.sha || github.event.before }}"));
-  assert.match(action, /--report/);
+  // The base: the pull request's base commit, or the commit before the push.
+  assert.match(action, /^inputs:\n  base:/m);
+  assert.ok(action.includes('default: ${{ github.event.pull_request.base.sha || github.event.before }}'));
+  assert.match(action, /args\+=\(--base "\$NB_BASE"\)/);
+  // The report: optional, and only passed when a path is given.
+  assert.match(action, /^  report:\n(?:    .*\n)*?    default: ''/m);
+  assert.match(action, /if \[ -n "\$NB_REPORT" \]; then args\+=\(--report "\$NB_REPORT"\)/);
+  assert.doesNotMatch(action.slice(action.indexOf('run: |')), /inputs\./, 'inputs reach the shell through env, not by interpolation');
 });
 
-test('NB-11 plain text: no em-dash in sources, tests, scripts or output', () => {
+test('style: no em-dash in sources, tests, scripts or output', () => {
   const dash = String.fromCharCode(0x2014);
   const files = ['src', 'bin', 'test', 'scripts/measure'].flatMap((dir) =>
     readdirSync(join(ROOT, dir)).map((name) => `${dir}/${name}`));
