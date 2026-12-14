@@ -5,6 +5,9 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+// Some tests need a file name NTFS cannot hold, or a measure written for a POSIX shell.
+export const posixOnly = process.platform === 'win32' ? { skip: 'needs a POSIX file system or shell' } : {};
+
 export const ROOT = fileURLToPath(new URL('..', import.meta.url));
 export const BIN = join(ROOT, 'bin', 'noback.mjs');
 

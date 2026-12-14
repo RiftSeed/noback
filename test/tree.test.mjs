@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { cli, commitAll, config, git, lockOf, makeRepo, ratchet, tmp, write } from './helpers.mjs';
+import { cli, commitAll, config, git, lockOf, makeRepo, posixOnly, ratchet, tmp, write } from './helpers.mjs';
 
 const num = (run, extra = {}) => ratchet({ type: 'number', better: 'lower', run, ...extra });
 
@@ -22,7 +22,7 @@ function attackRepo(headOnly) {
   return repo;
 }
 
-test('NB-38 order: every ratchet of the base is measured before one that exists only in the change', () => {
+test('NB-38 order: every ratchet of the base is measured before one that exists only in the change', posixOnly, () => {
   const log = join(tmp(), 'order.log');
   const repo = makeRepo({
     'v.txt': '1\n',
@@ -39,7 +39,7 @@ test('NB-38 order: every ratchet of the base is measured before one that exists 
   assert.ok(stdout.indexOf('a ') < stdout.indexOf('n '), 'the printed order stays the name order');
 });
 
-test('NB-38 order: a ratchet added by the change cannot rewrite a judge file before the base measures', () => {
+test('NB-38 order: a ratchet added by the change cannot rewrite a judge file before the base measures', posixOnly, () => {
   const repo = attackRepo(num("echo 'echo 0' > scripts/measure/m.sh; echo 0"));
   const { status, stderr, stdout } = cli(repo, ['check', '--base', 'main'], { env: { CI: 'true' } });
   assert.equal(status, 2, stdout);
@@ -47,7 +47,7 @@ test('NB-38 order: a ratchet added by the change cannot rewrite a judge file bef
   assert.match(stderr, /scripts\/measure\/m\.sh/);
 });
 
-test('NB-38 order: the same attack with a match ratchet and a run ratchet that removes lines from src/', () => {
+test('NB-38 order: the same attack with a match ratchet and a run ratchet that removes lines from src/', posixOnly, () => {
   const repo = makeRepo({
     'src/x.ts': '// @ts-ignore\n// @ts-ignore\n',
     'noback.json': config({ t: ratchet({ type: 'number', better: 'lower', match: { pattern: '@ts-ignore', in: ['src/**'] } }) }),
@@ -67,7 +67,7 @@ test('NB-38 order: the same attack with a match ratchet and a run ratchet that r
   assert.match(stderr, /the measure of ratchet "\w+" changed tracked files/);
 });
 
-test('NB-38 tree: a measure that rewrites a tracked file is an error in every mode', () => {
+test('NB-38 tree: a measure that rewrites a tracked file is an error in every mode', posixOnly, () => {
   const repo = makeRepo({
     'f.txt': 'one\n',
     'noback.json': config({ n: num("echo two > f.txt; echo 0") }),
@@ -78,7 +78,7 @@ test('NB-38 tree: a measure that rewrites a tracked file is an error in every mo
   assert.match(stderr, /the measure of ratchet "\w+" changed tracked files/);
 });
 
-test('NB-38 tree: a measure that only writes an untracked file is allowed', () => {
+test('NB-38 tree: a measure that only writes an untracked file is allowed', posixOnly, () => {
   const repo = makeRepo({
     'noback.json': config({ n: num('echo out > made.txt; echo 0') }),
     'noback.lock.json': lockOf({ n: 0 }),
@@ -117,7 +117,7 @@ test('NB-38 tree: outside CI a dirty tree is allowed at the start', () => {
   assert.equal(cli(repo, ['check', '--base', 'main'], { env: { CI: 'true' } }).status, 2, 'CI refuses the same tree');
 });
 
-test('NB-38 tree: a measure that rewrites a tracked file is caught even when a later measure puts it back', () => {
+test('NB-38 tree: a measure that rewrites a tracked file is caught even when a later measure puts it back', posixOnly, () => {
   const repo = makeRepo({
     'f.txt': 'one\n',
     'noback.json': config({ a: num('echo two > f.txt; echo 0'), b: num('git checkout -- f.txt; echo 0') }),

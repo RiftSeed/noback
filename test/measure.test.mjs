@@ -3,21 +3,21 @@ import assert from 'node:assert/strict';
 import { realpathSync } from 'node:fs';
 import { DEFAULT_TIMEOUT_S, measureRatchet } from '../src/measure.mjs';
 import { compileGlob } from '../src/glob.mjs';
-import { makeRepo, ratchet } from './helpers.mjs';
+import { makeRepo, posixOnly, ratchet } from './helpers.mjs';
 
-test('NB-06 run: executes from the repository root and parses stdout', () => {
+test('NB-06 run: executes from the repository root and parses stdout', posixOnly, () => {
   const root = makeRepo({ 'a.txt': 'x\n' });
   const def = ratchet({ type: 'set', better: 'lower', run: 'pwd -P' });
   assert.deepEqual(measureRatchet('w', def, root), [realpathSync(root)]);
 });
 
-test('NB-06 run: a non-zero exit status is a measure error', () => {
+test('NB-06 run: a non-zero exit status is a measure error', posixOnly, () => {
   const root = makeRepo({ 'a.txt': 'x\n' });
   const def = ratchet({ type: 'number', better: 'lower', run: 'echo 1; exit 3' });
   assert.throws(() => measureRatchet('w', def, root), /status 3/);
 });
 
-test('NB-06 run: a timeout is a measure error and the default is 300 seconds', () => {
+test('NB-06 run: a timeout is a measure error and the default is 300 seconds', posixOnly, () => {
   const root = makeRepo({ 'a.txt': 'x\n' });
   const def = ratchet({ type: 'number', better: 'lower', run: 'exec sleep 5', timeout: 0.3 });
   const started = Date.now();

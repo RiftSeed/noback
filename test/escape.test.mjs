@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { escapeSummary, escapeText } from '../src/escape.mjs';
-import { cli, commitAll, git, matchRepo, matchRatchet, ratchet, config, lockOf, makeRepo, tmp, write } from './helpers.mjs';
+import { cli, commitAll, config, git, lockOf, makeRepo, matchRatchet, matchRepo, posixOnly, ratchet, tmp, write } from './helpers.mjs';
 
 const ESC = String.fromCharCode(0x1b);
 const LS = String.fromCharCode(0x2028);
@@ -16,7 +16,7 @@ const withSummary = (repo, args = ['check']) => {
 };
 const linesOf = (text) => text.split(/\r\n|\n|\r|\u2028|\u2029/);
 
-test('NB-36 output: a file named with a newline and a workflow command cannot start an output line with ::', () => {
+test('NB-36 output: a file named with a newline and a workflow command cannot start an output line with ::', posixOnly, () => {
   const repo = counted('a\n::warning::x.ts');
   const { status, stdout } = withSummary(repo);
   assert.equal(status, 1, stdout);
@@ -27,7 +27,7 @@ test('NB-36 output: a file named with a newline and a workflow command cannot st
   assert.ok(!cli(repo, ['check']).stdout.split('\n').some((line) => line.startsWith('::')));
 });
 
-test('NB-36 output: a control character in a path is printed escaped, never raw', () => {
+test('NB-36 output: a control character in a path is printed escaped, never raw', posixOnly, () => {
   const repo = counted(`a${ESC}[31mred${LS}b\r.ts`);
   const { stdout } = withSummary(repo);
   assert.ok(stdout.includes('a\\x1b[31mred\\u2028b\\r.ts'), JSON.stringify(stdout));
@@ -52,7 +52,7 @@ test('NB-36 output: percent signs in an annotation are escaped the way GitHub re
   assert.ok(command.includes('100%25.ts'), command);
 });
 
-test('NB-36 summary: a key that looks like a table row cannot add a row', () => {
+test('NB-36 summary: a key that looks like a table row cannot add a row', posixOnly, () => {
   const repo = counted('x | y | pass |.ts');
   const { summary } = withSummary(repo);
   const rows = linesOf(summary).filter((line) => line.startsWith('|'));
@@ -61,7 +61,7 @@ test('NB-36 summary: a key that looks like a table row cannot add a row', () => 
   assert.ok(summary.includes('x &#124; y &#124; pass &#124;.ts'), summary);
 });
 
-test('NB-36 summary: Markdown syntax and control characters in a cell are escaped', () => {
+test('NB-36 summary: Markdown syntax and control characters in a cell are escaped', posixOnly, () => {
   const repo = counted(`<b>[a](b)*_\`${ESC}.ts`);
   const { summary } = withSummary(repo);
   assert.ok(summary.includes('&#60;b&#62;&#91;a&#93;&#40;b&#41;&#42;_&#96;&#27;.ts'), summary);
@@ -69,7 +69,7 @@ test('NB-36 summary: Markdown syntax and control characters in a cell are escape
   assert.doesNotMatch(summary, /<b>|\[a\]/);
 });
 
-test('NB-36 summary: a key that is a URL leaves no literal :// in the summary, so no link can come out of it', () => {
+test('NB-36 summary: a key that is a URL leaves no literal :// in the summary, so no link can come out of it', posixOnly, () => {
   // A file name cannot hold two slashes in a row, but a key from a measure can.
   const repo = makeRepo({
     'noback.json': config({ c: ratchet({ type: 'counts', better: 'lower', run: 'echo \'{"http://example.com/x": 1}\'' }) }),
@@ -95,7 +95,7 @@ test('NB-36 errors: an error message that carries repository text is escaped', (
   assert.ok(!stderr.includes(LS));
 });
 
-test('NB-36 output: a judge file whose path has a control character is escaped in the loosening lines', () => {
+test('NB-36 output: a judge file whose path has a control character is escaped in the loosening lines', posixOnly, () => {
   const repo = matchRepo({ 'src/a.ts': 'x\n', 'judge/base.mjs': 'x\n' }, 'TODO', ['src/**'], 0);
   git(repo, 'checkout', '-q', 'main');
   write(repo, 'noback.json', config({ t: matchRatchet('TODO', ['src/**']) }, { judge: ['judge/**'] }));
@@ -108,7 +108,7 @@ test('NB-36 output: a judge file whose path has a control character is escaped i
   assert.ok(!stdout.split('\n').some((line) => line.startsWith('::')), stdout);
 });
 
-test('NB-36 output: a root file named ::warning::forged cannot start a workflow command', () => {
+test('NB-36 output: a root file named ::warning::forged cannot start a workflow command', posixOnly, () => {
   const repo = counted('::warning::forged');
   const { status, stdout } = withSummary(repo);
   assert.equal(status, 1, stdout);

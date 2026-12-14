@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathBytes, pathText } from '../src/paths.mjs';
-import { cli, commitAll, config, git, lockOf, makeRepo, ratchet } from './helpers.mjs';
+import { cli, commitAll, config, git, lockOf, makeRepo, posixOnly, ratchet } from './helpers.mjs';
 
 // A path with a byte that is not UTF-8: the name is bytes, not text.
 const name = (head, byte, tail) => Buffer.concat([Buffer.from(head), Buffer.from([byte]), Buffer.from(tail)]);
@@ -14,7 +14,7 @@ const put = (repo, path, text) => {
 };
 const counted = (extra = {}) => ratchet({ type: 'counts', better: 'lower', match: { pattern: '@ts-ignore', in: ['src/**'] }, ...extra });
 
-test('NB-07 bytes: a tracked file whose name is not valid UTF-8 is read and counted under an escaped name', () => {
+test('NB-07 bytes: a tracked file whose name is not valid UTF-8 is read and counted under an escaped name', posixOnly, () => {
   const repo = makeRepo({ 'src/ok.ts': 'fine\n', 'noback.json': config({ s: counted() }), 'noback.lock.json': lockOf({ s: {} }) });
   put(repo, name('src/b', 0xff, '.ts'), '// @ts-ignore\n');
   commitAll(repo, 'a name made of bytes');
@@ -29,7 +29,7 @@ test('NB-07 bytes: a name that is valid UTF-8 keeps its characters', () => {
   assert.match(cli(repo, ['check']).stdout, /src\/é😀\.ts {3}0 → 1/);
 });
 
-test('NB-07 bytes: a tracked file that is gone from the working tree is skipped, a present one is not', () => {
+test('NB-07 bytes: a tracked file that is gone from the working tree is skipped, a present one is not', posixOnly, () => {
   const repo = makeRepo({ 'src/ok.ts': '// @ts-ignore\n', 'noback.json': config({ s: counted() }), 'noback.lock.json': lockOf({ s: { 'src/ok.ts': 1 } }) });
   put(repo, name('src/gone', 0xfe, '.ts'), '// @ts-ignore\n');
   commitAll(repo, 'two files');
@@ -49,7 +49,7 @@ function judgeRepo() {
   return repo;
 }
 
-test('NB-07 bytes: a judge file with a non-UTF-8 name is a loosening under its escaped name, and a record covers it', () => {
+test('NB-07 bytes: a judge file with a non-UTF-8 name is a loosening under its escaped name, and a record covers it', posixOnly, () => {
   const repo = judgeRepo();
   put(repo, name('scripts/m', 0xff, '.sh'), 'two\n');
   const first = cli(repo, ['check', '--base', 'main']);
@@ -61,7 +61,7 @@ test('NB-07 bytes: a judge file with a non-UTF-8 name is a loosening under its e
   assert.equal(cli(repo, ['check', '--base', 'main']).status, 1, 'a later edit is not covered');
 });
 
-test('NB-07 bytes: a judge file with a non-UTF-8 name that is deleted or added is named', () => {
+test('NB-07 bytes: a judge file with a non-UTF-8 name that is deleted or added is named', posixOnly, () => {
   const repo = judgeRepo();
   rmSync(Buffer.concat([Buffer.from(`${repo}/`), name('scripts/m', 0xff, '.sh')]));
   put(repo, name('scripts/n', 0xfe, '.sh'), 'new\n');

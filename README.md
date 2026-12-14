@@ -47,6 +47,25 @@ noback: 1 of 3 ratchets slipped
 
 No service, no account, no dependencies. Two files in your repository.
 
+## Install
+
+Noback needs Node 22 or later and git. It has no dependencies, and it is tested on Linux, macOS and Windows.
+
+```
+npm install --save-dev noback    # or use npx, as above, without installing
+```
+
+In any CI system, fetch the main branch with its history and run the check before any step that runs code of the change:
+
+```
+git fetch origin main
+npx noback check --base origin/main
+```
+
+A `run` measure is started by the system shell (`sh`, or `cmd.exe` on Windows). Write it as `node scripts/measure/x.mjs` and it runs the same on every machine.
+
+On GitHub there is an action that does this: see [A change cannot edit its own judge](#a-change-cannot-edit-its-own-judge).
+
 ## Three shapes, one rule
 
 A measurement is any command that prints a value, or a built-in pattern match that needs no shell. A value has one of three shapes.

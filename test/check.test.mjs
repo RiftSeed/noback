@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { main } from '../src/cli.mjs';
-import { cli, config, lockOf, makeRepo, numberRepo, tmp, write, ratchet } from './helpers.mjs';
+import { cli, config, lockOf, makeRepo, numberRepo, posixOnly, ratchet, tmp, write } from './helpers.mjs';
 
 test('NB-05 report: a worse number prints the two numbers', () => {
   const repo = numberRepo({ value: 5, lock: 3 });
@@ -199,7 +199,7 @@ test('NB-11 output: the report has the summary, slipped ratchets, loosenings and
   assert.equal(stdout, EXACT);
 });
 
-test('NB-11 output: all ratchets hold, and counts are pluralised', () => {
+test('NB-11 output: all ratchets hold, and counts are pluralised', posixOnly, () => {
   const repo = makeRepo({
     'noback.json': config({
       a: ratchet({ type: 'number', better: 'lower', run: 'echo 1' }),

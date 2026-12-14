@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { cli, commitAll, config, git, lockOf, makeRepo, write, ratchet } from './helpers.mjs';
+import { cli, commitAll, config, git, lockOf, makeRepo, posixOnly, ratchet, write } from './helpers.mjs';
 
 const num = (extra = {}) => ratchet({ type: 'number', better: 'lower', run: 'cat value.txt', ...extra });
 
@@ -104,7 +104,7 @@ test('NB-17 loosening: a changed why or refs is not a loosening', () => {
   assert.equal(againstMain(repo).status, 0);
 });
 
-test('NB-17 loosening: a lock entry weaker than the base is printed, a tighter one is not', () => {
+test('NB-17 loosening: a lock entry weaker than the base is printed, a tighter one is not', posixOnly, () => {
   const counts = ratchet({ type: 'counts', better: 'lower', run: 'echo \'{"a": 1}\'' });
   const sets = ratchet({ type: 'set', better: 'higher', run: 'echo a' });
   const repo = repoWith({ n: num(), c: counts, s: sets }, { n: 3, c: { a: 1 }, s: ['a'] });

@@ -4,9 +4,13 @@
   "description": "What got better does not go back: ratchets for any measured property of a repository.",
   "type": "module",
   "bin": { "noback": "bin/noback.mjs" },
-  "files": ["bin", "src", "action.yml", "SPEC.md"],
+  "files": ["bin", "src", "action.yml", "SPEC.md", "ATTACKS.md", "CHANGELOG.md"],
   "engines": { "node": ">=22" },
   "scripts": { "test": "node --test test/" },
   "license": "MIT",
-  "repository": "github:RiftSeed/noback"
+  "author": "RiftSeed (https://riftseed.com)",
+  "repository": "github:RiftSeed/noback",
+  "homepage": "https://github.com/RiftSeed/noback#readme",
+  "bugs": "https://github.com/RiftSeed/noback/issues",
+  "keywords": ["ratchet", "ci", "quality-gate", "regression", "lint", "suppressions", "tests", "ai-agents", "code-review", "baseline"]
 }
