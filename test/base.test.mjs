@@ -17,7 +17,7 @@ function repoWith(ratchets, lock, files = {}, extra = {}) {
 
 const againstMain = (repo, args = []) => cli(repo, ['check', '--base', 'main', ...args]);
 
-test('NB-15 base: the judge is the merge base and the working tree is only measured', () => {
+test('NB-15 base: the judge is the base commit and the working tree is only measured', () => {
   const repo = repoWith({ n: num() }, { n: 3 });
   write(repo, 'value.txt', '5\n');
   write(repo, 'noback.lock.json', lockOf({ n: 99 }));
@@ -28,7 +28,7 @@ test('NB-15 base: the judge is the merge base and the working tree is only measu
   assert.match(stdout, /lock:n/);
 });
 
-test('NB-15 base: uses the merge base, not the tip of the base branch', () => {
+test('NB-15 base: the tip of a base branch that moved on is not a merge base fallback', () => {
   const repo = repoWith({ n: num() }, { n: 3 });
   git(repo, 'checkout', '-q', '-b', 'feature');
   write(repo, 'other.txt', 'x');
@@ -37,7 +37,9 @@ test('NB-15 base: uses the merge base, not the tip of the base branch', () => {
   write(repo, 'noback.lock.json', lockOf({ n: 1 }));
   commitAll(repo, 'main tightens');
   git(repo, 'checkout', '-q', 'feature');
-  assert.equal(cli(repo, ['check', '--base', 'main']).status, 0);
+  // The judge is never read from the fork point: a branch behind its base must merge it first.
+  assert.equal(cli(repo, ['check', '--base', 'main']).status, 2);
+  assert.equal(cli(repo, ['check', '--base', 'main~1']).status, 0);
 });
 
 test('NB-15 base: GITHUB_BASE_REF selects origin/<ref> when --base is absent', () => {
@@ -183,4 +185,36 @@ test('NB-18 append-only: a deleted base record is an uncovered loosening', () =>
   assert.equal(status, 1);
   assert.match(stdout, /deviation-altered:/);
   assert.match(stdout, /append-only/);
+});
+
+test('NB-15 ancestor: a branch that is behind its base is an error that says to merge the base', () => {
+  const repo = repoWith({ n: num() }, { n: 3 });
+  git(repo, 'checkout', '-q', '-b', 'feature');
+  git(repo, 'checkout', '-q', 'main');
+  write(repo, 'noback.lock.json', lockOf({ n: 1 }));
+  commitAll(repo, 'tighten on main');
+  git(repo, 'checkout', '-q', 'feature');
+  const { status, stderr } = againstMain(repo);
+  assert.equal(status, 2, stderr);
+  assert.match(stderr, /behind its base/);
+  assert.match(stderr, /merge the base first/);
+});
+
+test('NB-15 ancestor: after merging the base the judge is the base commit itself', () => {
+  const repo = repoWith({ n: num() }, { n: 3 });
+  git(repo, 'checkout', '-q', '-b', 'feature');
+  git(repo, 'checkout', '-q', 'main');
+  write(repo, 'noback.lock.json', lockOf({ n: 1 }));
+  commitAll(repo, 'tighten on main');
+  git(repo, 'checkout', '-q', 'feature');
+  git(repo, 'merge', '-q', '--no-edit', 'main');
+  const { status, stdout } = againstMain(repo);
+  assert.equal(status, 1, stdout);
+  assert.match(stdout, /1 → 3/);
+});
+
+test('NB-15 ancestor: a base that is not a commit is an error', () => {
+  const repo = repoWith({ n: num() }, { n: 3 });
+  const { status } = cli(repo, ['check', '--base', 'no-such-ref']);
+  assert.equal(status, 2);
 });

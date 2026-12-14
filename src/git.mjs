@@ -59,9 +59,21 @@ export function headCommit(root) {
 
 export const isDirty = (root) => git(root, ['status', '--porcelain']).trim() !== '';
 
-export function mergeBase(root, ref) {
+// NB-15: the commit a ref names. The judge is read from this commit, never from a merge base.
+export function resolveCommit(root, ref) {
   if (ref.startsWith('-')) fail(`invalid base ref "${ref}"`);
-  return git(root, ['merge-base', 'HEAD', ref]).trim();
+  return git(root, ['rev-parse', '--verify', '--end-of-options', `${ref}^{commit}`]).trim();
+}
+
+// `merge-base --is-ancestor` answers with its exit status: 0 yes, 1 no, anything else is a failure.
+export function isAncestorOfHead(root, commit) {
+  try {
+    runGit(root, ['merge-base', '--is-ancestor', commit, 'HEAD']);
+    return true;
+  } catch (error) {
+    if (error.status === 1) return false;
+    throw new NobackError(`git merge-base failed: ${reason(error)}`, { cause: error });
+  }
 }
 
 // NB-15: file content at a commit as a Buffer, or null only when the path does not

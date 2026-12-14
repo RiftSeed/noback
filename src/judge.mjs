@@ -5,7 +5,7 @@ import { loadBaseDeviations, loadWorkingDeviations } from './deviations.mjs';
 import { fail } from './errors.mjs';
 import { changedFields } from './fields.mjs';
 import { compileGlob, matchesAny } from './glob.mjs';
-import { changedSince, mergeBase, showAt } from './git.mjs';
+import { changedSince, isAncestorOfHead, resolveCommit, showAt } from './git.mjs';
 import { loadConfig, loadLock, lockEntry } from './state.mjs';
 import { cmp, deepEqual, sortedUnique } from './util.mjs';
 import { checkValue, normalizeValue, worsening } from './values.mjs';
@@ -14,9 +14,13 @@ export function loadWorkingState(root) {
   return { config: loadConfig(root), lock: loadLock(root), deviations: loadWorkingDeviations(root) };
 }
 
-// NB-15: configuration, lock and deviations come from the merge base.
+// NB-15: configuration, lock and deviations come from the commit the ref names, which must be
+// an ancestor of HEAD: judging from a merge base would let a branch that is behind be judged by old rules.
 export function loadBaseState(root, ref) {
-  const commit = mergeBase(root, ref);
+  const commit = resolveCommit(root, ref);
+  if (!isAncestorOfHead(root, commit)) {
+    fail(`the base "${ref}" is not an ancestor of HEAD: the branch is behind its base, merge the base first`);
+  }
   const configFile = showAt(root, commit, CONFIG_FILE);
   const lockFile = showAt(root, commit, LOCK_FILE);
   const config = configFile ? parseConfig(configFile.toString('utf8'), `${CONFIG_FILE} at base`) : null;
