@@ -6,13 +6,14 @@ import { join } from 'node:path';
 import { validateConfig } from '../src/config.mjs';
 import { ROOT, cli, commitAll, makeRepo, write } from './helpers.mjs';
 
-const DYNAMIC = /import\(|\beval\(|new Function/;
+// NB-28 as the specification states it, written here independently of noback.json.
+const DYNAMIC = /\bimport\s*\(|\b(?:eval|Function|globalThis|require)\b/;
 
 const read = (rel) => readFileSync(join(ROOT, rel), 'utf8');
 const readJson = (rel) => JSON.parse(read(rel));
 const sourceFiles = () => ['src', 'bin'].flatMap((dir) => readdirSync(join(ROOT, dir)).map((name) => `${dir}/${name}`));
 const ownConfig = () => validateConfig(readJson('noback.json'));
-const FORBIDDEN_NETWORK = /['"](?:node:)?(?:http2?|https|net|dgram|tls|dns)(?:\/\w+)?['"]|\bfetch\s*\(/;
+const FORBIDDEN_NETWORK = /['"`](?:node:)?(?:http|https|http2|net|dgram|tls|dns)(?:\/[^'"`]*)?['"`]|\bfetch\b/;
 
 test('NB-27 dependencies: package.json declares none at runtime', () => {
   const manifest = readJson('package.json');
@@ -51,7 +52,7 @@ test('package: licence MIT, copyright 2026 RiftSeed', () => {
   assert.equal(readJson('package.json').license, 'MIT');
 });
 
-test('NB-28 network: no source imports a network module or calls fetch', () => {
+test('NB-28 network: no source names a network module in any quote style or mentions fetch', () => {
   for (const file of sourceFiles()) {
     assert.doesNotMatch(read(file), FORBIDDEN_NETWORK, file);
   }
@@ -61,16 +62,17 @@ test('NB-28 network: the detector of the network-imports ratchet catches what it
   const pattern = new RegExp(ownConfig().ratchets['network-imports'].match.pattern);
   for (const bad of [
     "import http from 'node:http';", "import { get } from 'https';", "const net = require('net');",
-    "await import(\"node:dns/promises\");", "import dgram from 'dgram'", "import tls from 'node:tls'", 'await fetch(url)',
+    'await import("node:dns/promises");', "import dgram from 'dgram'", "import tls from 'node:tls'", 'await fetch(url)',
+    'await import(`node:https`)', 'import h2 from "http2"', "import { request } from 'node:http/foo'", 'const f = fetch',
   ]) {
     assert.match(bad, pattern, bad);
   }
-  for (const good of ["import fs from 'node:fs';", "import { join } from 'node:path';", 'const prefetched = 1;']) {
+  for (const good of ["import fs from 'node:fs';", "import { join } from 'node:path';", 'const prefetched = 1;', "import n from 'node:net-not'"]) {
     assert.doesNotMatch(good, pattern, good);
   }
 });
 
-test('NB-28 network: no source uses a dynamic import, eval or new Function', () => {
+test('NB-28 network: no source builds code at run time or reaches the global object', () => {
   for (const file of sourceFiles()) {
     assert.doesNotMatch(read(file), DYNAMIC, file);
   }
@@ -83,10 +85,13 @@ test('NB-28 network: the dynamic-code ratchet is locked at zero and catches what
   assert.deepEqual(def.match.in, ['src/**', 'bin/**']);
   assert.deepEqual(readJson('noback.lock.json').ratchets['dynamic-code'], {});
   const pattern = new RegExp(def.match.pattern);
-  for (const bad of ['await import(x)', 'eval(code)', 'new Function("a")', 'import("y")']) {
+  for (const bad of [
+    'await import(x)', 'eval(code)', 'new Function("a")', 'import("y")', 'import (n)', 'await import\t(n)', 'Function(s)()',
+    "globalThis['ev' + 'al']", 'const g = globalThis', "const r = require('x')", 'const e = eval',
+  ]) {
     assert.match(bad, pattern, bad);
   }
-  for (const good of ["import fs from 'node:fs';", 'const evaluate = 1;', 'medieval(1)']) {
+  for (const good of ["import fs from 'node:fs';", 'const evaluate = 1;', 'medieval(1)', 'const requirements = 1', 'const Functions = 2']) {
     assert.doesNotMatch(good, pattern, good);
   }
 });

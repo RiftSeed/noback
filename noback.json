@@ -7,7 +7,7 @@
       "type": "counts",
       "better": "lower",
       "match": {
-        "pattern": "import\\(|\\beval\\(|new Function",
+        "pattern": "\\bimport\\s*\\(|\\b(?:eval|Function|globalThis|require)\\b",
         "in": ["src/**", "bin/**"]
       },
       "why": "Code built at run time cannot be reviewed.",
@@ -17,7 +17,7 @@
       "type": "counts",
       "better": "lower",
       "match": {
-        "pattern": "['\"](?:node:)?(?:http2?|https|net|dgram|tls|dns)(?:/\\w+)?['\"]|\\bfetch\\s*\\(",
+        "pattern": "['\"`](?:node:)?(?:http|https|http2|net|dgram|tls|dns)(?:/[\\w./-]*)?['\"`]|\\bfetch\\b",
         "in": ["src/**", "bin/**"]
       },
       "why": "Noback must never touch the network.",
