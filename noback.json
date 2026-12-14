@@ -7,7 +7,7 @@
       "type": "counts",
       "better": "lower",
       "match": {
-        "pattern": "\\bimport\\s*\\(|\\b(?:eval|Function|globalThis|require)\\b",
+        "pattern": "\\bimport\\s*\\(|\\b(?:eval|Function|globalThis|require|getBuiltinModule|binding|Reflect)\\b|['\"`](?:node:)?vm['\"`]",
         "in": ["src/**", "bin/**"]
       },
       "why": "Code built at run time cannot be reviewed.",
