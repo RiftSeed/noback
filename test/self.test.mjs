@@ -11,15 +11,15 @@ const DYNAMIC = /import\(|\beval\(|new Function/;
 const read = (rel) => readFileSync(join(ROOT, rel), 'utf8');
 const readJson = (rel) => JSON.parse(read(rel));
 const sourceFiles = () => ['src', 'bin'].flatMap((dir) => readdirSync(join(ROOT, dir)).map((name) => `${dir}/${name}`));
-const ownConfig = () => validateConfig(readJson('safetywire.json'));
+const ownConfig = () => validateConfig(readJson('noback.json'));
 const FORBIDDEN_NETWORK = /['"](?:node:)?(?:http2?|https|net|dgram|tls|dns)(?:\/\w+)?['"]|\bfetch\s*\(/;
 
-test('SW-27 dependencies: package.json declares none at runtime', () => {
+test('NB-27 dependencies: package.json declares none at runtime', () => {
   const manifest = readJson('package.json');
   assert.deepEqual(Object.keys(manifest.dependencies ?? {}), []);
 });
 
-test('SW-27 dependencies: the sources import only node built-ins and the tool itself', () => {
+test('NB-27 dependencies: the sources import only node built-ins and the tool itself', () => {
   for (const file of sourceFiles()) {
     const specifiers = [...read(file).matchAll(/from\s+'([^']+)'/g)].map((found) => found[1]);
     for (const specifier of specifiers) {
@@ -34,7 +34,7 @@ const countDeps = (manifest) => {
   return Number(execFileSync(process.execPath, [script], { cwd: repo, encoding: 'utf8' }).trim());
 };
 
-test('SW-27 dependencies: the measure counts every runtime dependency field', () => {
+test('NB-27 dependencies: the measure counts every runtime dependency field', () => {
   assert.equal(countDeps({}), 0);
   assert.equal(countDeps({ dependencies: { a: '1' } }), 1);
   assert.equal(countDeps({
@@ -46,19 +46,19 @@ test('SW-27 dependencies: the measure counts every runtime dependency field', ()
   assert.equal(countDeps({ bundleDependencies: ['x'], devDependencies: { y: '1' } }), 1);
 });
 
-test('SW-27 licence: MIT, copyright 2026 RiftSeed', () => {
+test('NB-27 licence: MIT, copyright 2026 RiftSeed', () => {
   assert.match(read('LICENSE'), /^MIT License\n\nCopyright \(c\) 2026 RiftSeed\n/);
   assert.equal(readJson('package.json').license, 'MIT');
 });
 
-test('SW-28 network: no source imports a network module or calls fetch', () => {
+test('NB-28 network: no source imports a network module or calls fetch', () => {
   for (const file of sourceFiles()) {
     assert.doesNotMatch(read(file), FORBIDDEN_NETWORK, file);
   }
 });
 
-test('SW-28 network: the detector of the network-imports wire catches what it must', () => {
-  const pattern = new RegExp(ownConfig().wires['network-imports'].match.pattern);
+test('NB-28 network: the detector of the network-imports ratchet catches what it must', () => {
+  const pattern = new RegExp(ownConfig().ratchets['network-imports'].match.pattern);
   for (const bad of [
     "import http from 'node:http';", "import { get } from 'https';", "const net = require('net');",
     "await import(\"node:dns/promises\");", "import dgram from 'dgram'", "import tls from 'node:tls'", 'await fetch(url)',
@@ -70,18 +70,18 @@ test('SW-28 network: the detector of the network-imports wire catches what it mu
   }
 });
 
-test('SW-28 network: no source uses a dynamic import, eval or new Function', () => {
+test('NB-28 network: no source uses a dynamic import, eval or new Function', () => {
   for (const file of sourceFiles()) {
     assert.doesNotMatch(read(file), DYNAMIC, file);
   }
 });
 
-test('SW-28 network: the dynamic-code wire is locked at zero and catches what it must', () => {
-  const def = ownConfig().wires['dynamic-code'];
+test('NB-28 network: the dynamic-code ratchet is locked at zero and catches what it must', () => {
+  const def = ownConfig().ratchets['dynamic-code'];
   assert.equal(def.type, 'counts');
   assert.equal(def.better, 'lower');
   assert.deepEqual(def.match.in, ['src/**', 'bin/**']);
-  assert.deepEqual(readJson('safetywire.lock.json').wires['dynamic-code'], {});
+  assert.deepEqual(readJson('noback.lock.json').ratchets['dynamic-code'], {});
   const pattern = new RegExp(def.match.pattern);
   for (const bad of ['await import(x)', 'eval(code)', 'new Function("a")', 'import("y")']) {
     assert.match(bad, pattern, bad);
@@ -91,7 +91,7 @@ test('SW-28 network: the dynamic-code wire is locked at zero and catches what it
   }
 });
 
-test('SW-29 traceability: every SW identifier of SPEC.md appears in a test title', async () => {
+test('NB-29 traceability: every NB identifier of SPEC.md appears in a test title', async () => {
   const { specIds, testTitles } = await import('../scripts/measure/titles.mjs');
   const ids = specIds(ROOT);
   assert.equal(ids.length, 34);
@@ -101,123 +101,125 @@ test('SW-29 traceability: every SW identifier of SPEC.md appears in a test title
   }
 });
 
-test('SW-29 traceability: the measure lists an identifier that no title names', () => {
+test('NB-29 traceability: the measure lists an identifier that no title names', () => {
   const repo = makeRepo({
-    'SPEC.md': '- **SW-01** one\n- **SW-02** two\n- **SW-03** three\n',
-    'test/a.mjs': "test('SW-01 first', () => {});\ntest(\"SW-03 third, with 'quotes'\", () => {});\n",
+    'SPEC.md': '- **NB-01** one\n- **NB-02** two\n- **NB-03** three\n',
+    'test/a.mjs': "test('NB-01 first', () => {});\ntest(\"NB-03 third, with 'quotes'\", () => {});\n",
   });
   const script = join(ROOT, 'scripts/measure/untraced-requirements.mjs');
-  const wires = { n: { type: 'set', better: 'lower', run: `node ${script}`, why: 'untraced ids' } };
-  write(repo, 'safetywire.json', { version: 1, wires });
-  write(repo, 'safetywire.lock.json', { version: 1, wires: { n: [] } });
+  const ratchets = { n: { type: 'set', better: 'lower', run: `node ${script}`, why: 'untraced ids' } };
+  write(repo, 'noback.json', { version: 1, ratchets });
+  write(repo, 'noback.lock.json', { version: 1, ratchets: { n: [] } });
   const { status, stdout } = cli(repo, ['check']);
   assert.equal(status, 1);
-  assert.match(stdout, /\+ SW-02/);
-  assert.doesNotMatch(stdout, /\+ SW-0[13]/);
+  assert.match(stdout, /\+ NB-02/);
+  assert.doesNotMatch(stdout, /\+ NB-0[13]/);
 });
 
-test('SW-30 self: safetywire.json holds the repository to SW-27, SW-28 and SW-29', () => {
-  const { wires, judge } = ownConfig();
+test('NB-30 self: noback.json holds the repository to NB-27, NB-28 and NB-29', () => {
+  const { ratchets, judge } = ownConfig();
   assert.ok(judge.includes('scripts/measure/**'));
   assert.deepEqual(
-    Object.keys(wires),
+    Object.keys(ratchets),
     ['dynamic-code', 'network-imports', 'requirements', 'runtime-dependencies', 'tests', 'untraced-requirements'],
   );
-  assert.equal(wires['runtime-dependencies'].type, 'number');
-  assert.equal(wires['network-imports'].type, 'counts');
-  assert.deepEqual(wires['network-imports'].match.in, ['src/**', 'bin/**']);
-  assert.equal(wires['untraced-requirements'].type, 'set');
+  assert.equal(ratchets['runtime-dependencies'].type, 'number');
+  assert.equal(ratchets['network-imports'].type, 'counts');
+  assert.deepEqual(ratchets['network-imports'].match.in, ['src/**', 'bin/**']);
+  assert.equal(ratchets['untraced-requirements'].type, 'set');
   for (const name of ['runtime-dependencies', 'network-imports', 'untraced-requirements']) {
-    assert.equal(wires[name].better, 'lower', name);
+    assert.equal(ratchets[name].better, 'lower', name);
   }
 });
 
-test('SW-30 self: the requirements wire is a set that may only grow, and lists every identifier of SPEC.md', async () => {
-  const def = ownConfig().wires.requirements;
+test('NB-30 self: the requirements ratchet is a set that may only grow, and lists every identifier of SPEC.md', async () => {
+  const def = ownConfig().ratchets.requirements;
   assert.equal(def.type, 'set');
   assert.equal(def.better, 'higher');
   const { specIds } = await import('../scripts/measure/titles.mjs');
-  assert.deepEqual(readJson('safetywire.lock.json').wires.requirements, specIds(ROOT));
+  assert.deepEqual(readJson('noback.lock.json').ratchets.requirements, specIds(ROOT));
   const out = execFileSync(process.execPath, [join(ROOT, 'scripts/measure/requirements.mjs')], { cwd: ROOT, encoding: 'utf8' });
   assert.deepEqual(out.trim().split('\n'), specIds(ROOT));
 });
 
-test('SW-30 self: deleting a requirement line from the specification breaks the requirements wire', () => {
+test('NB-30 self: deleting a requirement line from the specification breaks the requirements ratchet', () => {
   const script = join(ROOT, 'scripts/measure/requirements.mjs');
-  const repo = makeRepo({ 'SPEC.md': '- **SW-01** one\n- **SW-02** two\n' });
+  const repo = makeRepo({ 'SPEC.md': '- **NB-01** one\n- **NB-02** two\n' });
   const def = { type: 'set', better: 'higher', run: `node ${script}`, why: 'requirements may only grow' };
-  write(repo, 'safetywire.json', { version: 1, wires: { requirements: def } });
-  write(repo, 'safetywire.lock.json', { version: 1, wires: { requirements: ['SW-01', 'SW-02'] } });
+  write(repo, 'noback.json', { version: 1, ratchets: { requirements: def } });
+  write(repo, 'noback.lock.json', { version: 1, ratchets: { requirements: ['NB-01', 'NB-02'] } });
   assert.equal(cli(repo, ['check']).status, 0);
-  write(repo, 'SPEC.md', '- **SW-01** one\n');
+  write(repo, 'SPEC.md', '- **NB-01** one\n');
   assert.equal(cli(repo, ['check']).status, 1);
 });
 
-test('SW-30 self: the workflow runs the copy of the tool from the base commit', () => {
+test('NB-30 self: the workflow runs the copy of the tool from the base commit', () => {
   const workflow = read('.github/workflows/ci.yml');
   assert.match(workflow, /^on:\n(?:.*\n)*?\s+pull_request:/m);
   assert.match(workflow, /^\s+push:/m);
   assert.match(workflow, /fetch-depth: 0/);
   assert.match(workflow, /node-version: 22/);
   assert.match(workflow, /npm test/);
-  assert.match(workflow, /git worktree add \.\.\/judge \$\{\{ github\.event\.pull_request\.base\.sha \}\}/);
-  assert.match(workflow, /node \.\.\/judge\/bin\/safetywire\.mjs check --base \$\{\{ github\.event\.pull_request\.base\.sha \}\} --report safetywire-report\.json/);
-  assert.match(workflow, /git worktree add \.\.\/judge \$\{\{ github\.event\.before \}\}/);
-  assert.match(workflow, /node \.\.\/judge\/bin\/safetywire\.mjs check --base \$\{\{ github\.event\.before \}\} --report safetywire-report\.json/);
+  assert.match(workflow, /BASE: \$\{\{ github\.event\.pull_request\.base\.sha \|\| github\.event\.before \}\}/);
+  assert.match(workflow, /git worktree add \.\.\/judge "\$BASE"/);
+  assert.match(workflow, /node \.\.\/judge\/bin\/noback\.mjs check --base "\$BASE" --report noback-report\.json/);
+  // The copy under review runs only on the first push of the branch, when no base exists.
+  const own = workflow.split('\n').filter((line) => /node bin\/noback\.mjs/.test(line));
+  assert.deepEqual(own.map((line) => line.trim()), ['node bin/noback.mjs check --no-base --report noback-report.json']);
+  assert.match(workflow, /if \[ "\$BASE" = "0{40}" \]; then\n.*\n\s+node bin\/noback\.mjs/);
   assert.match(workflow, /upload-artifact/);
-  assert.doesNotMatch(workflow, /node bin\/safetywire\.mjs/);
 });
 
-test('SW-30 self: the lock holds zero dependencies, no network import and no untraced requirement', () => {
-  const lock = readJson('safetywire.lock.json').wires;
+test('NB-30 self: the lock holds zero dependencies, no network import and no untraced requirement', () => {
+  const lock = readJson('noback.lock.json').ratchets;
   assert.equal(lock['runtime-dependencies'], 0);
   assert.deepEqual(lock['network-imports'], {});
   assert.deepEqual(lock['untraced-requirements'], []);
   assert.ok(lock.tests.length >= 100);
 });
 
-test('SW-30 self: the test list may only grow', () => {
-  const { wires } = ownConfig();
-  assert.equal(wires.tests.type, 'set');
-  assert.equal(wires.tests.better, 'higher');
+test('NB-30 self: the test list may only grow', () => {
+  const { ratchets } = ownConfig();
+  assert.equal(ratchets.tests.type, 'set');
+  assert.equal(ratchets.tests.better, 'higher');
   const script = join(ROOT, 'scripts/measure/list-tests.mjs');
-  const repo = makeRepo({ 'test/a.mjs': "test('SW-01 kept', () => {});\ntest('SW-02 added', () => {});\n" });
-  const def = { ...wires.tests, run: `node ${script}` };
-  write(repo, 'safetywire.json', { version: 1, wires: { tests: def } });
-  write(repo, 'safetywire.lock.json', { version: 1, wires: { tests: ['SW-01 kept', 'SW-02 added'] } });
+  const repo = makeRepo({ 'test/a.mjs': "test('NB-01 kept', () => {});\ntest('NB-02 added', () => {});\n" });
+  const def = { ...ratchets.tests, run: `node ${script}` };
+  write(repo, 'noback.json', { version: 1, ratchets: { tests: def } });
+  write(repo, 'noback.lock.json', { version: 1, ratchets: { tests: ['NB-01 kept', 'NB-02 added'] } });
   commitAll(repo, 'baseline');
   assert.equal(cli(repo, ['check']).status, 0);
-  write(repo, 'test/a.mjs', "test('SW-01 kept', () => {});\ntest('SW-03 new', () => {});\n");
+  write(repo, 'test/a.mjs', "test('NB-01 kept', () => {});\ntest('NB-03 new', () => {});\n");
   const { status, stdout } = cli(repo, ['check']);
   assert.equal(status, 1);
-  assert.match(stdout, /- SW-02 added {3}in the lock, missing now/);
+  assert.match(stdout, /- NB-02 added {3}in the lock, missing now/);
 });
 
-test('SW-30 self: check passes on this repository', () => {
+test('NB-30 self: check passes on this repository', () => {
   const { status, stdout } = cli(ROOT, ['check']);
   assert.equal(status, 0, stdout);
 });
 
-test('SW-25 action: action.yml is a composite action with base and report inputs', () => {
+test('NB-25 action: action.yml is a composite action with base and report inputs', () => {
   const action = read('action.yml');
   assert.match(action, /^inputs:\n  base:/m);
   assert.match(action, /^  report:/m);
   assert.match(action, /using: composite/);
-  assert.match(action, /node \$\{\{ github\.action_path \}\}\/bin\/safetywire\.mjs check/);
+  assert.match(action, /node \$\{\{ github\.action_path \}\}\/bin\/noback\.mjs check/);
   assert.match(action, /--base/);
   assert.ok(action.includes("default: ${{ github.event.pull_request.base.sha || github.event.before }}"));
   assert.match(action, /--report/);
 });
 
-test('SW-11 plain text: no em-dash in sources, tests, scripts or output', () => {
+test('NB-11 plain text: no em-dash in sources, tests, scripts or output', () => {
   const dash = String.fromCharCode(0x2014);
   const files = ['src', 'bin', 'test', 'scripts/measure'].flatMap((dir) =>
     readdirSync(join(ROOT, dir)).map((name) => `${dir}/${name}`));
-  for (const file of [...files, 'action.yml', 'safetywire.json']) {
+  for (const file of [...files, 'action.yml', 'noback.json']) {
     assert.ok(!read(file).includes(dash), `${file} contains an em-dash`);
   }
   const repo = makeRepo({ 'v.txt': '9\n' });
-  write(repo, 'safetywire.json', { version: 1, wires: { n: { type: 'number', better: 'lower', run: 'cat v.txt', why: 'w' } } });
-  write(repo, 'safetywire.lock.json', { version: 1, wires: { n: 1 } });
+  write(repo, 'noback.json', { version: 1, ratchets: { n: { type: 'number', better: 'lower', run: 'cat v.txt', why: 'w' } } });
+  write(repo, 'noback.lock.json', { version: 1, ratchets: { n: 1 } });
   assert.ok(!cli(repo, ['check']).stdout.includes(dash));
 });

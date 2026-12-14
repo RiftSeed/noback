@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { basename, join, posix } from 'node:path';
 import { emailOf, verifyRecord } from './deviations.mjs';
 import { fail } from './errors.mjs';
-import { wireFields } from './fields.mjs';
+import { ratchetFields } from './fields.mjs';
 import { showAt } from './git.mjs';
 import { lockEntry } from './state.mjs';
 import { canonical, cmp, parseJson } from './util.mjs';
@@ -12,7 +12,7 @@ import { canonical, cmp, parseJson } from './util.mjs';
 export const ABSENT = 'absent';
 const sha256 = (data) => createHash('sha256').update(data).digest('hex');
 
-// SW-33: the digest of a value is the SHA-256 of its canonical JSON (sorted keys, no whitespace).
+// NB-33: the digest of a value is the SHA-256 of its canonical JSON (sorted keys, no whitespace).
 export const digestValue = (value) => sha256(JSON.stringify(canonical(value)));
 
 function fileDigest(root, path) {
@@ -24,7 +24,7 @@ function fileDigest(root, path) {
 const JUDGE_PREFIX = 'judge:';
 const own = (object, key) => (Object.hasOwn(object, key) ? object[key] : undefined);
 
-// SW-33: what the working tree holds for a covered item; null for items nothing can cover.
+// NB-33: what the working tree holds for a covered item; null for items nothing can cover.
 export function digestOfItem(item, working, root) {
   if (item === 'approval') return digestValue(working.config.approval);
   if (item === 'judge') return digestValue(working.config.judge);
@@ -33,10 +33,10 @@ export function digestOfItem(item, working, root) {
     const entry = lockEntry(working.lock, item.slice(5));
     return entry === undefined ? ABSENT : digestValue(entry);
   }
-  const wireName = item.slice(item.indexOf(':') + 1);
-  if (item.startsWith('wire-removed:') || item.startsWith('wire-changed:')) {
-    const wire = own(working.config.wires, wireName);
-    return wire === undefined ? ABSENT : digestValue(wireFields(wire));
+  const ratchetName = item.slice(item.indexOf(':') + 1);
+  if (item.startsWith('ratchet-removed:') || item.startsWith('ratchet-changed:')) {
+    const ratchet = own(working.config.ratchets, ratchetName);
+    return ratchet === undefined ? ABSENT : digestValue(ratchetFields(ratchet));
   }
   return null;
 }
@@ -56,7 +56,7 @@ function baseIds(base) {
   return ids;
 }
 
-// SW-34: a record must be named by its id, and its id must be new.
+// NB-34: a record must be named by its id, and its id must be new.
 function splitValid(fresh, base) {
   const known = baseIds(base);
   const valid = [];
@@ -86,7 +86,7 @@ function signersFile(root, base, directory) {
 
 function signedOnly(root, base, valid) {
   if (valid.length === 0) return [];
-  const directory = mkdtempSync(join(tmpdir(), 'safetywire-'));
+  const directory = mkdtempSync(join(tmpdir(), 'noback-'));
   try {
     const signersPath = signersFile(root, base, directory);
     return valid.filter((entry) => verifyRecord({
@@ -97,7 +97,7 @@ function signedOnly(root, base, valid) {
   }
 }
 
-// SW-21, SW-23, SW-34: new records that are valid and satisfy the base's approval mode.
+// NB-21, NB-23, NB-34: new records that are valid and satisfy the base's approval mode.
 export function approvedRecords(root, base, working) {
   const fresh = working.deviations.records.filter((entry) => !base.deviations.files.has(entry.path));
   const { valid, invalid } = splitValid(fresh, base);
@@ -109,7 +109,7 @@ export function approvedRecords(root, base, working) {
   };
 }
 
-// SW-21, SW-33: covered only by a record that lists the item with the digest the working tree has now.
+// NB-21, NB-33: covered only by a record that lists the item with the digest the working tree has now.
 export function coverLoosenings(loosenings, approved, working, root) {
   return loosenings.map((item) => {
     const digest = item.coverable ? digestOfItem(item.key, working, root) : null;

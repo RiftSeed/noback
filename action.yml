@@ -1,4 +1,4 @@
-name: Safetywire
+name: Noback
 description: Stop a change when a measured property of the repository gets worse.
 inputs:
   base:
@@ -12,13 +12,13 @@ inputs:
 runs:
   using: composite
   steps:
-    - name: Run safetywire check
+    - name: Run noback check
       shell: bash
       env:
-        SW_BASE: ${{ inputs.base }}
-        SW_REPORT: ${{ inputs.report }}
+        NB_BASE: ${{ inputs.base }}
+        NB_REPORT: ${{ inputs.report }}
       run: |
         args=()
-        if [ -n "$SW_BASE" ]; then args+=(--base "$SW_BASE"); fi
-        if [ -n "$SW_REPORT" ]; then args+=(--report "$SW_REPORT"); fi
-        node ${{ github.action_path }}/bin/safetywire.mjs check "${args[@]}"
+        if [ -n "$NB_BASE" ]; then args+=(--base "$NB_BASE"); fi
+        if [ -n "$NB_REPORT" ]; then args+=(--report "$NB_REPORT"); fi
+        node ${{ github.action_path }}/bin/noback.mjs check "${args[@]}"

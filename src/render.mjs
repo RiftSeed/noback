@@ -1,4 +1,4 @@
-// The human report (SW-05, SW-11): summary, broken wires, loosenings, passing wires.
+// The human report (NB-05, NB-11): summary, slipped ratchets, loosenings, passing ratchets.
 export const MAX_LISTED = 20;
 
 const paint = (color, code, text) => (color ? `\u001b[${code}m${text}\u001b[0m` : text);
@@ -8,8 +8,8 @@ const GAP = '   ';
 
 export const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
 
-function entryLines(wire) {
-  const shown = wire.worse.slice(0, MAX_LISTED);
+function entryLines(ratchet) {
+  const shown = ratchet.worse.slice(0, MAX_LISTED);
   const width = Math.max(0, ...shown.filter((e) => e.kind === 'count').map((e) => e.key.length));
   const lines = shown.map((entry) => {
     if (entry.kind === 'number') return `    ${entry.lock} → ${entry.value}`;
@@ -17,22 +17,22 @@ function entryLines(wire) {
     if (entry.change === 'added') return `    + ${entry.item}${GAP}not in the lock`;
     return `    - ${entry.item}${GAP}in the lock, missing now`;
   });
-  const hidden = wire.worse.length - shown.length;
+  const hidden = ratchet.worse.length - shown.length;
   if (hidden > 0) lines.push(`    ... and ${hidden} more`);
-  if (wire.worse.length > 1) lines.push(`    total: ${wire.worse.length}`);
+  if (ratchet.worse.length > 1) lines.push(`    total: ${ratchet.worse.length}`);
   return lines;
 }
 
-const expiredLines = (wire) => wire.expired.map(
+const expiredLines = (ratchet) => ratchet.expired.map(
   (item) => `    deviation ${item.id} expired on ${item.until}: bring the value back to ${JSON.stringify(item.from)}`,
 );
 
-const deviateCommand = (target) => `safetywire deviate ${target} --why "..."`;
+const deviateCommand = (target) => `noback deviate ${target} --why "..."`;
 
-function brokenBlock(wire, color) {
-  const lines = [`${bad(color)} ${wire.name}`, ...entryLines(wire), ...expiredLines(wire), `  why   ${wire.why}`];
-  if (wire.refs.length > 0) lines.push(`  refs  ${wire.refs.join(', ')}`);
-  lines.push(`  fix   Bring it back, or record a decision: ${deviateCommand(wire.name)}`);
+function slippedBlock(ratchet, color) {
+  const lines = [`${bad(color)} ${ratchet.name}`, ...entryLines(ratchet), ...expiredLines(ratchet), `  why   ${ratchet.why}`];
+  if (ratchet.refs.length > 0) lines.push(`  refs  ${ratchet.refs.join(', ')}`);
+  lines.push(`  fix   Undo it, or record a decision: ${deviateCommand(ratchet.name)}`);
   return lines.join('\n');
 }
 
@@ -49,46 +49,46 @@ const uncoveredBlock = (loosening, color) => [
 ].join('\n');
 
 const invalidLine = (entry) => `! deviation record ${entry.path} is invalid and covers nothing: ${entry.reason}`;
-const IMPROVED = `${GAP}improved: run safetywire tighten`;
+const IMPROVED = `${GAP}improved: run noback tighten`;
 
-function passDetail(wire) {
-  const improved = wire.verdict === 'improved';
-  if (wire.type === 'number') {
-    const sign = wire.better === 'lower' ? '≤' : '≥';
-    return `${wire.measured} ${sign} ${wire.lock}${improved ? IMPROVED : ''}`;
+function passDetail(ratchet) {
+  const improved = ratchet.verdict === 'improved';
+  if (ratchet.type === 'number') {
+    const sign = ratchet.better === 'lower' ? '≤' : '≥';
+    return `${ratchet.measured} ${sign} ${ratchet.lock}${improved ? IMPROVED : ''}`;
   }
-  if (wire.type === 'set') {
-    const added = wire.difference?.added.length ?? 0;
-    const removed = wire.difference?.removed.length ?? 0;
+  if (ratchet.type === 'set') {
+    const added = ratchet.difference?.added.length ?? 0;
+    const removed = ratchet.difference?.removed.length ?? 0;
     const notes = [added > 0 ? `${added} added` : null, removed > 0 ? `${removed} removed` : null].filter(Boolean);
-    return [plural(wire.measured.length, 'item'), ...notes].join(', ');
+    return [plural(ratchet.measured.length, 'item'), ...notes].join(', ');
   }
-  const total = Object.values(wire.measured).reduce((sum, count) => sum + count, 0);
-  return `${total} in ${plural(Object.keys(wire.measured).length, 'file')}${improved ? IMPROVED : ''}`;
+  const total = Object.values(ratchet.measured).reduce((sum, count) => sum + count, 0);
+  return `${total} in ${plural(Object.keys(ratchet.measured).length, 'file')}${improved ? IMPROVED : ''}`;
 }
 
-function summaryLine(result, broken, uncovered) {
-  const count = result.wires.length;
-  if (broken.length === 0 && uncovered.length === 0) {
-    return `safetywire: all ${plural(count, 'wire')} ${count === 1 ? 'holds' : 'hold'}`;
+function summaryLine(result, slipped, uncovered) {
+  const count = result.ratchets.length;
+  if (slipped.length === 0 && uncovered.length === 0) {
+    return `noback: all ${plural(count, 'ratchet')} ${count === 1 ? 'holds' : 'hold'}`;
   }
   const tail = uncovered.length > 0 ? `, ${plural(uncovered.length, 'loosening')} not covered` : '';
-  return `safetywire: ${broken.length} of ${plural(count, 'wire')} broken${tail}`;
+  return `noback: ${slipped.length} of ${plural(count, 'ratchet')} slipped${tail}`;
 }
 
 export function renderHuman(result, { color }) {
-  const broken = result.wires.filter((wire) => wire.verdict === 'broken');
-  const passing = result.wires.filter((wire) => wire.verdict !== 'broken');
+  const slipped = result.ratchets.filter((ratchet) => ratchet.verdict === 'slipped');
+  const passing = result.ratchets.filter((ratchet) => ratchet.verdict !== 'slipped');
   const uncovered = result.loosenings.filter((l) => !l.covered);
-  const width = Math.max(0, ...passing.map((wire) => wire.name.length));
+  const width = Math.max(0, ...passing.map((ratchet) => ratchet.name.length));
   const holding = [
     ...result.loosenings.filter((l) => l.covered)
       .map((l) => `${good(color)} loosening ${l.key} covered by ${l.covered_by}`),
-    ...passing.map((wire) => `${good(color)} ${wire.name.padEnd(width)}${GAP}${passDetail(wire)}`),
+    ...passing.map((ratchet) => `${good(color)} ${ratchet.name.padEnd(width)}${GAP}${passDetail(ratchet)}`),
   ];
   const sections = [
-    summaryLine(result, broken, uncovered),
-    ...broken.map((wire) => brokenBlock(wire, color)),
+    summaryLine(result, slipped, uncovered),
+    ...slipped.map((ratchet) => slippedBlock(ratchet, color)),
     ...uncovered.map((l) => uncoveredBlock(l, color)),
     ...result.invalid.map(invalidLine),
     ...(holding.length > 0 ? [holding.join('\n')] : []),

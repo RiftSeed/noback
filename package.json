@@ -1,12 +1,12 @@
 {
-  "name": "safetywire",
+  "name": "noback",
   "version": "0.1.0",
-  "description": "Quality numbers that can only tighten.",
+  "description": "What got better does not go back: ratchets for any measured property of a repository.",
   "type": "module",
-  "bin": { "safetywire": "bin/safetywire.mjs" },
+  "bin": { "noback": "bin/noback.mjs" },
   "files": ["bin", "src", "action.yml", "SPEC.md"],
   "engines": { "node": ">=22" },
   "scripts": { "test": "node --test test/" },
   "license": "MIT",
-  "repository": "github:RiftSeed/safetywire"
+  "repository": "github:RiftSeed/noback"
 }

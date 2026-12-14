@@ -5,7 +5,7 @@ import { createRecord, isDateText, MIN_WHY, signRecord, writeRecord } from './de
 import { fail } from './errors.mjs';
 import { identity, repoRoot } from './git.mjs';
 import { detectLoosenings, loadBaseState, loadWorkingState, resolveBaseRef } from './judge.mjs';
-import { measureWire } from './measure.mjs';
+import { measureRatchet } from './measure.mjs';
 import { lockEntry, writeLock } from './state.mjs';
 import { checkValue, normalizeValue } from './values.mjs';
 
@@ -38,23 +38,23 @@ function currentLock(def, name, lock) {
   return normalizeValue(def.type, raw, name);
 }
 
-// SW-19
-function deviateWire(io, root, name, options) {
+// NB-19
+function deviateRatchet(io, root, name, options) {
   const common = commonFields(io, root, options);
   const state = loadWorkingState(root);
-  const def = Object.hasOwn(state.config.wires, name) ? state.config.wires[name] : undefined;
-  if (def === undefined) fail(`unknown wire "${name}"`);
-  const to = measureWire(name, def, root);
+  const def = Object.hasOwn(state.config.ratchets, name) ? state.config.ratchets[name] : undefined;
+  if (def === undefined) fail(`unknown ratchet "${name}"`);
+  const to = measureRatchet(name, def, root);
   const record = createRecord({
-    ...common, covers: [{ item: `lock:${name}`, digest: digestValue(to) }], wire: name, from: currentLock(def, name, state.lock), to,
+    ...common, covers: [{ item: `lock:${name}`, digest: digestValue(to) }], ratchet: name, from: currentLock(def, name, state.lock), to,
   });
   const rel = persist(io, root, record, options);
-  writeLock(root, { ...state.lock.wires, [name]: to });
+  writeLock(root, { ...state.lock.ratchets, [name]: to });
   io.out(`deviation ${record.id} written to ${rel}, lock of ${name} set to the measured value\n`);
   return 0;
 }
 
-// SW-20
+// NB-20
 function deviateJudge(io, root, options) {
   if (options.until !== undefined) fail('--until is not accepted with --judge');
   const ref = resolveBaseRef(options.base, io.env);
@@ -66,7 +66,7 @@ function deviateJudge(io, root, options) {
     .filter((item) => item.coverable && !item.key.startsWith('lock:'))
     .map((item) => ({ item: item.key, digest: digestOfItem(item.key, working, root) }));
   if (covers.length === 0) fail('no loosening of the judge to cover');
-  const record = createRecord({ ...common, covers, wire: null, from: null, to: null });
+  const record = createRecord({ ...common, covers, ratchet: null, from: null, to: null });
   const rel = persist(io, root, record, options);
   io.out(`deviation ${record.id} written to ${rel}, covering ${covers.map((entry) => entry.item).join(', ')}\n`);
   return 0;
@@ -75,10 +75,10 @@ function deviateJudge(io, root, options) {
 export function runDeviate(io, positionals, options) {
   const root = repoRoot(io.cwd);
   if (options.judge) {
-    if (positionals.length > 0) fail('deviate --judge takes no wire name');
+    if (positionals.length > 0) fail('deviate --judge takes no ratchet name');
     return deviateJudge(io, root, options);
   }
   if (options.base !== undefined) fail('--base is only valid with --judge');
-  if (positionals.length !== 1) fail('deviate needs one wire name, or --judge');
-  return deviateWire(io, root, positionals[0], options);
+  if (positionals.length !== 1) fail('deviate needs one ratchet name, or --judge');
+  return deviateRatchet(io, root, positionals[0], options);
 }

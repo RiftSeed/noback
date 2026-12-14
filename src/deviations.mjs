@@ -7,8 +7,8 @@ import { fail } from './errors.mjs';
 import { listAt, showAt } from './git.mjs';
 import { cmp, isPlainObject, parseJson, stringify } from './util.mjs';
 
-const FIELDS = ['id', 'covers', 'wire', 'from', 'to', 'why', 'refs', 'by', 'at', 'until'];
-const NAMESPACE = 'safetywire';
+const FIELDS = ['id', 'covers', 'ratchet', 'from', 'to', 'why', 'refs', 'by', 'at', 'until'];
+const NAMESPACE = 'noback';
 export const MIN_WHY = 10;
 
 export function isDateText(text) {
@@ -33,7 +33,7 @@ export function validateRecord(raw, label) {
   if (!Array.isArray(raw.covers) || !raw.covers.every(isCover)) {
     fail(`${label}: "covers" must be an array of { item, digest } entries`);
   }
-  if (raw.wire !== null && !isText(raw.wire)) fail(`${label}: "wire" must be a string or null`);
+  if (raw.ratchet !== null && !isText(raw.ratchet)) fail(`${label}: "ratchet" must be a string or null`);
   if (!isText(raw.why) || raw.why.trim().length < MIN_WHY) fail(`${label}: "why" is too short`);
   if (!Array.isArray(raw.refs) || !raw.refs.every((ref) => typeof ref === 'string')) fail(`${label}: "refs" must be an array`);
   if (!isText(raw.by) || !isText(raw.at)) fail(`${label}: "by" and "at" must be strings`);
@@ -64,10 +64,10 @@ export const isExpired = (record, today) => record.until !== null && record.unti
 
 const slugOf = (text) => text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'judge';
 
-export function createRecord({ covers, wire, from, to, why, refs, by, at, until }) {
-  const digest = createHash('sha256').update(JSON.stringify([covers, wire, from, to, why, by, at])).digest('hex');
+export function createRecord({ covers, ratchet, from, to, why, refs, by, at, until }) {
+  const digest = createHash('sha256').update(JSON.stringify([covers, ratchet, from, to, why, by, at])).digest('hex');
   const stamp = at.slice(0, 10).replaceAll('-', '');
-  return { id: `${stamp}-${slugOf(wire ?? 'judge')}-${digest.slice(0, 8)}`, covers, wire, from, to, why, refs, by, at, until };
+  return { id: `${stamp}-${slugOf(ratchet ?? 'judge')}-${digest.slice(0, 8)}`, covers, ratchet, from, to, why, refs, by, at, until };
 }
 
 // Returns the repository-relative path. Never overwrites a record.
@@ -84,7 +84,7 @@ function keygen(args, input) {
   return result;
 }
 
-// SW-23: writes <record>.sig next to the record.
+// NB-23: writes <record>.sig next to the record.
 export function signRecord(recordPath, keyPath) {
   const result = keygen(['-Y', 'sign', '-f', keyPath, '-n', NAMESPACE, recordPath], undefined);
   if (result.status !== 0) fail(`ssh-keygen could not sign: ${result.stderr.trim().split('\n')[0]}`);

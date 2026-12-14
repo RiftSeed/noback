@@ -5,7 +5,7 @@ const NUMBER = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/;
 
 const preview = (text) => JSON.stringify(text.length > 40 ? `${text.slice(0, 40)}...` : text);
 
-// SW-01
+// NB-01
 export function parseNumber(stdout) {
   const text = stdout.trim();
   if (!NUMBER.test(text)) fail(`expected exactly one number, got ${preview(text)}`);
@@ -14,7 +14,7 @@ export function parseNumber(stdout) {
   return number === 0 ? 0 : number;
 }
 
-// SW-02
+// NB-02
 export function parseSet(stdout) {
   const lines = stdout.split(/\r?\n/).map((line) => line.trim());
   return sortedUnique(lines.filter((line) => line !== ''));
@@ -45,7 +45,7 @@ function countsFromJson(text) {
   return countsFromEntries(entries);
 }
 
-// SW-03
+// NB-03
 export function parseCounts(stdout) {
   const text = stdout.trim();
   if (text.startsWith('{')) return countsFromJson(text);
@@ -102,7 +102,7 @@ function worseSet(better, value, lock) {
   return removed.map((item) => ({ kind: 'item', item, change: 'removed' }));
 }
 
-// SW-04, SW-05: what got worse, empty when the wire holds.
+// NB-04, NB-05: what got worse, empty when the ratchet holds.
 export function worsening(type, better, value, lock) {
   if (type === 'number') {
     const worse = better === 'lower' ? value > lock : value < lock;

@@ -1,4 +1,4 @@
-// Child process of `match` wires (SW-07). Input on stdin as JSON:
+// Child process of `match` ratchets (NB-07). Input on stdin as JSON:
 // { pattern, files: [absolute path] }. Output on stdout as JSON: one count per file, in order.
 // Every file is read as bytes and searched as latin1, so no content is skipped.
 import { readFileSync } from 'node:fs';

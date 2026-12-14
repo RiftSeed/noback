@@ -1,4 +1,4 @@
-// Prints the title of every test, one per line. The `tests` wire may only grow.
+// Prints the title of every test, one per line. The `tests` ratchet may only grow.
 import { testTitles } from './titles.mjs';
 
 const titles = [...new Set(testTitles(process.cwd()))].sort();

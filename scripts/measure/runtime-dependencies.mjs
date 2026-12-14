@@ -1,4 +1,4 @@
-// Prints the number of runtime dependencies declared in package.json (SW-27):
+// Prints the number of runtime dependencies declared in package.json (NB-27):
 // the keys of dependencies, optionalDependencies and peerDependencies, and the
 // names in bundledDependencies (npm also reads the spelling bundleDependencies).
 import { readFileSync } from 'node:fs';

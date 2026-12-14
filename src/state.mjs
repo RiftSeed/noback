@@ -11,7 +11,7 @@ export function readOptional(root, rel) {
 
 export function loadConfig(root) {
   const text = readOptional(root, CONFIG_FILE);
-  if (text === null) fail(`${CONFIG_FILE} not found (run safetywire init)`);
+  if (text === null) fail(`${CONFIG_FILE} not found (run noback init)`);
   return parseConfig(text);
 }
 
@@ -20,8 +20,8 @@ export function loadLock(root) {
   return text === null ? emptyLock() : parseLock(text);
 }
 
-export const lockEntry = (lock, name) => (Object.hasOwn(lock.wires, name) ? lock.wires[name] : undefined);
+export const lockEntry = (lock, name) => (Object.hasOwn(lock.ratchets, name) ? lock.ratchets[name] : undefined);
 
-export function writeLock(root, wires) {
-  writeFileSync(join(root, LOCK_FILE), stringify({ version: 1, wires }));
+export function writeLock(root, ratchets) {
+  writeFileSync(join(root, LOCK_FILE), stringify({ version: 1, ratchets }));
 }

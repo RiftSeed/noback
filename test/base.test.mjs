@@ -2,25 +2,25 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { cli, commitAll, config, git, lockOf, makeRepo, write, wire } from './helpers.mjs';
+import { cli, commitAll, config, git, lockOf, makeRepo, write, ratchet } from './helpers.mjs';
 
-const num = (extra = {}) => wire({ type: 'number', better: 'lower', run: 'cat value.txt', ...extra });
+const num = (extra = {}) => ratchet({ type: 'number', better: 'lower', run: 'cat value.txt', ...extra });
 
-function repoWith(wires, lock, files = {}, extra = {}) {
+function repoWith(ratchets, lock, files = {}, extra = {}) {
   return makeRepo({
     'value.txt': '3\n',
     ...files,
-    'safetywire.json': config(wires, extra),
-    'safetywire.lock.json': lockOf(lock),
+    'noback.json': config(ratchets, extra),
+    'noback.lock.json': lockOf(lock),
   });
 }
 
 const againstMain = (repo, args = []) => cli(repo, ['check', '--base', 'main', ...args]);
 
-test('SW-15 base: the judge is the merge base and the working tree is only measured', () => {
+test('NB-15 base: the judge is the merge base and the working tree is only measured', () => {
   const repo = repoWith({ n: num() }, { n: 3 });
   write(repo, 'value.txt', '5\n');
-  write(repo, 'safetywire.lock.json', lockOf({ n: 99 }));
+  write(repo, 'noback.lock.json', lockOf({ n: 99 }));
   assert.equal(cli(repo, ['check']).status, 0, 'without a base the weakened lock is the judge');
   const { status, stdout } = againstMain(repo);
   assert.equal(status, 1);
@@ -28,23 +28,23 @@ test('SW-15 base: the judge is the merge base and the working tree is only measu
   assert.match(stdout, /lock:n/);
 });
 
-test('SW-15 base: uses the merge base, not the tip of the base branch', () => {
+test('NB-15 base: uses the merge base, not the tip of the base branch', () => {
   const repo = repoWith({ n: num() }, { n: 3 });
   git(repo, 'checkout', '-q', '-b', 'feature');
   write(repo, 'other.txt', 'x');
   commitAll(repo, 'feature work');
   git(repo, 'checkout', '-q', 'main');
-  write(repo, 'safetywire.lock.json', lockOf({ n: 1 }));
+  write(repo, 'noback.lock.json', lockOf({ n: 1 }));
   commitAll(repo, 'main tightens');
   git(repo, 'checkout', '-q', 'feature');
   assert.equal(cli(repo, ['check', '--base', 'main']).status, 0);
 });
 
-test('SW-15 base: GITHUB_BASE_REF selects origin/<ref> when --base is absent', () => {
+test('NB-15 base: GITHUB_BASE_REF selects origin/<ref> when --base is absent', () => {
   const repo = repoWith({ n: num() }, { n: 3 });
   git(repo, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
   const head = git(repo, 'rev-parse', 'HEAD');
-  write(repo, 'safetywire.lock.json', lockOf({ n: 9 }));
+  write(repo, 'noback.lock.json', lockOf({ n: 9 }));
   const viaEnv = cli(repo, ['check', '--json'], { env: { GITHUB_BASE_REF: 'main' } });
   assert.equal(viaEnv.status, 1);
   assert.equal(JSON.parse(viaEnv.stdout).base, head);
@@ -53,31 +53,31 @@ test('SW-15 base: GITHUB_BASE_REF selects origin/<ref> when --base is absent', (
   assert.equal(JSON.parse(explicit.stdout).base, head);
 });
 
-test('SW-15 base: an unknown base ref is an error', () => {
+test('NB-15 base: an unknown base ref is an error', () => {
   const repo = repoWith({ n: num() }, { n: 3 });
   assert.equal(cli(repo, ['check', '--base', 'no-such-ref']).status, 2);
   assert.equal(cli(repo, ['check', '--base', '--json']).status, 2);
 });
 
-test('SW-16 new wire: a wire only in the working tree is judged by the working tree', () => {
+test('NB-16 new ratchet: a ratchet only in the working tree is judged by the working tree', () => {
   const repo = repoWith({ n: num() }, { n: 3 });
-  const wires = { n: num(), m: num({ run: 'echo 7' }) };
-  write(repo, 'safetywire.json', config(wires));
-  write(repo, 'safetywire.lock.json', lockOf({ n: 3, m: 7 }));
+  const ratchets = { n: num(), m: num({ run: 'echo 7' }) };
+  write(repo, 'noback.json', config(ratchets));
+  write(repo, 'noback.lock.json', lockOf({ n: 3, m: 7 }));
   assert.equal(againstMain(repo).status, 0);
-  write(repo, 'safetywire.lock.json', lockOf({ n: 3, m: 6 }));
+  write(repo, 'noback.lock.json', lockOf({ n: 3, m: 6 }));
   assert.equal(againstMain(repo).status, 1, 'its own lock still binds it');
 });
 
-test('SW-17 loosening: a removed wire', () => {
+test('NB-17 loosening: a removed ratchet', () => {
   const repo = repoWith({ n: num(), m: num({ run: 'echo 1' }) }, { n: 3, m: 1 });
-  write(repo, 'safetywire.json', config({ n: num() }));
+  write(repo, 'noback.json', config({ n: num() }));
   const { status, stdout } = againstMain(repo);
   assert.equal(status, 1);
-  assert.match(stdout, /wire-removed:m/);
+  assert.match(stdout, /ratchet-removed:m/);
 });
 
-test('SW-17 loosening: a changed type, better, run, match or timeout', () => {
+test('NB-17 loosening: a changed type, better, run, match or timeout', () => {
   const cases = [
     ['type', { type: 'counts', run: 'echo 1' }],
     ['better', { better: 'higher' }],
@@ -86,43 +86,43 @@ test('SW-17 loosening: a changed type, better, run, match or timeout', () => {
   ];
   for (const [field, patch] of cases) {
     const repo = repoWith({ n: num() }, { n: 3 });
-    write(repo, 'safetywire.json', config({ n: num(patch) }));
+    write(repo, 'noback.json', config({ n: num(patch) }));
     const { status, stdout } = againstMain(repo);
     assert.equal(status, 1, field);
-    assert.match(stdout, /wire-changed:n/, field);
+    assert.match(stdout, /ratchet-changed:n/, field);
   }
-  const matched = repoWith({ n: wire({ type: 'number', better: 'lower', match: { pattern: 'a', in: ['x/**'] } }) }, { n: 0 });
-  write(matched, 'safetywire.json', config({ n: wire({ type: 'number', better: 'lower', match: { pattern: 'b', in: ['x/**'] } }) }));
-  assert.match(againstMain(matched).stdout, /wire-changed:n/);
+  const matched = repoWith({ n: ratchet({ type: 'number', better: 'lower', match: { pattern: 'a', in: ['x/**'] } }) }, { n: 0 });
+  write(matched, 'noback.json', config({ n: ratchet({ type: 'number', better: 'lower', match: { pattern: 'b', in: ['x/**'] } }) }));
+  assert.match(againstMain(matched).stdout, /ratchet-changed:n/);
 });
 
-test('SW-17 loosening: a changed why or refs is not a loosening', () => {
+test('NB-17 loosening: a changed why or refs is not a loosening', () => {
   const repo = repoWith({ n: num() }, { n: 3 });
-  write(repo, 'safetywire.json', config({ n: num({ why: 'A new reason.', refs: ['REQ-1'] }) }));
+  write(repo, 'noback.json', config({ n: num({ why: 'A new reason.', refs: ['REQ-1'] }) }));
   assert.equal(againstMain(repo).status, 0);
 });
 
-test('SW-17 loosening: a lock entry weaker than the base is printed, a tighter one is not', () => {
-  const counts = wire({ type: 'counts', better: 'lower', run: 'echo \'{"a": 1}\'' });
-  const sets = wire({ type: 'set', better: 'higher', run: 'echo a' });
+test('NB-17 loosening: a lock entry weaker than the base is printed, a tighter one is not', () => {
+  const counts = ratchet({ type: 'counts', better: 'lower', run: 'echo \'{"a": 1}\'' });
+  const sets = ratchet({ type: 'set', better: 'higher', run: 'echo a' });
   const repo = repoWith({ n: num(), c: counts, s: sets }, { n: 3, c: { a: 1 }, s: ['a'] });
-  write(repo, 'safetywire.lock.json', lockOf({ n: 4, c: { a: 2 }, s: [] }));
+  write(repo, 'noback.lock.json', lockOf({ n: 4, c: { a: 2 }, s: [] }));
   const { status, stdout } = againstMain(repo);
   assert.equal(status, 1);
   for (const key of ['lock:n', 'lock:c', 'lock:s']) assert.match(stdout, new RegExp(key));
-  write(repo, 'safetywire.lock.json', lockOf({ n: 2, c: {}, s: ['a', 'b'] }));
+  write(repo, 'noback.lock.json', lockOf({ n: 2, c: {}, s: ['a', 'b'] }));
   assert.equal(againstMain(repo).status, 0);
 });
 
-test('SW-17 loosening: a removed lock entry is a weaker lock', () => {
+test('NB-17 loosening: a removed lock entry is a weaker lock', () => {
   const repo = repoWith({ n: num() }, { n: 3 });
-  write(repo, 'safetywire.lock.json', lockOf({}));
+  write(repo, 'noback.lock.json', lockOf({}));
   const { status, stdout } = againstMain(repo);
   assert.equal(status, 1);
   assert.match(stdout, /lock:n/);
 });
 
-test('SW-17 loosening: a changed, added or deleted file matched by the base judge globs', () => {
+test('NB-17 loosening: a changed, added or deleted file matched by the base judge globs', () => {
   const files = { 'scripts/measure/a.mjs': 'one\n', 'scripts/measure/b.mjs': 'two\n' };
   const repo = repoWith({ n: num() }, { n: 3 }, files, { judge: ['scripts/measure/**'] });
   write(repo, 'scripts/measure/a.mjs', 'changed\n');
@@ -137,31 +137,31 @@ test('SW-17 loosening: a changed, added or deleted file matched by the base judg
   assert.doesNotMatch(stdout, /judge:elsewhere/);
 });
 
-test('SW-17 loosening: a change to approval or judge', () => {
+test('NB-17 loosening: a change to approval or judge', () => {
   const repo = repoWith({ n: num() }, { n: 3 }, {}, { judge: ['scripts/**'] });
-  write(repo, 'safetywire.json', config({ n: num() }, { judge: [], approval: { mode: 'signed', signers: 'allowed_signers' } }));
+  write(repo, 'noback.json', config({ n: num() }, { judge: [], approval: { mode: 'signed', signers: 'allowed_signers' } }));
   const { status, stdout } = againstMain(repo);
   assert.equal(status, 1);
   assert.match(stdout, /loosening not covered: approval/);
   assert.match(stdout, /loosening not covered: judge\n/);
 });
 
-test('SW-17 loosening: every uncovered loosening is printed and a clean tree exits 0', () => {
+test('NB-17 loosening: every uncovered loosening is printed and a clean tree exits 0', () => {
   const repo = repoWith({ n: num(), m: num({ run: 'echo 1' }) }, { n: 3, m: 1 });
   assert.equal(againstMain(repo).status, 0);
-  write(repo, 'safetywire.json', config({ n: num({ timeout: 5 }) }));
+  write(repo, 'noback.json', config({ n: num({ timeout: 5 }) }));
   const { stdout } = againstMain(repo);
-  assert.match(stdout, /wire-changed:n/);
-  assert.match(stdout, /wire-removed:m/);
+  assert.match(stdout, /ratchet-changed:n/);
+  assert.match(stdout, /ratchet-removed:m/);
   assert.match(stdout, /2 loosenings not covered/);
 });
 
-test('SW-18 append-only: an edited base record cannot be covered by any deviation', () => {
+test('NB-18 append-only: an edited base record cannot be covered by any deviation', () => {
   const repo = repoWith({ n: num() }, { n: 3 });
   write(repo, 'value.txt', '4\n');
   cli(repo, ['deviate', 'n', '--why', 'accepted for the migration']);
   commitAll(repo, 'record a deviation');
-  const name = git(repo, 'ls-files', '.safetywire/deviations').split('\n')[0];
+  const name = git(repo, 'ls-files', '.noback/deviations').split('\n')[0];
   const record = JSON.parse(git(repo, 'show', `HEAD:${name}`));
   write(repo, name, { ...record, until: '2099-12-31' });
   const first = againstMain(repo);
@@ -172,12 +172,12 @@ test('SW-18 append-only: an edited base record cannot be covered by any deviatio
   assert.equal(againstMain(repo).status, 1, 'the new record covers the lock, not the altered record');
 });
 
-test('SW-18 append-only: a deleted base record is an uncovered loosening', () => {
+test('NB-18 append-only: a deleted base record is an uncovered loosening', () => {
   const repo = repoWith({ n: num() }, { n: 3 });
   write(repo, 'value.txt', '4\n');
   cli(repo, ['deviate', 'n', '--why', 'accepted for the migration']);
   commitAll(repo, 'record a deviation');
-  const name = git(repo, 'ls-files', '.safetywire/deviations').split('\n')[0];
+  const name = git(repo, 'ls-files', '.noback/deviations').split('\n')[0];
   rmSync(join(repo, name));
   const { status, stdout } = againstMain(repo);
   assert.equal(status, 1);

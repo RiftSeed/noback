@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { SafetywireError, fail } from './errors.mjs';
+import { NobackError, fail } from './errors.mjs';
 import { sortedUnique } from './util.mjs';
 
 const MAX_BUFFER = 256 * 1024 * 1024;
@@ -19,12 +19,12 @@ function runGit(cwd, args, buffer) {
   });
 }
 
-// Throws on any git failure (SW-09: a git failure is an error).
+// Throws on any git failure (NB-09: a git failure is an error).
 export function git(cwd, args, { buffer = false } = {}) {
   try {
     return runGit(cwd, args, buffer);
   } catch (error) {
-    throw new SafetywireError(`git ${args[0]} failed: ${reason(error)}`, { cause: error });
+    throw new NobackError(`git ${args[0]} failed: ${reason(error)}`, { cause: error });
   }
 }
 
@@ -34,7 +34,7 @@ export function gitOrNull(cwd, args, { buffer = false } = {}) {
     return runGit(cwd, args, buffer);
   } catch (error) {
     if (typeof error.status === 'number') return null;
-    throw new SafetywireError(`git ${args[0]} failed: ${reason(error)}`, { cause: error });
+    throw new NobackError(`git ${args[0]} failed: ${reason(error)}`, { cause: error });
   }
 }
 
@@ -64,7 +64,7 @@ export function mergeBase(root, ref) {
   return git(root, ['merge-base', 'HEAD', ref]).trim();
 }
 
-// SW-15: file content at a commit as a Buffer, or null only when the path does not
+// NB-15: file content at a commit as a Buffer, or null only when the path does not
 // exist there. An unreadable commit or tree, or any other git failure, throws.
 export function showAt(root, commit, path) {
   git(root, ['cat-file', '-e', `${commit}^{commit}`]);

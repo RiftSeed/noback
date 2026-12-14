@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { cli, commitAll, config, git, lockOf, makeRepo, tmp, write, wire } from './helpers.mjs';
+import { cli, commitAll, config, git, lockOf, makeRepo, tmp, write, ratchet } from './helpers.mjs';
 
 const REASON = 'accepted for the migration';
 
@@ -14,27 +14,27 @@ function makeKey(dir, name) {
   return { path, publicKey: `${type} ${blob}` };
 }
 
-const signerLine = (principal, key) => `${principal} namespaces="safetywire" ${key.publicKey}\n`;
+const signerLine = (principal, key) => `${principal} namespaces="noback" ${key.publicKey}\n`;
 
 // Base: signed mode, the allowed_signers file lists `key` for dev@example.com.
 function signedRepo(key, principal = 'dev@example.com') {
   const repo = makeRepo({
     'value.txt': '3\n',
     allowed_signers: signerLine(principal, key),
-    'safetywire.json': config(
-      { n: wire({ type: 'number', better: 'lower', run: 'cat value.txt' }) },
+    'noback.json': config(
+      { n: ratchet({ type: 'number', better: 'lower', run: 'cat value.txt' }) },
       { approval: { mode: 'signed', signers: 'allowed_signers' } },
     ),
-    'safetywire.lock.json': lockOf({ n: 3 }),
+    'noback.lock.json': lockOf({ n: 3 }),
   });
   write(repo, 'value.txt', '5\n');
   return repo;
 }
 
-const records = (repo) => readdirSync(join(repo, '.safetywire/deviations'));
+const records = (repo) => readdirSync(join(repo, '.noback/deviations'));
 const verdict = (repo) => cli(repo, ['check', '--base', 'main']);
 
-test('SW-23 signed: a record with a valid signature covers the loosening', () => {
+test('NB-23 signed: a record with a valid signature covers the loosening', () => {
   const key = makeKey(tmp(), 'key');
   const repo = signedRepo(key);
   const made = cli(repo, ['deviate', 'n', '--why', REASON, '--sign', '--key', key.path]);
@@ -45,7 +45,7 @@ test('SW-23 signed: a record with a valid signature covers the loosening', () =>
   assert.match(stdout, /covered by/);
 });
 
-test('SW-23 signed: a record without a signature does not cover the loosening', () => {
+test('NB-23 signed: a record without a signature does not cover the loosening', () => {
   const key = makeKey(tmp(), 'key');
   const repo = signedRepo(key);
   assert.equal(cli(repo, ['deviate', 'n', '--why', REASON]).status, 0);
@@ -54,7 +54,7 @@ test('SW-23 signed: a record without a signature does not cover the loosening', 
   assert.match(stdout, /loosening not covered: lock:n/);
 });
 
-test('SW-23 signed: a signature from a key that is not a signer is refused', () => {
+test('NB-23 signed: a signature from a key that is not a signer is refused', () => {
   const dir = tmp();
   const repo = signedRepo(makeKey(dir, 'trusted'));
   const stranger = makeKey(dir, 'stranger');
@@ -62,17 +62,17 @@ test('SW-23 signed: a signature from a key that is not a signer is refused', () 
   assert.equal(verdict(repo).status, 1);
 });
 
-test('SW-23 signed: a record changed after signing is refused', () => {
+test('NB-23 signed: a record changed after signing is refused', () => {
   const key = makeKey(tmp(), 'key');
   const repo = signedRepo(key);
   cli(repo, ['deviate', 'n', '--why', REASON, '--sign', '--key', key.path]);
   const name = records(repo).find((entry) => entry.endsWith('.json'));
-  const record = JSON.parse(readFileSync(join(repo, '.safetywire/deviations', name), 'utf8'));
-  write(repo, `.safetywire/deviations/${name}`, { ...record, why: 'a different and unsigned reason' });
+  const record = JSON.parse(readFileSync(join(repo, '.noback/deviations', name), 'utf8'));
+  write(repo, `.noback/deviations/${name}`, { ...record, why: 'a different and unsigned reason' });
   assert.equal(verdict(repo).status, 1);
 });
 
-test('SW-23 signed: the signers file is read from the base, not the working tree', () => {
+test('NB-23 signed: the signers file is read from the base, not the working tree', () => {
   const dir = tmp();
   const repo = signedRepo(makeKey(dir, 'trusted'));
   const attacker = makeKey(dir, 'attacker');
@@ -81,70 +81,70 @@ test('SW-23 signed: the signers file is read from the base, not the working tree
   assert.equal(verdict(repo).status, 1);
 });
 
-test('SW-23 signed: the principal is the email in the by field of the record', () => {
+test('NB-23 signed: the principal is the email in the by field of the record', () => {
   const key = makeKey(tmp(), 'key');
   const repo = signedRepo(key, 'someone-else@example.com');
   cli(repo, ['deviate', 'n', '--why', REASON, '--sign', '--key', key.path]);
   assert.equal(verdict(repo).status, 1);
 });
 
-test('SW-23 signed: a signers file missing from the base is an error', () => {
+test('NB-23 signed: a signers file missing from the base is an error', () => {
   const key = makeKey(tmp(), 'key');
   const repo = signedRepo(key);
   cli(repo, ['deviate', 'n', '--why', REASON, '--sign', '--key', key.path]);
-  write(repo, 'safetywire.json', config(
-    { n: wire({ type: 'number', better: 'lower', run: 'cat value.txt' }) },
+  write(repo, 'noback.json', config(
+    { n: ratchet({ type: 'number', better: 'lower', run: 'cat value.txt' }) },
     { approval: { mode: 'signed', signers: 'no-such-file' } },
   ));
   assert.equal(verdict(repo).status, 1, 'the base approval still decides, and the change is a loosening');
   const orphan = makeRepo({
     'value.txt': '3\n',
-    'safetywire.json': config(
-      { n: wire({ type: 'number', better: 'lower', run: 'cat value.txt' }) },
+    'noback.json': config(
+      { n: ratchet({ type: 'number', better: 'lower', run: 'cat value.txt' }) },
       { approval: { mode: 'signed', signers: 'no-such-file' } },
     ),
-    'safetywire.lock.json': lockOf({ n: 3 }),
+    'noback.lock.json': lockOf({ n: 3 }),
   });
   write(orphan, 'value.txt', '5\n');
   cli(orphan, ['deviate', 'n', '--why', REASON]);
   assert.equal(verdict(orphan).status, 2);
 });
 
-test('SW-23 record mode: needs no signature', () => {
+test('NB-23 record mode: needs no signature', () => {
   const repo = makeRepo({
     'value.txt': '3\n',
-    'safetywire.json': config({ n: wire({ type: 'number', better: 'lower', run: 'cat value.txt' }) }, { approval: { mode: 'record' } }),
-    'safetywire.lock.json': lockOf({ n: 3 }),
+    'noback.json': config({ n: ratchet({ type: 'number', better: 'lower', run: 'cat value.txt' }) }, { approval: { mode: 'record' } }),
+    'noback.lock.json': lockOf({ n: 3 }),
   });
   write(repo, 'value.txt', '5\n');
   cli(repo, ['deviate', 'n', '--why', REASON]);
-  assert.equal(existsSync(join(repo, '.safetywire/deviations')), true);
+  assert.equal(existsSync(join(repo, '.noback/deviations')), true);
   assert.equal(verdict(repo).status, 0);
 });
 
-test('SW-23 deviate --sign: needs a usable --key and leaves nothing behind on failure', () => {
+test('NB-23 deviate --sign: needs a usable --key and leaves nothing behind on failure', () => {
   const repo = signedRepo(makeKey(tmp(), 'key'));
   assert.equal(cli(repo, ['deviate', 'n', '--why', REASON, '--sign']).status, 2);
   assert.equal(cli(repo, ['deviate', 'n', '--why', REASON, '--key', 'k']).status, 2);
   assert.equal(cli(repo, ['deviate', 'n', '--why', REASON, '--sign', '--key', join(tmp(), 'missing')]).status, 2);
-  assert.equal(existsSync(join(repo, '.safetywire/deviations')) ? records(repo).length : 0, 0);
+  assert.equal(existsSync(join(repo, '.noback/deviations')) ? records(repo).length : 0, 0);
 });
 
 function signedAt(key, signers) {
   const repo = makeRepo({
     'value.txt': '3\n',
     [signers]: signerLine('dev@example.com', key),
-    'safetywire.json': config(
-      { n: wire({ type: 'number', better: 'lower', run: 'cat value.txt' }) },
+    'noback.json': config(
+      { n: ratchet({ type: 'number', better: 'lower', run: 'cat value.txt' }) },
       { approval: { mode: 'signed', signers } },
     ),
-    'safetywire.lock.json': lockOf({ n: 3 }),
+    'noback.lock.json': lockOf({ n: 3 }),
   });
   write(repo, 'value.txt', '5\n');
   return repo;
 }
 
-test('SW-23 signers path: a file name that merely starts with two dots is accepted', () => {
+test('NB-23 signers path: a file name that merely starts with two dots is accepted', () => {
   const key = makeKey(tmp(), 'key');
   const repo = signedAt(key, '..allowed_signers');
   assert.equal(cli(repo, ['deviate', 'n', '--why', REASON, '--sign', '--key', key.path]).status, 0);
@@ -152,15 +152,15 @@ test('SW-23 signers path: a file name that merely starts with two dots is accept
   assert.equal(status, 0, stdout);
 });
 
-test('SW-23 signers path: a path with a .. segment or an absolute path is refused', () => {
+test('NB-23 signers path: a path with a .. segment or an absolute path is refused', () => {
   for (const signers of ['../allowed_signers', 'keys/../../allowed_signers', '/etc/allowed_signers']) {
     const repo = makeRepo({
       'value.txt': '3\n',
-      'safetywire.json': config(
-        { n: wire({ type: 'number', better: 'lower', run: 'cat value.txt' }) },
+      'noback.json': config(
+        { n: ratchet({ type: 'number', better: 'lower', run: 'cat value.txt' }) },
         { approval: { mode: 'signed', signers } },
       ),
-      'safetywire.lock.json': lockOf({ n: 3 }),
+      'noback.lock.json': lockOf({ n: 3 }),
     });
     write(repo, 'value.txt', '5\n');
     cli(repo, ['deviate', 'n', '--why', REASON]);
@@ -170,18 +170,18 @@ test('SW-23 signers path: a path with a .. segment or an absolute path is refuse
   }
 });
 
-test('SW-34 signed: a signed record merged earlier, copied with its signature, covers nothing', () => {
+test('NB-34 signed: a signed record merged earlier, copied with its signature, covers nothing', () => {
   const key = makeKey(tmp(), 'key');
   const repo = signedRepo(key);
-  const dir = join(repo, '.safetywire/deviations');
+  const dir = join(repo, '.noback/deviations');
   cli(repo, ['deviate', 'n', '--why', REASON, '--sign', '--key', key.path]);
   commitAll(repo, 'accept 5, signed');
   write(repo, 'value.txt', '3\n');
-  write(repo, 'safetywire.lock.json', lockOf({ n: 3 }));
+  write(repo, 'noback.lock.json', lockOf({ n: 3 }));
   commitAll(repo, 'tighten back to 3');
   git(repo, 'checkout', '-q', '-b', 'attack');
   write(repo, 'value.txt', '5\n');
-  write(repo, 'safetywire.lock.json', lockOf({ n: 5 }));
+  write(repo, 'noback.lock.json', lockOf({ n: 5 }));
   const name = records(repo).find((entry) => entry.endsWith('.json'));
   copyFileSync(join(dir, name), join(dir, 'y.json'));
   copyFileSync(join(dir, `${name}.sig`), join(dir, 'y.json.sig'));

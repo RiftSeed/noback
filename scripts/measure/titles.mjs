@@ -3,7 +3,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 const TITLE = /^\s*(?:test|it)\(\s*(['"])((?:\\.|(?!\1)[^\\\n])*)\1\s*,/gm;
-const ID = /\bSW-\d{2}\b/g;
+const ID = /\bNB-\d{2}\b/g;
 
 export function testTitles(root) {
   const dir = join(root, 'test');

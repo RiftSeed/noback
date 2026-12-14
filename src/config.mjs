@@ -1,9 +1,9 @@
 import { fail } from './errors.mjs';
 import { isPlainObject, parseJson, sortedUnique } from './util.mjs';
 
-export const CONFIG_FILE = 'safetywire.json';
-export const LOCK_FILE = 'safetywire.lock.json';
-export const DEVIATIONS_DIR = '.safetywire/deviations';
+export const CONFIG_FILE = 'noback.json';
+export const LOCK_FILE = 'noback.lock.json';
+export const DEVIATIONS_DIR = '.noback/deviations';
 export const DEFAULT_TIMEOUT_S = 300;
 
 const TYPES = ['number', 'set', 'counts'];
@@ -42,8 +42,8 @@ function validateMatch(raw, where) {
   return { pattern: raw.pattern, in: globs };
 }
 
-function validateWire(name, raw) {
-  const where = `wire "${name}"`;
+function validateRatchet(name, raw) {
+  const where = `ratchet "${name}"`;
   requireObject(raw, where);
   onlyKeys(raw, ['type', 'better', 'run', 'match', 'timeout', 'why', 'refs'], where);
   if (!TYPES.includes(raw.type)) fail(`${where}: "type" must be one of ${TYPES.join(', ')}`);
@@ -52,21 +52,21 @@ function validateWire(name, raw) {
   const hasRun = raw.run !== undefined;
   const hasMatch = raw.match !== undefined;
   if (hasRun === hasMatch) fail(`${where}: needs exactly one of run or match`);
-  const wire = { type: raw.type, better: raw.better, why: raw.why, refs: [] };
-  if (raw.refs !== undefined) wire.refs = stringList(raw.refs, `${where}.refs`);
+  const ratchet = { type: raw.type, better: raw.better, why: raw.why, refs: [] };
+  if (raw.refs !== undefined) ratchet.refs = stringList(raw.refs, `${where}.refs`);
   if (hasRun) {
     if (!isText(raw.run)) fail(`${where}: "run" must be a non-empty string`);
-    wire.run = raw.run;
+    ratchet.run = raw.run;
   } else {
     if (raw.type === 'set') fail(`${where}: "match" yields counts or a number, not a set`);
-    wire.match = validateMatch(raw.match, `${where}.match`);
+    ratchet.match = validateMatch(raw.match, `${where}.match`);
   }
   if (raw.timeout !== undefined) {
     const ok = typeof raw.timeout === 'number' && Number.isFinite(raw.timeout) && raw.timeout > 0;
     if (!ok) fail(`${where}: "timeout" must be a positive number of seconds`);
-    wire.timeout = raw.timeout;
+    ratchet.timeout = raw.timeout;
   }
-  return wire;
+  return ratchet;
 }
 
 function validateApproval(raw) {
@@ -82,23 +82,23 @@ function validateApproval(raw) {
   return { mode: 'signed', signers: raw.signers };
 }
 
-// SW-08, SW-10: strict validation, returns a normalized copy.
+// NB-08, NB-10: strict validation, returns a normalized copy.
 export function validateConfig(raw) {
   requireObject(raw, CONFIG_FILE);
-  onlyKeys(raw, ['version', 'judge', 'approval', 'wires'], CONFIG_FILE);
+  onlyKeys(raw, ['version', 'judge', 'approval', 'ratchets'], CONFIG_FILE);
   if (raw.version !== 1) fail(`${CONFIG_FILE}: "version" must be 1`);
   const judge = raw.judge === undefined ? [] : stringList(raw.judge, 'judge');
-  const wires = requireObject(raw.wires, 'wires');
-  if (Object.keys(wires).length === 0) fail('wires: a configuration needs at least one wire');
-  const entries = Object.keys(wires).map((name) => {
-    if (name === '__proto__') fail('wire name "__proto__" is not allowed');
-    return [name, validateWire(name, wires[name])];
+  const ratchets = requireObject(raw.ratchets, 'ratchets');
+  if (Object.keys(ratchets).length === 0) fail('ratchets: a configuration needs at least one ratchet');
+  const entries = Object.keys(ratchets).map((name) => {
+    if (name === '__proto__') fail('ratchet name "__proto__" is not allowed');
+    return [name, validateRatchet(name, ratchets[name])];
   });
   return {
     version: 1,
     judge: sortedUnique(judge),
     approval: validateApproval(raw.approval),
-    wires: Object.fromEntries(entries.sort((a, b) => (a[0] < b[0] ? -1 : 1))),
+    ratchets: Object.fromEntries(entries.sort((a, b) => (a[0] < b[0] ? -1 : 1))),
   };
 }
 
@@ -106,11 +106,11 @@ export function parseConfig(text, label = CONFIG_FILE) {
   return validateConfig(parseJson(text, label));
 }
 
-export const emptyLock = () => ({ version: 1, wires: {} });
+export const emptyLock = () => ({ version: 1, ratchets: {} });
 
 export function parseLock(text, label = LOCK_FILE) {
   const raw = requireObject(parseJson(text, label), label);
-  onlyKeys(raw, ['version', 'wires'], label);
+  onlyKeys(raw, ['version', 'ratchets'], label);
   if (raw.version !== 1) fail(`${label}: "version" must be 1`);
-  return { version: 1, wires: requireObject(raw.wires, `${label}.wires`) };
+  return { version: 1, ratchets: requireObject(raw.ratchets, `${label}.ratchets`) };
 }

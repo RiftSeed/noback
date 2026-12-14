@@ -2,7 +2,7 @@
   "version": 1,
   "judge": ["scripts/measure/**"],
   "approval": { "mode": "record" },
-  "wires": {
+  "ratchets": {
     "dynamic-code": {
       "type": "counts",
       "better": "lower",
@@ -11,7 +11,7 @@
         "in": ["src/**", "bin/**"]
       },
       "why": "Code built at run time cannot be reviewed.",
-      "refs": ["SW-28"]
+      "refs": ["NB-28"]
     },
     "network-imports": {
       "type": "counts",
@@ -20,36 +20,36 @@
         "pattern": "['\"](?:node:)?(?:http2?|https|net|dgram|tls|dns)(?:/\\w+)?['\"]|\\bfetch\\s*\\(",
         "in": ["src/**", "bin/**"]
       },
-      "why": "Safetywire must never touch the network.",
-      "refs": ["SW-28"]
+      "why": "Noback must never touch the network.",
+      "refs": ["NB-28"]
     },
     "requirements": {
       "type": "set",
       "better": "higher",
       "run": "node scripts/measure/requirements.mjs",
       "why": "A requirement may be added, never silently deleted.",
-      "refs": ["SW-30"]
+      "refs": ["NB-30"]
     },
     "runtime-dependencies": {
       "type": "number",
       "better": "lower",
       "run": "node scripts/measure/runtime-dependencies.mjs",
       "why": "A dependency is code nobody here reviewed.",
-      "refs": ["SW-27"]
+      "refs": ["NB-27"]
     },
     "tests": {
       "type": "set",
       "better": "higher",
       "run": "node scripts/measure/list-tests.mjs",
       "why": "A test may be added, never silently removed.",
-      "refs": ["SW-30"]
+      "refs": ["NB-30"]
     },
     "untraced-requirements": {
       "type": "set",
       "better": "lower",
       "run": "node scripts/measure/untraced-requirements.mjs",
       "why": "Every requirement must be named by a test.",
-      "refs": ["SW-29"]
+      "refs": ["NB-29"]
     }
   }
 }

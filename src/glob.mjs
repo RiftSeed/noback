@@ -1,5 +1,5 @@
 // Glob to regular expression: `**` any depth, `*` within a segment, `?` one char.
-// Wildcards match any character of a path, line separators included (SW-07).
+// Wildcards match any character of a path, line separators included (NB-07).
 const SPECIAL = /[.+^${}()|[\]\\]/g;
 
 export function globToRegex(glob) {

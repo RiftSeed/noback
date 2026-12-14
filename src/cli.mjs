@@ -28,14 +28,14 @@ const ALLOWED = {
 
 const MAX_POSITIONALS = { check: 0, tighten: 0, init: 0, deviate: 1 };
 
-const USAGE = `usage: safetywire <command> [options]
+const USAGE = `usage: noback <command> [options]
 
 commands:
   check [--base <ref> | --no-base] [--report <file>] [--json]
-                                                    measure every wire against the lock
+                                                    measure every ratchet against the lock
   tighten                                           lock improvements, never loosen
-  init                                              write a starter safetywire.json
-  deviate <wire> --why <text> [--until D] [--refs a,b] [--sign --key <file>]
+  init                                              write a starter noback.json
+  deviate <ratchet> --why <text> [--until D] [--refs a,b] [--sign --key <file>]
   deviate --judge --base <ref> --why <text>         record a decision of a person
 `;
 
@@ -66,7 +66,7 @@ function dispatch(argv, io) {
     io.out(USAGE);
     return 0;
   }
-  if (command === undefined) fail('no command given, try: safetywire check');
+  if (command === undefined) fail('no command given, try: noback check');
   if (!(command in ALLOWED)) fail(`unknown command "${command}"`);
   checkOptions(command, values, rest);
   if (command === 'check') return runCheck(io, values);
@@ -75,14 +75,14 @@ function dispatch(argv, io) {
   return runInit(io);
 }
 
-// SW-09: fail closed. Whatever goes wrong, the status is 2 and never 0.
+// NB-09: fail closed. Whatever goes wrong, the status is 2 and never 0.
 export function main(argv, io) {
   try {
     const code = dispatch(argv, io);
     return code === 0 || code === 1 ? code : 2;
   } catch (error) {
     const message = String(error?.message ?? error).split('\n')[0];
-    io.err(`safetywire: error: ${message}\n`);
+    io.err(`noback: error: ${message}\n`);
     return 2;
   }
 }

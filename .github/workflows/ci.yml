@@ -2,9 +2,14 @@ name: ci
 on:
   pull_request:
   push:
+    branches: [main]
+permissions:
+  contents: read
 jobs:
   check:
     runs-on: ubuntu-latest
+    env:
+      BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -13,20 +18,19 @@ jobs:
         with:
           node-version: 22
       - run: npm test
-      # The judge is the base commit, never the copy under review (SW-30).
-      - name: Safetywire, judged by the base of the pull request
-        if: github.event_name == 'pull_request'
+      # The judge is the base commit, never the copy under review (NB-30).
+      - name: Noback, judged by the base
         run: |
-          git worktree add ../judge ${{ github.event.pull_request.base.sha }}
-          node ../judge/bin/safetywire.mjs check --base ${{ github.event.pull_request.base.sha }} --report safetywire-report.json
-      - name: Safetywire, judged by the commit before the push
-        if: github.event_name == 'push'
-        run: |
-          git worktree add ../judge ${{ github.event.before }}
-          node ../judge/bin/safetywire.mjs check --base ${{ github.event.before }} --report safetywire-report.json
+          if [ "$BASE" = "0000000000000000000000000000000000000000" ]; then
+            # The first push of the branch: no earlier commit exists to judge from.
+            node bin/noback.mjs check --no-base --report noback-report.json
+          else
+            git worktree add ../judge "$BASE"
+            node ../judge/bin/noback.mjs check --base "$BASE" --report noback-report.json
+          fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: safetywire-report
-          path: safetywire-report.json
+          name: noback-report
+          path: noback-report.json
           if-no-files-found: ignore

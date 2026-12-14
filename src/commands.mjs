@@ -5,7 +5,7 @@ import { evaluate } from './evaluate.mjs';
 import { fail } from './errors.mjs';
 import { headCommit, repoRoot } from './git.mjs';
 import { loadBaseState, loadWorkingState, resolveBaseRef } from './judge.mjs';
-import { measureWire } from './measure.mjs';
+import { measureRatchet } from './measure.mjs';
 import { renderHuman } from './render.mjs';
 import { renderAnnotations, renderSummary } from './summary.mjs';
 import { buildReport } from './report.mjs';
@@ -17,7 +17,7 @@ import { normalizeValue, worsening } from './values.mjs';
 const JUDGE_LINE = 'judge: working tree (a change can edit its own judge here; use --base in CI)';
 const isCi = (env) => env.CI !== undefined && env.CI !== '' && env.CI !== 'false';
 
-// SW-15, SW-32: the base, or null when the working tree judges itself.
+// NB-15, NB-32: the base, or null when the working tree judges itself.
 function chooseBase(root, options, env) {
   if (options['no-base'] && options.base !== undefined) fail('--no-base and --base exclude each other');
   const inCi = isCi(env) && !options['no-base'];
@@ -51,40 +51,40 @@ export function runCheck(io, options) {
 
 function tightenOne(name, def, lockRaw, measured) {
   if (lockRaw === undefined) return { kept: measured, line: `locked ${name} at its measured value`, worse: false };
-  const lock = normalizeValue(def.type, lockRaw, `wire "${name}": lock entry`);
+  const lock = normalizeValue(def.type, lockRaw, `ratchet "${name}": lock entry`);
   if (worsening(def.type, def.better, measured, lock).length > 0) {
     return { kept: lockRaw, line: `worse ${name}: left untouched, loosening is a decision for a person`, worse: true };
   }
   return { kept: measured, line: `tightened ${name}`, worse: false };
 }
 
-// SW-12: measure everything first so a measure error writes nothing.
+// NB-12: measure everything first so a measure error writes nothing.
 export function runTighten(io) {
   const root = repoRoot(io.cwd);
   const config = loadConfig(root);
   const lock = loadLock(root);
-  const names = Object.keys(config.wires);
-  const measured = names.map((name) => measureWire(name, config.wires[name], root));
-  const wires = { ...lock.wires };
+  const names = Object.keys(config.ratchets);
+  const measured = names.map((name) => measureRatchet(name, config.ratchets[name], root));
+  const ratchets = { ...lock.ratchets };
   const lines = [];
   let worse = 0;
   names.forEach((name, index) => {
-    const step = tightenOne(name, config.wires[name], lockEntry(lock, name), measured[index]);
-    wires[name] = step.kept;
+    const step = tightenOne(name, config.ratchets[name], lockEntry(lock, name), measured[index]);
+    ratchets[name] = step.kept;
     lines.push(step.line);
     if (step.worse) worse += 1;
   });
-  writeLock(root, wires);
+  writeLock(root, ratchets);
   io.out(`${lines.join('\n')}\n`);
   return worse > 0 ? 1 : 0;
 }
 
-// Written as is, so the keys keep this human order (SW-14).
+// Written as is, so the keys keep this human order (NB-14).
 const STARTER = {
   version: 1,
   approval: { mode: 'record' },
   judge: [],
-  wires: {
+  ratchets: {
     suppressions: {
       type: 'counts',
       better: 'lower',
@@ -101,7 +101,7 @@ const STARTER = {
   },
 };
 
-// SW-14
+// NB-14
 export function runInit(io) {
   const root = repoRoot(io.cwd);
   for (const file of [CONFIG_FILE, LOCK_FILE]) {
@@ -109,7 +109,7 @@ export function runInit(io) {
   }
   writeFileSync(join(root, CONFIG_FILE), `${JSON.stringify(STARTER, null, 2)}\n`);
   const config = loadConfig(root);
-  const entries = Object.entries(config.wires).map(([name, def]) => [name, measureWire(name, def, root)]);
+  const entries = Object.entries(config.ratchets).map(([name, def]) => [name, measureRatchet(name, def, root)]);
   writeLock(root, Object.fromEntries(entries));
   io.out(`wrote ${CONFIG_FILE} and ${LOCK_FILE}\n`);
   return 0;

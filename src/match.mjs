@@ -3,7 +3,7 @@ import { lstatSync, realpathSync, statSync } from 'node:fs';
 import { join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_TIMEOUT_S } from './config.mjs';
-import { SafetywireError, fail } from './errors.mjs';
+import { NobackError, fail } from './errors.mjs';
 import { globToRegex, matchesAny } from './glob.mjs';
 import { listTrackedEntries } from './git.mjs';
 import { countsFromEntries } from './values.mjs';
@@ -14,7 +14,7 @@ const LINK_MODE = '120000';
 
 const isInside = (real, realRoot) => real === realRoot || real.startsWith(realRoot + sep);
 
-// SW-31: the real file behind a tracked path, or null when the path is gone from the working tree.
+// NB-31: the real file behind a tracked path, or null when the path is gone from the working tree.
 function resolveFile(name, root, realRoot, entry) {
   const abs = join(root, entry.path);
   const stat = lstatSync(abs, { throwIfNoEntry: false });
@@ -25,43 +25,43 @@ function resolveFile(name, root, realRoot, entry) {
   try {
     real = realpathSync(abs);
   } catch (error) {
-    throw new SafetywireError(`wire "${name}": ${entry.path} is a broken link (${error.code})`, { cause: error });
+    throw new NobackError(`ratchet "${name}": ${entry.path} is a broken link (${error.code})`, { cause: error });
   }
-  if (!isInside(real, realRoot)) fail(`wire "${name}": ${entry.path} resolves outside the repository`);
-  if (!statSync(real).isFile()) fail(`wire "${name}": ${entry.path} is a link to something that is not a file`);
+  if (!isInside(real, realRoot)) fail(`ratchet "${name}": ${entry.path} resolves outside the repository`);
+  if (!statSync(real).isFile()) fail(`ratchet "${name}": ${entry.path} is a link to something that is not a file`);
   return real;
 }
 
-// SW-07: the search runs in a child process so that the wire's timeout can stop it.
-function countAll(name, wire, root, paths) {
-  const seconds = wire.timeout ?? DEFAULT_TIMEOUT_S;
+// NB-07: the search runs in a child process so that the ratchet's timeout can stop it.
+function countAll(name, ratchet, root, paths) {
+  const seconds = ratchet.timeout ?? DEFAULT_TIMEOUT_S;
   const result = spawnSync(process.execPath, [WORKER], {
     cwd: root,
-    input: JSON.stringify({ pattern: wire.match.pattern, files: paths }),
+    input: JSON.stringify({ pattern: ratchet.match.pattern, files: paths }),
     encoding: 'utf8',
     timeout: seconds * 1000,
     killSignal: 'SIGKILL',
     maxBuffer: MAX_BUFFER,
     stdio: ['pipe', 'pipe', 'pipe'],
   });
-  if (result.error?.code === 'ETIMEDOUT') fail(`wire "${name}": measure timed out after ${seconds}s`);
-  if (result.error) fail(`wire "${name}": cannot run the search (${result.error.message})`);
-  if (result.status !== 0) fail(`wire "${name}": the search failed: ${String(result.stderr).trim().split('\n')[0]}`);
+  if (result.error?.code === 'ETIMEDOUT') fail(`ratchet "${name}": measure timed out after ${seconds}s`);
+  if (result.error) fail(`ratchet "${name}": cannot run the search (${result.error.message})`);
+  if (result.status !== 0) fail(`ratchet "${name}": the search failed: ${String(result.stderr).trim().split('\n')[0]}`);
   const counts = JSON.parse(result.stdout);
-  if (!Array.isArray(counts) || counts.length !== paths.length) fail(`wire "${name}": the search returned an unexpected result`);
+  if (!Array.isArray(counts) || counts.length !== paths.length) fail(`ratchet "${name}": the search returned an unexpected result`);
   return counts;
 }
 
-// SW-07: matches in tracked files, no shell, no file skipped for its content.
-export function matchFiles(name, wire, root) {
-  const globs = wire.match.in.map(globToRegex);
+// NB-07: matches in tracked files, no shell, no file skipped for its content.
+export function matchFiles(name, ratchet, root) {
+  const globs = ratchet.match.in.map(globToRegex);
   const realRoot = realpathSync(root);
   const found = listTrackedEntries(root)
     .filter((entry) => matchesAny(entry.path, globs))
     .map((entry) => ({ rel: entry.path, real: resolveFile(name, root, realRoot, entry) }))
     .filter((file) => file.real !== null);
-  const counts = countAll(name, wire, root, found.map((file) => file.real));
+  const counts = countAll(name, ratchet, root, found.map((file) => file.real));
   const entries = found.map((file, index) => [file.rel, counts[index]]);
-  if (wire.type === 'number') return entries.reduce((sum, [, count]) => sum + count, 0);
+  if (ratchet.type === 'number') return entries.reduce((sum, [, count]) => sum + count, 0);
   return countsFromEntries(entries);
 }

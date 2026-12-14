@@ -13,7 +13,7 @@ export function canonical(value) {
   return Object.fromEntries(keys.map((key) => [key, canonical(value[key])]));
 }
 
-// Two-space indentation, sorted keys, final newline (SW-13).
+// Two-space indentation, sorted keys, final newline (NB-13).
 export const stringify = (value) => `${JSON.stringify(canonical(value), null, 2)}\n`;
 
 export const deepEqual = (a, b) => JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));

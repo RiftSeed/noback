@@ -6,14 +6,14 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const ROOT = fileURLToPath(new URL('..', import.meta.url));
-export const BIN = join(ROOT, 'bin', 'safetywire.mjs');
+export const BIN = join(ROOT, 'bin', 'noback.mjs');
 
 const created = [];
 after(() => {
   for (const dir of created) rmSync(dir, { recursive: true, force: true });
 });
 
-export function tmp(prefix = 'sw-') {
+export function tmp(prefix = 'nb-') {
   const dir = mkdtempSync(join(tmpdir(), prefix));
   created.push(dir);
   return dir;
@@ -53,7 +53,7 @@ export function cleanEnv(extra = {}) {
     if (key.startsWith('GITHUB_')) delete env[key];
   }
   delete env.NO_COLOR;
-  delete env.SAFETYWIRE_TODAY;
+  delete env.NOBACK_TODAY;
   delete env.CI;
   return { ...env, ...extra };
 }
@@ -68,28 +68,28 @@ export function cli(dir, args, { env = {}, input } = {}) {
   return { status: result.status, stdout: result.stdout, stderr: result.stderr };
 }
 
-export const wire = (fields) => ({ why: 'because it matters', ...fields });
-export const config = (wires, extra = {}) => ({ version: 1, ...extra, wires });
-export const lockOf = (wires) => ({ version: 1, wires });
+export const ratchet = (fields) => ({ why: 'because it matters', ...fields });
+export const config = (ratchets, extra = {}) => ({ version: 1, ...extra, ratchets });
+export const lockOf = (ratchets) => ({ version: 1, ratchets });
 
-// A repo with one number wire read from value.txt and locked at `lock`.
+// A repo with one number ratchet read from value.txt and locked at `lock`.
 export function numberRepo({ value = 3, lock = 3, better = 'lower', extra = {} } = {}) {
   return makeRepo({
     'value.txt': `${value}\n`,
-    'safetywire.json': config({ n: wire({ type: 'number', better, run: 'cat value.txt' }) }, extra),
-    'safetywire.lock.json': lockOf({ n: lock }),
+    'noback.json': config({ n: ratchet({ type: 'number', better, run: 'cat value.txt' }) }, extra),
+    'noback.lock.json': lockOf({ n: lock }),
   });
 }
 
-export const matchWire = (pattern, globs, fields = {}) =>
-  wire({ type: 'number', better: 'lower', match: { pattern, in: globs }, ...fields });
+export const matchRatchet = (pattern, globs, fields = {}) =>
+  ratchet({ type: 'number', better: 'lower', match: { pattern, in: globs }, ...fields });
 
-// A repo on main with one match wire locked at `lock`, then a feature branch checked out.
+// A repo on main with one match ratchet locked at `lock`, then a feature branch checked out.
 export function matchRepo(files, pattern, globs, lock, fields = {}) {
   const repo = makeRepo({
     ...files,
-    'safetywire.json': config({ t: matchWire(pattern, globs, fields) }),
-    'safetywire.lock.json': lockOf({ t: lock }),
+    'noback.json': config({ t: matchRatchet(pattern, globs, fields) }),
+    'noback.lock.json': lockOf({ t: lock }),
   });
   git(repo, 'checkout', '-q', '-b', 'feature');
   return repo;

@@ -14,16 +14,16 @@ export function loadWorkingState(root) {
   return { config: loadConfig(root), lock: loadLock(root), deviations: loadWorkingDeviations(root) };
 }
 
-// SW-15: configuration, lock and deviations come from the merge base.
+// NB-15: configuration, lock and deviations come from the merge base.
 export function loadBaseState(root, ref) {
   const commit = mergeBase(root, ref);
   const configFile = showAt(root, commit, CONFIG_FILE);
   const lockFile = showAt(root, commit, LOCK_FILE);
   const config = configFile ? parseConfig(configFile.toString('utf8'), `${CONFIG_FILE} at base`) : null;
   const lock = lockFile ? parseLock(lockFile.toString('utf8'), `${LOCK_FILE} at base`) : emptyLock();
-  // SW-17: a base wire without a base lock entry has nothing to be held to.
-  for (const name of Object.keys(config?.wires ?? {})) {
-    if (lockEntry(lock, name) === undefined) fail(`wire "${name}": no lock entry in the base (run safetywire tighten there)`);
+  // NB-17: a base ratchet without a base lock entry has nothing to be held to.
+  for (const name of Object.keys(config?.ratchets ?? {})) {
+    if (lockEntry(lock, name) === undefined) fail(`ratchet "${name}": no lock entry in the base (run noback tighten there)`);
   }
   return { commit, config, lock, deviations: loadBaseDeviations(root, commit) };
 }
@@ -39,28 +39,28 @@ export function resolveBaseRef(option, env) {
 
 const loosening = (key, message, coverable = true) => ({ key, message, coverable });
 const own = (object, key) => (Object.hasOwn(object, key) ? object[key] : undefined);
-function lockLoosening(name, wire, baseLock, workLock) {
+function lockLoosening(name, ratchet, baseLock, workLock) {
   const before = lockEntry(baseLock, name);
-  if (before === undefined || checkValue(wire.type, before) !== null) return null;
+  if (before === undefined || checkValue(ratchet.type, before) !== null) return null;
   const after = lockEntry(workLock, name);
   if (after === undefined) return loosening(`lock:${name}`, `the lock entry of "${name}" was removed`);
-  if (checkValue(wire.type, after) !== null) return loosening(`lock:${name}`, `the lock entry of "${name}" is not a ${wire.type} value`);
-  const worse = worsening(wire.type, wire.better, normalizeValue(wire.type, after, name), normalizeValue(wire.type, before, name));
+  if (checkValue(ratchet.type, after) !== null) return loosening(`lock:${name}`, `the lock entry of "${name}" is not a ${ratchet.type} value`);
+  const worse = worsening(ratchet.type, ratchet.better, normalizeValue(ratchet.type, after, name), normalizeValue(ratchet.type, before, name));
   if (worse.length === 0) return null;
   return loosening(`lock:${name}`, 'the lock entry is weaker than in the base');
 }
 
-function wireLoosenings(base, working) {
+function ratchetLoosenings(base, working) {
   const found = [];
-  for (const name of Object.keys(base.config.wires)) {
-    const before = base.config.wires[name];
-    const after = own(working.config.wires, name);
+  for (const name of Object.keys(base.config.ratchets)) {
+    const before = base.config.ratchets[name];
+    const after = own(working.config.ratchets, name);
     if (after === undefined) {
-      found.push(loosening(`wire-removed:${name}`, `wire "${name}" was removed from ${CONFIG_FILE}`));
+      found.push(loosening(`ratchet-removed:${name}`, `ratchet "${name}" was removed from ${CONFIG_FILE}`));
       continue;
     }
     const fields = changedFields(before, after);
-    if (fields.length > 0) found.push(loosening(`wire-changed:${name}`, `wire "${name}" changed: ${fields.join(', ')}`));
+    if (fields.length > 0) found.push(loosening(`ratchet-changed:${name}`, `ratchet "${name}" changed: ${fields.join(', ')}`));
     const weaker = lockLoosening(name, before, base.lock, working.lock);
     if (weaker) found.push(weaker);
   }
@@ -86,7 +86,7 @@ function judgeFileLoosenings(root, base) {
   });
 }
 
-// SW-18: a record of the base may never change, and nothing can cover that.
+// NB-18: a record of the base may never change, and nothing can cover that.
 function alteredRecords(root, base, working) {
   const found = [];
   for (const [path, before] of base.deviations.files) {
@@ -99,19 +99,19 @@ function alteredRecords(root, base, working) {
   return found;
 }
 
-// SW-17
+// NB-17
 export function detectLoosenings(root, base, working) {
   const fromConfig = base.config ? [
-    ...wireLoosenings(base, working), ...settingLoosenings(base, working), ...judgeFileLoosenings(root, base),
+    ...ratchetLoosenings(base, working), ...settingLoosenings(base, working), ...judgeFileLoosenings(root, base),
   ] : [];
   return [...fromConfig, ...alteredRecords(root, base, working)].sort((a, b) => cmp(a.key, b.key));
 }
 
-function pickBaseWire(name, base, working, covered) {
-  const before = base.config.wires[name];
-  const after = own(working.config.wires, name);
-  if (after === undefined && covered.has(`wire-removed:${name}`)) return null;
-  const useWorking = after !== undefined && covered.has(`wire-changed:${name}`);
+function pickBaseRatchet(name, base, working, covered) {
+  const before = base.config.ratchets[name];
+  const after = own(working.config.ratchets, name);
+  if (after === undefined && covered.has(`ratchet-removed:${name}`)) return null;
+  const useWorking = after !== undefined && covered.has(`ratchet-changed:${name}`);
   const def = useWorking ? after : { ...before, why: after?.why ?? before.why, refs: after?.refs ?? before.refs };
   const preferWorking = useWorking || covered.has(`lock:${name}`);
   const fromBase = lockEntry(base.lock, name);
@@ -119,13 +119,13 @@ function pickBaseWire(name, base, working, covered) {
   return { name, def, lockRaw: preferWorking ? (fromTree ?? fromBase) : fromBase };
 }
 
-// Which definition and lock judge each wire. SW-16: a new wire is judged by the working tree.
-export function judgedWires(working, base, loosenings) {
-  const names = sortedUnique([...Object.keys(working.config.wires), ...Object.keys(base?.config?.wires ?? {})]);
+// Which definition and lock judge each ratchet. NB-16: a new ratchet is judged by the working tree.
+export function judgedRatchets(working, base, loosenings) {
+  const names = sortedUnique([...Object.keys(working.config.ratchets), ...Object.keys(base?.config?.ratchets ?? {})]);
   const covered = new Set(loosenings.filter((item) => item.covered).map((item) => item.key));
   const picks = names.map((name) => {
-    if (base?.config && Object.hasOwn(base.config.wires, name)) return pickBaseWire(name, base, working, covered);
-    return { name, def: working.config.wires[name], lockRaw: lockEntry(working.lock, name) };
+    if (base?.config && Object.hasOwn(base.config.ratchets, name)) return pickBaseRatchet(name, base, working, covered);
+    return { name, def: working.config.ratchets[name], lockRaw: lockEntry(working.lock, name) };
   });
   return picks.filter((pick) => pick !== null);
 }

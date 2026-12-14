@@ -10,7 +10,7 @@ const io = {
 };
 
 process.on('uncaughtException', (error) => {
-  process.stderr.write(`safetywire: error: ${String(error?.message ?? error).split('\n')[0]}\n`);
+  process.stderr.write(`noback: error: ${String(error?.message ?? error).split('\n')[0]}\n`);
   process.exit(2);
 });
 
