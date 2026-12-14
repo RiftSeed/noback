@@ -25,10 +25,11 @@ function contentOf(root, bytes) {
 }
 
 // The status of tracked files only (untracked files cannot change what a measure reads from git),
-// the whole index, and the content of every tracked path that differs from HEAD.
+// the whole index with its flags, and the content of every tracked path that differs from HEAD.
 export function trackedState(root) {
-  const status = git(root, ['status', '--porcelain', '--untracked-files=no', '--no-renames', '-z'], { buffer: true });
-  const index = git(root, ['ls-files', '-s', '-z'], { buffer: true });
+  const status = git(root, ['status', '--porcelain', '--untracked-files=no', '--no-renames', '--ignore-submodules=none', '-z'], { buffer: true });
+  // With the flags of every entry: one that tells git not to look at a file hides its change from the status.
+  const index = git(root, ['ls-files', '-s', '-v', '-z'], { buffer: true });
   const changed = splitNul(status).map((entry) => entry.subarray(3));
   return { paths: changed.map(pathText), hash: hashOf(status, index, ...changed.map((bytes) => contentOf(root, bytes))) };
 }

@@ -37,7 +37,7 @@ const cell = (value) => {
 };
 
 const expiredText = (ratchet) => ratchet.expired.map(
-  (item) => `deviation ${item.id} expired on ${item.until}: ${lapsedText(item.worse[0])}`,
+  (item) => `deviation ${item.id} expired on ${item.until}: ${item.note ?? lapsedText(item.worse[0])}`,
 );
 
 export function renderSummary(result) {

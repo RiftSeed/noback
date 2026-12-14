@@ -2,11 +2,12 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { signersPath } from './config.mjs';
-import { emailOf, verifyRecord } from './deviations.mjs';
+import { emailOf, isExpired, verifyRecord } from './deviations.mjs';
 import { fail } from './errors.mjs';
 import { digestLockEntry, digestOfItem, prepareFileDigests, wasOfItem } from './digest.mjs';
 import { repoRoots, showAt } from './git.mjs';
 import { cmp, parseJson } from './util.mjs';
+import { checkValue, normalizeValue, worsening } from './values.mjs';
 
 function baseIds(base) {
   const ids = new Set();
@@ -30,26 +31,39 @@ const dayAfter = (date) => new Date(Date.parse(`${date}T00:00:00Z`) + DAY_MS).to
 
 const sameValue = (a, b) => a !== null && b !== null && digestLockEntry(a) === digestLockEntry(b);
 
-// NB-22, NB-34: what a new record says must be what it does. A renewal names a record with an end
-// date on its ratchet, one that exists: a name left free could be taken later by a record that
-// would then be renewed before it was written. A record with an end date states the value that is
-// due back, so its `from` and `to` are the values its cover replaced and accepted; a renewal starts
-// from the value the renewed record started from. Returns the reason it is refused, or null.
-function unboundReason(record, all) {
+const lockCover = (record) => record.covers.find((entry) => entry.item === `lock:${record.ratchet}`);
+
+// NB-22, NB-34: what a new record says must be what it does. Returns the reason it is refused, or null.
+// A renewal names a record of the base, on its ratchet, whose end date has passed: that is the only
+// thing `deviate` renews, and a name left free, or a deadline still running, could be answered in
+// advance. A record with an end date states the value that is due back, so its `from` and `to` are
+// the values its cover replaced and accepted (a renewal starts from the value the renewed record
+// started from), and the second is worse than the first: a date on a step that gives nothing up
+// would show a deadline with nothing due back.
+function unboundReason(record, { all, known, today, defs }) {
   if (record.ratchet === null) return null;
   const renewed = record.renews === null ? null
-    : all.find((other) => other.id === record.renews && other.id !== record.id && other.ratchet === record.ratchet && other.until !== null);
-  if (renewed === undefined) return `it renews ${record.renews}, which is no record with an end date on the same ratchet`;
+    : all.find((other) => other.id === record.renews && other.ratchet === record.ratchet && known.has(other.id) && isExpired(other, today));
+  if (renewed === undefined) return `it renews ${record.renews}, which is no record of the base on the same ratchet whose end date has passed`;
   if (record.until === null) return null;
-  const cover = record.covers.find((entry) => entry.item === `lock:${record.ratchet}`);
-  if (cover === undefined) return `it has an end date and does not cover the lock entry of "${record.ratchet}"`;
+  const cover = lockCover(record);
   if (record.to === null || digestLockEntry(record.to) !== cover.digest) return 'its "to" is not the value it accepted';
   if (renewed !== null) return sameValue(record.from, renewed.from) ? null : `its "from" is not the value ${renewed.id} started from`;
-  return record.from !== null && digestLockEntry(record.from) === cover.was ? null : 'its "from" is not the value it replaced';
+  if (record.from === null || digestLockEntry(record.from) !== cover.was) return 'its "from" is not the value it replaced';
+  return isWorse(defs, record) ? null : 'its "to" is not worse than its "from", so nothing would be due back';
 }
 
-function splitValid(fresh, base, root, today, all) {
+// Whether the accepted value is worse than the one it replaced, by the plain rule of the ratchet.
+function isWorse(defs, record) {
+  const def = Object.hasOwn(defs, record.ratchet) ? defs[record.ratchet] : undefined;
+  if (def === undefined || checkValue(def.type, record.from) !== null || checkValue(def.type, record.to) !== null) return false;
+  const value = (raw) => normalizeValue(def.type, raw, record.id);
+  return worsening(def.type, def.better, value(record.to), value(record.from)).length > 0;
+}
+
+function splitValid(fresh, base, root, today, working) {
   const known = baseIds(base);
+  const context = { all: working.deviations.records.map((entry) => entry.record), known, today, defs: working.config.ratchets };
   const mine = fresh.length > 0 ? repoRoots(root, base.commit) : [];
   const valid = [];
   const invalid = [];
@@ -64,8 +78,8 @@ function splitValid(fresh, base, root, today, all) {
     } else if (entry.record.at.slice(0, 10) > dayAfter(today)) {
       // One day of slack, for a clock that runs a little ahead.
       invalid.push({ path: entry.path, id: entry.record.id, reason: `its date ${entry.record.at.slice(0, 10)} is in the future` });
-    } else if (unboundReason(entry.record, all) !== null) {
-      invalid.push({ path: entry.path, id: entry.record.id, reason: unboundReason(entry.record, all) });
+    } else if (unboundReason(entry.record, context) !== null) {
+      invalid.push({ path: entry.path, id: entry.record.id, reason: unboundReason(entry.record, context) });
     } else {
       valid.push(entry);
     }
@@ -98,7 +112,7 @@ function signedOnly(root, base, valid, files) {
 // NB-21, NB-23, NB-34: new records that are valid and satisfy the base's approval mode.
 export function approvedRecords(root, base, working, today) {
   const fresh = working.deviations.records.filter((entry) => !base.deviations.files.has(entry.path));
-  const { valid, invalid } = splitValid(fresh, base, root, today, working.deviations.records.map((entry) => entry.record));
+  const { valid, invalid } = splitValid(fresh, base, root, today, working);
   const mode = base.config?.approval.mode ?? 'record';
   const ok = mode === 'record' ? valid : signedOnly(root, base, valid, working.deviations.files);
   // NB-23: a record that fails the signature is named, with the way to sign it.

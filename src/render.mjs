@@ -1,5 +1,6 @@
 // The human report (NB-05, NB-11): summary, slipped ratchets, loosenings, passing ratchets.
 // Whatever comes from the repository is escaped before it is printed (NB-36).
+import { DEVIATIONS_DIR } from './config.mjs';
 import { decisionText } from './decision.mjs';
 import { escapeText as esc } from './escape.mjs';
 import { movedAmount } from './moved.mjs';
@@ -46,10 +47,10 @@ function entryLines(ratchet) {
 // NB-40: a number is told in one line; for counts and sets only what is still worse is listed.
 const expiredLines = (ratchet) => ratchet.expired.flatMap((item) => {
   const head = `    deviation ${esc(item.id)} expired on ${item.until}`;
+  // NB-22: a value that cannot be compared is told, and the deadline stands.
+  if (item.note !== null) return [`${head}: ${item.note}`];
   if (ratchet.type === 'number') return [`${head}: bring the value back to ${item.from}`];
-  // NB-22: when more than the accepted files is asked back, the reason is told.
-  const note = item.note ? [`      (${item.note})`] : [];
-  return [`${head}: bring these back to where they were`, ...worseLines(item.worse, '      ', BEFORE), ...note];
+  return [`${head}: bring these back to where they were`, ...worseLines(item.worse, '      ', BEFORE)];
 });
 
 const deviateCommand = (target) => `noback deviate ${esc(target)} --why "..."`;
@@ -181,7 +182,7 @@ export function renderHuman(result, { color }) {
   // NB-21: a new record that does nothing is not left to sit there. Records are append-only.
   const idleRecords = result.idle.map((id) => [
     `${bad(color)} record ${esc(id)} in this change covers nothing and renews nothing`,
-    '  fix   Delete the file: once a record is in the base it can never be removed',
+    `  fix   Delete ${DEVIATIONS_DIR}/${esc(id)}.json: once a record is in the base it can never be removed`,
   ].join('\n'));
   const sections = [
     summaryLine(result, slipped, uncovered),

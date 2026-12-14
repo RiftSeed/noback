@@ -1,6 +1,6 @@
 # Attacks
 
-Before its first release Noback went through three hostile reviews, a re-attack of the last fixes, an independent review after a field test on real projects, and a release board of four reviewers (architecture, quality, release management, and a sceptic of the whole idea) that met until it had nothing left to ask. The hostile reviewers played a coding agent that wants CI green without doing the work, and controlled the whole commit under review; the board also read the code, the documents and the release plan. This file lists every way in that was found, and the requirement and tests that now close it. It also lists what was tried and held, and what is still open by design.
+Before its first release Noback went through three hostile reviews, a re-attack of the last fixes, an independent review after a field test on real projects, and a release board of four reviewers (architecture, quality, release management, and a sceptic of the whole idea) that met, round after round, until it had no finding left that stops a release. All the reviewers were AI sessions, each started fresh with its role. The hostile ones played a coding agent that wants CI green without doing the work, and controlled the whole commit under review; the board also read the code, the documents and the release plan. This file lists every way in that was found, and the requirement and tests that now close it. It also lists what was tried and held, and what is still open by design.
 
 A new way in is the most useful report this project can receive. Report it in private, as [SECURITY.md](SECURITY.md) says, with the commands that reproduce it.
 
@@ -17,6 +17,16 @@ A new way in is the most useful report this project can receive. Report it in pr
 | A file deleted for another reason, after a deviation with an end date | The deleted file paid for the lapsed deviation, even after `tighten`, and the old value never came back | NB-22, NB-39 |
 | A file that a deviation with an end date accepted, renamed after the date | The file held nothing before the deviation, so its old name was in no value and its new name owed nothing | NB-22, NB-39 |
 | The same file renamed before the date, and an empty file put back under its name | The accepted file looked clean, and what it held sat under another name | NB-22, NB-39 |
+| A record with an end date that names a file which is not there, and a clean file added under that name later | The named file looked clean, and nothing was due on the date | NB-22 |
+| A record brought in by a merge commit, removed and put back after the accepted file was renamed | The history was read from the wrong commit, and nothing was due. No history is read now: the whole value is due | NB-22 |
+| A ratchet changed to another type while a deviation with an end date was running | The lapsed record could not be compared, and was skipped | NB-22 |
+| Two entries for the same lock entry in one record | One was checked and the other covered: an edited `from` passed again | NB-34 |
+| An end date written by hand on a record of the judge, or on a ratchet record that covers something else | It was shown with a date on which nothing was due | NB-34 |
+| A step with an end date that gives nothing up, after an undated one in the same change | The date was shown, and the undated step had already accepted more | NB-34 |
+| A deadline renewed by a record of the same change, or before its date | The date was shown and would never come due | NB-22, NB-34 |
+| A judge submodule moved to another commit, with `ignore = all` in the `.gitmodules` of the change | git did not report it, and the check passed | NB-17 |
+| A folder or a link under the deviations, or a link in the place of the lock | It passed, and every later check was an error | NB-17 |
+| A command that sets an index flag on a file and then rewrites it | git saw no change, and a text search measured after it read the rewritten file | NB-38 |
 | The `from` of a new record with an end date, edited by hand | The decision was shown with its end date, and on that date nothing was due back | NB-34 |
 | A record that renews a name no record has yet | It passed with a note, and the deadline written later under that name was renewed before it existed | NB-22, NB-34 |
 | A record that is not valid, in a change that needs no record | It was named and the check passed; once in the base it stood as a decision | NB-34 |

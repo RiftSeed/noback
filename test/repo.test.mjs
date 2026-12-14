@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { cli, commitAll, git, makeRepo, numberRepo, tmp, write } from './helpers.mjs';
+import { cli, commitAll, config, git, lockOf, makeRepo, numberRepo, ratchet, tmp, write } from './helpers.mjs';
 
 const DIR = '.noback/deviations';
 const REASON = 'accepted for the migration';
@@ -112,23 +112,23 @@ test('NB-35 shallow: without a record to validate a shallow clone is checked as 
 });
 
 // Another repository whose first commit sorts below the one of `target`.
-function foreignRepo(target) {
-  const own = git(target, 'rev-list', '--max-parents=0', 'HEAD');
+// A repository and a foreign one whose first commit sorts lower. Both first commits are random, so
+// one pair in two fits: the search ends, where a fixed target with a low first commit would not.
+function repoAndForeign() {
   for (let attempt = 0; attempt < 200; attempt += 1) {
-    const other = numberRepo({ value: 3, lock: 3 });
-    write(other, 'who.txt', `${attempt} ${Math.random()}\n`);
-    commitAll(other, 'identity');
-    git(other, 'checkout', '-q', '--orphan', 'fresh');
-    commitAll(other, 'fresh root');
-    const root = git(other, 'rev-list', '--max-parents=0', 'HEAD');
-    if (root < own) return other;
+    const [target, other] = [0, 1].map(() => makeRepo({
+      'value.txt': '3\n', 'seed.txt': `${attempt} ${Math.random()}\n`,
+      'noback.json': config({ n: ratchet({ type: 'number', better: 'lower', run: 'cat value.txt' }) }),
+      'noback.lock.json': lockOf({ n: 3 }),
+    }));
+    const rootOf = (dir) => git(dir, 'rev-list', '--max-parents=0', 'HEAD');
+    if (rootOf(other) < rootOf(target)) return { repo: target, foreign: other };
   }
   throw new Error('no foreign repository with a lower root was found');
 }
 
 test('NB-35 repo: merging the history of another repository does not make its records valid', () => {
-  const repo = numberRepo({ value: 3, lock: 3 });
-  const foreign = foreignRepo(repo);
+  const { repo, foreign } = repoAndForeign();
   write(foreign, 'value.txt', '5\n');
   assert.equal(cli(foreign, ['deviate', 'n', '--why', REASON]).status, 0);
   const [{ name, record }] = records(foreign);

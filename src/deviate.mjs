@@ -10,7 +10,7 @@ import { lapsedOn } from './evaluate.mjs';
 import { measureRatchet } from './measure.mjs';
 import { lockEntry, writeLock } from './state.mjs';
 import { todayOf } from './today.mjs';
-import { checkValue, normalizeValue, onlyChanged } from './values.mjs';
+import { checkValue, isSame, normalizeValue, onlyChanged } from './values.mjs';
 
 // `at` is the time of the clock on the date `todayOf` gives: the two differ only when NOBACK_TODAY sets the date.
 function commonFields(io, root, options) {
@@ -55,7 +55,11 @@ function currentLock(def, name, lock) {
 // NB-33: what the decision replaces is the lock entry the working tree holds before it is rewritten.
 const wasOfLock = (lock, name) => (lockEntry(lock, name) === undefined ? ABSENT : digestLockEntry(lockEntry(lock, name)));
 
-const nextLine = (options, withLock) => `next: commit the record${options.sign ? ', its .sig' : ''}${withLock ? ' and noback.lock.json' : ''} together with the change\n`;
+function nextLine(options, withLock) {
+  const parts = ['the record', ...(options.sign ? ['its .sig'] : []), ...(withLock ? ['noback.lock.json'] : [])];
+  const listed = parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`;
+  return `next: commit ${listed} together with the change\n`;
+}
 
 // NB-19
 function deviateRatchet(io, root, name, options) {
@@ -80,7 +84,7 @@ function deviateRatchet(io, root, name, options) {
   const renewed = now?.expired[0] ?? null;
   // NB-19: with an end date the old value is due back, so both values are kept whole.
   const start = renewed ? renewed.from : held;
-  const isWhole = common.until !== null || def.type === 'number' || start === null;
+  const isWhole = common.until !== null || def.type === 'number' || start === null || checkValue(def.type, start) !== null;
   const shown = isWhole ? { from: start, to } : onlyChanged(def.type, start, to);
   const record = createRecord({
     ...common,
@@ -88,9 +92,10 @@ function deviateRatchet(io, root, name, options) {
     ratchet: name, ...shown, values: isWhole ? WHOLE : CHANGED, renews: renewed?.id ?? null,
   });
   const rel = persist(io, root, record, options);
+  const lockMoved = held === null || !isSame(held, to);
   writeLock(root, { ...state.lock.ratchets, [name]: to });
   const what = renewed ? `it takes the place of the lapsed ${esc(renewed.id)}` : `lock of ${esc(name)} set to the measured value`;
-  io.out(`deviation ${esc(record.id)} written to ${esc(rel)}, ${what}\n${nextLine(options, true)}`);
+  io.out(`deviation ${esc(record.id)} written to ${esc(rel)}, ${what}\n${nextLine(options, lockMoved)}`);
   return 0;
 }
 

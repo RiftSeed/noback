@@ -5,7 +5,8 @@ import { escapeText as esc } from './escape.mjs';
 import { evaluate } from './evaluate.mjs';
 import { fail } from './errors.mjs';
 import { headCommit, repoRoot, trackedPaths } from './git.mjs';
-import { assertJudgeReaches, loadBaseState, loadWorkingState, resolveBaseRef } from './judge.mjs';
+import { assertJudgeReaches, assertOwnFiles, loadBaseState, loadWorkingState, resolveBaseRef } from './judge.mjs';
+import { NOTHING_REACHED } from './match.mjs';
 import { globsOf, measureDetailed, measureRatchet } from './measure.mjs';
 import { goneKeys, hasFileKeys } from './moved.mjs';
 import { brief, renderHuman } from './render.mjs';
@@ -15,7 +16,7 @@ import { buildReport } from './report.mjs';
 import { loadConfig, loadLock, lockEntry, writeLock } from './state.mjs';
 import { todayOf } from './today.mjs';
 import { stringify } from './util.mjs';
-import { isSame, normalizeValue, worsening } from './values.mjs';
+import { isSame, lockValue, worsening } from './values.mjs';
 
 const JUDGE_LINE = 'judge: working tree (a change can edit its own judge here; use --base in CI)';
 const ADOPTION_LINE = 'judge: working tree (the base has no noback.json)';
@@ -37,6 +38,7 @@ function chooseBase(root, options, env) {
 
 export function runCheck(io, options) {
   const root = repoRoot(io.cwd);
+  assertOwnFiles(root);
   const working = loadWorkingState(root);
   const base = chooseBase(root, options, io.env);
   assertJudgeReaches(root, base, working);
@@ -61,7 +63,7 @@ export function runCheck(io, options) {
 
 function tightenOne(root, name, def, lockRaw, measured) {
   if (lockRaw === undefined) return { kept: measured, line: `locked ${esc(name)} at its measured value`, worse: false };
-  const lock = normalizeValue(def.type, lockRaw, `ratchet "${name}": lock entry`);
+  const lock = lockValue(def.type, lockRaw, name);
   if (worsening(def.type, def.better, measured, lock, goneKeys(hasFileKeys(def), lock, root)).length > 0) {
     return { kept: lockRaw, line: `worse ${esc(name)}: left untouched, loosening is a decision for a person`, worse: true };
   }
@@ -111,12 +113,12 @@ const SOURCE = ['**', ...NOT_SOURCE];
 
 const SUPPRESSIONS = [
   'eslint-disable', '@ts-ignore', '@ts-expect-error', '@ts-nocheck', 'biome-ignore',
-  '#\\s*noqa', '#\\s*type:\\s*ignore', '#\\s*pylint:\\s*disable', '#\\s*pyright:\\s*ignore',
-  '//\\s*nolint', '#!?\\[allow\\(', '@SuppressWarnings', 'rubocop:disable',
+  '#\\s*noqa', '#\\s*type:\\s*ignore', '#\\s*pylint:\\s*(?:disable|skip-file)', '#\\s*pyright:\\s*ignore',
+  '//\\s*nolint', '#!?\\[(?:allow|expect)\\(', '@SuppressWarnings', 'rubocop:(?:disable|todo)',
   // A rule switched off for a whole file, and the comments of mypy, staticcheck, bandit and gosec.
   '/\\*\\s*eslint\\s', '#\\s*mypy:\\s*ignore-errors', '//\\s*lint:(?:file-)?ignore', '#\\s*nosec\\b',
   // A whole file left out of flake8 or ruff, and the comment of the linter of Deno.
-  '#\\s*(?:flake8|ruff):\\s*noqa', 'deno-lint-ignore',
+  '#\\s*(?:flake8|ruff):\\s*noqa', 'deno-lint-ignore', '\\bNOSONAR\\b',
 ].join('|');
 const SKIPPED = [
   // Not followed by a number: `it.skip(1)` is an iterator, not a test.
@@ -163,6 +165,16 @@ const INIT_NEXT = [
   'next: commit both files, then run "noback check --base <your main branch>" on every change',
 ].join('\n');
 
+// NB-40: someone trying it out has not seen a glob yet, and the reason is what git tracks.
+function starterValue(name, def, root) {
+  try {
+    return measureRatchet(name, def, root);
+  } catch (error) {
+    if (!String(error?.message).endsWith(NOTHING_REACHED)) throw error;
+    return fail('git tracks only files the starter leaves out here (prose, vendored code, generated files): add a source file (git add), then run noback init');
+  }
+}
+
 // NB-14
 export function runInit(io) {
   const root = repoRoot(io.cwd);
@@ -173,7 +185,8 @@ export function runInit(io) {
   if (trackedPaths(root).length === 0) fail('git tracks no file here yet: add your files (git add), then run noback init');
   // Measure first: a failed measure must leave no file behind.
   const config = validateConfig(STARTER);
-  const entries = Object.entries(config.ratchets).map(([name, def]) => [name, measureRatchet(name, def, root)]);
+  // NB-40: someone trying it out has not seen a glob yet, and the reason is what git tracks.
+  const entries = Object.entries(config.ratchets).map(([name, def]) => [name, starterValue(name, def, root)]);
   writeFileSync(join(root, CONFIG_FILE), `${JSON.stringify(STARTER, null, 2)}\n`);
   writeLock(root, Object.fromEntries(entries));
   const width = Math.max(...entries.map(([name]) => name.length));

@@ -80,17 +80,17 @@ function forge(repo, from, changes) {
 test('NB-22 renews: a record written by hand that names no lapsed record renews nothing', () => {
   const repo = datedRepo();
   const [dated] = ids(repo);
-  const forged = forge(repo, dated, { id: '20260201-n-00000000', covers: [], until: null, at: '2026-02-01T10:00:00.000Z' });
+  const forged = forge(repo, dated, { id: '20260201-n-00000000', until: null, at: '2026-02-01T10:00:00.000Z' });
   const late = cli(repo, ['check', '--base', 'main'], on('2026-03-02'));
   assert.equal(late.status, 1, late.stdout);
   assert.ok(late.stdout.includes(`deviation ${dated} expired on 2026-03-01`), late.stdout);
-  assert.ok(late.stdout.includes(`✖ record ${forged} in this change covers nothing and renews nothing\n  fix   Delete the file: once a record is in the base it can never be removed`), late.stdout);
+  assert.ok(late.stdout.includes(`✖ record ${forged} in this change covers nothing and renews nothing\n  fix   Delete ${DIR}/${forged}.json: once a record is in the base it can never be removed`), late.stdout);
 });
 
 test('NB-22 renews: a record written by hand that names the lapsed record is shown as the decision it is', () => {
   const repo = datedRepo();
   const [dated] = ids(repo);
-  const forged = forge(repo, dated, { id: '20260302-n-00000000', covers: [], until: null, at: '2026-03-02T10:00:00.000Z', renews: dated, why: 'written by hand to move the deadline' });
+  const forged = forge(repo, dated, { id: '20260302-n-00000000', until: null, at: '2026-03-02T10:00:00.000Z', renews: dated, why: 'written by hand to move the deadline' });
   git(repo, 'checkout', '-q', '-b', 'change');
   commitAll(repo, 'a record written by hand');
   const held = cli(repo, ['check', '--base', 'main'], { env: { NOBACK_TODAY: '2026-03-02', GITHUB_STEP_SUMMARY: join(tmp(), 'summary.md') } });
@@ -102,14 +102,14 @@ test('NB-22 renews: a record written by hand that names the lapsed record is sho
 test('NB-22 renews: a record cannot renew a deviation of another ratchet', () => {
   const repo = datedRepo();
   const [dated] = ids(repo);
-  forge(repo, dated, { id: '20260302-m-00000000', covers: [], ratchet: 'm', until: null, at: '2026-03-02T10:00:00.000Z', renews: dated });
+  forge(repo, dated, { id: '20260302-m-00000000', covers: [{ item: 'lock:m', was: 'absent', digest: 'absent' }], ratchet: 'm', until: null, at: '2026-03-02T10:00:00.000Z', renews: dated });
   assert.equal(cli(repo, ['check', '--base', 'main'], on('2026-03-02')).status, 1);
 });
 
 test('NB-19 record: a date that is no timestamp, or a new record dated in the future, is refused', () => {
   const repo = datedRepo();
   const [dated] = ids(repo);
-  const future = forge(repo, dated, { id: '99990101-n-00000000', covers: [], until: null, at: '9999-01-01T00:00:00.000Z', renews: dated });
+  const future = forge(repo, dated, { id: '99990101-n-00000000', until: null, at: '9999-01-01T00:00:00.000Z', renews: dated });
   const late = cli(repo, ['check', '--base', 'main'], on('2026-03-02'));
   assert.equal(late.status, 1, late.stdout);
   assert.ok(late.stdout.includes(`✖ deviation record ${DIR}/${future}.json is invalid and covers nothing: its date 9999-01-01 is in the future`), late.stdout);

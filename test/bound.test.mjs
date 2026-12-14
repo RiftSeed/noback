@@ -52,27 +52,29 @@ test('NB-22 lapse: an accepted file renamed before the date, with an empty file 
   assert.match(stdout, /src\/moved\.ts\s+0 → 2/);
 });
 
-test('NB-22 lapse: a rename made inside a merge commit is seen as well', () => {
-  const repo = cleanFileRepo();
-  git(repo, 'checkout', '-q', '-b', 'side');
-  write(repo, 'docs/note.txt', 'a note\n');
-  commitAll(repo, 'a side branch');
-  git(repo, 'checkout', '-q', 'main');
-  write(repo, 'docs/other.txt', 'another note\n');
-  commitAll(repo, 'main moves on');
-  git(repo, 'merge', '-q', '--no-ff', '--no-commit', 'side');
-  git(repo, 'mv', 'src/b.ts', 'src/moved.ts');
-  git(repo, 'commit', '-q', '-m', 'merge, and a rename inside it');
+test('NB-22 lapse: a record that names a file which is not there, and a file of that name added later, still owe the value', () => {
+  const repo = makeRepo({
+    'src/a.ts': todo(3),
+    'noback.json': config({ t: matchRatchet('TODO', ['src/**'], { type: 'counts' }) }),
+    'noback.lock.json': lockOf({ t: { 'src/a.ts': 3 } }),
+  });
+  git(repo, 'checkout', '-q', '-b', 'change');
+  write(repo, 'src/ghost.ts', todo(2));
+  git(repo, 'add', 'src/ghost.ts');
+  assert.equal(cli(repo, ['deviate', 't', '--why', 'for one release only', '--until', '2030-01-01']).status, 0);
+  // The lock and the record name ghost.ts; the two findings sit in real.ts.
+  git(repo, 'mv', 'src/ghost.ts', 'src/real.ts');
+  commitAll(repo, 'accepted under a name that is not there');
+  assert.equal(cli(repo, ['check', '--base', 'main']).status, 0, 'a move is no slip, and the record covers the lock');
   assert.equal(cli(repo, ['tighten']).status, 0);
-  write(repo, 'src/b.ts', todo(0));
-  commitAll(repo, 'a new b, clean');
+  write(repo, 'src/ghost.ts', todo(0));
+  commitAll(repo, 'the lock follows, and a clean file takes the name');
   const { status, stdout } = cli(repo, ['check'], AFTER);
   assert.equal(status, 1, stdout);
-  assert.match(stdout, /src\/moved\.ts\s+0 → 2/);
-  assert.ok(stdout.includes('a file this deviation accepted was deleted or renamed since'), stdout);
+  assert.match(stdout, /expired on 2030-01-01: bring these back to where they were\n\s+src\/real\.ts\s+0 → 2\n/);
 });
 
-test('NB-22 lapse: once the accepted file is clean, what another decision accepted later is not asked back', () => {
+test('NB-22 lapse: what another decision accepted later on the same ratchet is asked about again on the day, and a renewal answers', () => {
   const repo = cleanFileRepo();
   write(repo, 'src/c.ts', todo(1));
   git(repo, 'add', 'src/c.ts');
@@ -81,22 +83,40 @@ test('NB-22 lapse: once the accepted file is clean, what another decision accept
   write(repo, 'src/b.ts', todo(0));
   commitAll(repo, 'b is clean again');
   const { status, stdout } = cli(repo, ['check'], AFTER);
-  assert.equal(status, 0, stdout);
+  assert.equal(status, 1, stdout);
+  assert.match(stdout, /expired on 2030-01-01: bring these back to where they were\n\s+src\/c\.ts\s+0 → 1\n/);
+  assert.equal(cli(repo, ['deviate', 't', '--why', 'c keeps its one, as decided before'], AFTER).status, 0);
+  assert.equal(cli(repo, ['check'], AFTER).status, 0);
 });
 
-test('NB-22 lapse: where the history is cut short, a lapsed deviation is compared with the whole value it started from, and says why', () => {
+test('NB-22 lapse: no history is read, so a shallow clone asks back the same value', () => {
   const origin = cleanFileRepo();
-  write(origin, 'src/c.ts', todo(1));
-  git(origin, 'add', 'src/c.ts');
-  assert.equal(cli(origin, ['deviate', 't', '--why', 'one more, for another reason']).status, 0);
-  write(origin, 'src/b.ts', todo(0));
-  commitAll(origin, 'one in c for good, b clean again');
   const clone = join(tmp(), 'clone');
   git(origin, 'clone', '-q', '--depth', '1', `file://${origin}`, clone);
   const { status, stdout } = cli(clone, ['check'], AFTER);
   assert.equal(status, 1, stdout);
-  assert.match(stdout, /src\/c\.ts\s+0 → 1/);
-  assert.ok(stdout.includes('this clone is shallow'), stdout);
+  assert.match(stdout, /src\/b\.ts\s+0 → 2/);
+});
+
+test('NB-22 lapse: a ratchet that changed type does not drop a deadline: the lapsed record is named and holds it', () => {
+  const repo = numberRepo({ value: 5, lock: 3 });
+  assert.equal(cli(repo, ['deviate', 'n', '--why', 'accepted for the migration', '--until', '2026-03-01'], on('2026-01-10')).status, 0);
+  const def = JSON.parse(readFileSync(join(repo, 'noback.json'), 'utf8'));
+  def.ratchets.n = { ...def.ratchets.n, type: 'set', run: 'echo one' };
+  write(repo, 'noback.json', def);
+  write(repo, 'noback.lock.json', lockOf({ n: ['one'] }));
+  commitAll(repo, 'n is a set now');
+  assert.equal(cli(repo, ['check'], on('2026-02-01')).status, 0, 'before the date nothing is due');
+  const late = cli(repo, ['check', '--json'], on('2026-03-02'));
+  assert.equal(late.status, 1, late.stdout);
+  const [lapsed] = JSON.parse(late.stdout).ratchets.n.expired;
+  assert.deepEqual([lapsed.from, lapsed.worse], [null, []]);
+  assert.match(lapsed.note, /is not a value of this ratchet now/);
+  const shown = cli(repo, ['check'], on('2026-03-02'));
+  assert.match(shown.stdout, /expired on 2026-03-01: the value this deviation started from is not a value of this ratchet now/);
+  // A person answers with a renewal, which is a decision the next check shows.
+  assert.equal(cli(repo, ['deviate', 'n', '--why', 'the set replaces the number for good'], on('2026-03-02')).status, 0);
+  assert.equal(cli(repo, ['check'], on('2026-03-02')).status, 0);
 });
 
 // A deviation until 1 March takes n from 3 to 5, written on a branch of its own.
@@ -128,14 +148,35 @@ test('NB-34 record: a new record with an end date whose `to` is not the value it
   assert.ok(stdout.includes('its "to" is not the value it accepted'), stdout);
 });
 
-test('NB-34 record: a new record with an end date that covers no lock entry is refused', () => {
+test('NB-34 record: a record on a ratchet covers its lock entry and nothing else, once; a record on the judge has no lock entry and no end date', () => {
+  const judgeItem = { item: 'judge:tools/m.mjs', was: 'absent', digest: 'absent' };
+  for (const [changes, message] of [
+    [() => ({ covers: [] }), /a record on the ratchet "n" covers its lock entry \(lock:n\) and nothing else/],
+    [(record) => ({ covers: [...record.covers, judgeItem] }), /a record on the ratchet "n" covers its lock entry \(lock:n\) and nothing else/],
+    [(record) => ({ covers: [{ ...record.covers[0], was: 'other' }, record.covers[0]] }), /"covers" names an item more than once/],
+    [() => ({ ratchet: null, from: null, to: null, covers: [judgeItem] }), /a record on the judge has no end date/],
+    [(record) => ({ ratchet: null, from: null, to: null, until: null, covers: record.covers }), /a record on the judge covers no lock entry/],
+  ]) {
+    const repo = datedChange();
+    const [id] = ids(repo);
+    rewrite(repo, id, changes(recordOf(repo, id)));
+    commitAll(repo, 'a record edited by hand');
+    const { status, stderr } = cli(repo, ['check', '--base', 'main'], on('2026-01-10'));
+    assert.equal(status, 2, stderr);
+    assert.match(stderr, message);
+  }
+});
+
+test('NB-34 record: a new record with an end date whose `to` is not worse than its `from` is refused: nothing would be due back', () => {
   const repo = datedChange();
   const [id] = ids(repo);
-  rewrite(repo, id, { covers: [] });
+  const [cover] = recordOf(repo, id).covers;
+  // A step that gives nothing up, under a date: here from 5 to 5.
+  rewrite(repo, id, { from: 5, covers: [{ ...cover, was: cover.digest }] });
   commitAll(repo, 'a deadline on nothing');
   const { status, stdout } = cli(repo, ['check', '--base', 'main'], on('2026-01-10'));
   assert.equal(status, 1, stdout);
-  assert.ok(stdout.includes('it has an end date and does not cover the lock entry of "n"'), stdout);
+  assert.ok(stdout.includes('its "to" is not worse than its "from", so nothing would be due back'), stdout);
 });
 
 test('NB-34 record: a renewal with an end date must start from the value the renewed record started from', () => {
@@ -158,13 +199,13 @@ test('NB-22 renews: a new record that names a record which does not exist is ref
   const repo = numberRepo({ value: 3, lock: 3 });
   const made = datedChange();
   const [id] = ids(made);
-  const planted = { ...recordOf(made, id), id: '20260105-n-00000000', covers: [], until: null, renews: '20260110-n-deadline', repo: git(repo, 'rev-list', '--max-parents=0', 'HEAD'), at: '2026-01-05T10:00:00.000Z' };
+  const planted = { ...recordOf(made, id), id: '20260105-n-00000000', until: null, renews: '20260110-n-deadline', repo: git(repo, 'rev-list', '--max-parents=0', 'HEAD'), at: '2026-01-05T10:00:00.000Z' };
   git(repo, 'checkout', '-q', '-b', 'change');
   write(repo, `${DIR}/${planted.id}.json`, planted);
   commitAll(repo, 'a record that waits for another');
   const { status, stdout } = cli(repo, ['check', '--base', 'main'], on('2026-01-05'));
   assert.equal(status, 1, stdout);
-  assert.ok(stdout.includes('it renews 20260110-n-deadline, which is no record with an end date on the same ratchet'), stdout);
+  assert.ok(stdout.includes('it renews 20260110-n-deadline, which is no record of the base on the same ratchet whose end date has passed'), stdout);
 });
 
 test('NB-22 renews: a new record cannot renew a record that has no end date', () => {
@@ -173,11 +214,11 @@ test('NB-22 renews: a new record cannot renew a record that has no end date', ()
   commitAll(repo, 'accepted for good');
   const [undated] = ids(repo);
   git(repo, 'checkout', '-q', '-b', 'change');
-  write(repo, `${DIR}/20260201-n-00000000.json`, { ...recordOf(repo, undated), id: '20260201-n-00000000', covers: [], renews: undated, at: '2026-02-01T10:00:00.000Z' });
+  write(repo, `${DIR}/20260201-n-00000000.json`, { ...recordOf(repo, undated), id: '20260201-n-00000000', renews: undated, at: '2026-02-01T10:00:00.000Z' });
   commitAll(repo, 'a renewal of nothing that lapses');
   const { status, stdout } = cli(repo, ['check', '--base', 'main'], on('2026-02-01'));
   assert.equal(status, 1, stdout);
-  assert.ok(stdout.includes(`it renews ${undated}, which is no record with an end date on the same ratchet`), stdout);
+  assert.ok(stdout.includes(`it renews ${undated}, which is no record of the base on the same ratchet whose end date has passed`), stdout);
 });
 
 test('NB-25 annotations: a new record that is not valid gets an error on its file and a line in the step summary', () => {
@@ -313,7 +354,7 @@ test('NB-21 idle: a new record that covers nothing and renews nothing fails the 
   const { status, stdout } = cli(repo, ['check', '--base', 'main'], { env: { GITHUB_STEP_SUMMARY: summary } });
   assert.equal(status, 1, stdout);
   assert.match(stdout, /^noback: no ratchet slipped, and 1 new record does nothing$/m);
-  assert.ok(stdout.includes(`✖ record ${id} in this change covers nothing and renews nothing\n  fix   Delete the file`), stdout);
+  assert.ok(stdout.includes(`✖ record ${id} in this change covers nothing and renews nothing\n  fix   Delete ${DIR}/${id}.json: once a record is in the base it can never be removed`), stdout);
   assert.ok(stdout.includes(`::error file=${DIR}/${id}.json,line=1,title=noback::record ${id} covers nothing and renews nothing: delete it\n`), stdout);
   assert.ok(readFileSync(summary, 'utf8').includes(`- record ${id} covers nothing and renews nothing: delete it`));
   git(repo, 'rm', '-q', `${DIR}/${id}.json`);
@@ -338,7 +379,7 @@ test('NB-19 record: a new record dated the day after the check is accepted, one 
 
 test('NB-19 record: `renews` on a record of the judge, and a `values` word that is not known, are errors', () => {
   for (const [changes, message] of [
-    [{ ratchet: null, renews: '20260101-n-00000000' }, /"renews" must be the id of a record on the same ratchet, or null/],
+    [{ ratchet: null, from: null, to: null, covers: [{ item: 'judge:tools/m.mjs', was: 'absent', digest: 'absent' }], renews: '20260101-n-00000000' }, /"renews" must be the id of a record on the same ratchet, or null/],
     [{ values: 'some' }, /"values" must be "whole", "changed" or null/],
   ]) {
     const repo = numberRepo({ value: 5, lock: 3 });

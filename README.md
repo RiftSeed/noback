@@ -88,6 +88,8 @@ Then require a review from code owners in the rules of your main branch.
 you@example.com namespaces="noback" ssh-ed25519 AAAAC3...
 ```
 
+Each line is the e-mail address of a person, the namespace, and that person's public key: the content of their `.pub` file.
+
 ```json
 "approval": { "mode": "signed", "signers": ".noback/allowed_signers" }
 ```
@@ -113,6 +115,8 @@ on:
   pull_request:
   push:
     branches: [main]
+permissions:
+  contents: read
 jobs:
   check:
     runs-on: ubuntu-latest
@@ -123,7 +127,6 @@ jobs:
         with: { node-version: 22 }
       # before any step that runs code of the change
       - uses: RiftSeed/noback@v0.1.0
-        with: { report: noback-report.json }
 ```
 
 The action finds the base by itself on a pull request, in a merge queue and on a push. A run started by hand or on a schedule has no base: there the check stops with exit status 2, unless you pass one with `base`.
@@ -225,6 +228,8 @@ A text search also stops what only looks the same: the spelling inside a string,
 "tests": { "type": "set", "better": "higher", "run": "npx vitest list", "why": "A test may be added, never removed without a decision." }
 ```
 
+The lock still holds the old count, which is no longer a value of this ratchet. In a repository that already uses Noback, put both changes on record: `npx noback deviate tests --why "..."` for the lock, then `npx noback deviate --judge --base main --why "..."` for the rule. Before the first commit, remove the `tests` entry from `noback.lock.json` and run `npx noback tighten`.
+
 With names, a renamed test is one test removed and one added: it needs a record. A test runner loads the test files of the change, so this measure runs code of the change (see the limits below).
 
 ## A change cannot edit its own judge
@@ -252,7 +257,7 @@ Safety-critical standards call an accepted exception a *deviation*: allowed, as 
 npx noback deviate suppressions --why "The type of the price list is fixed in the next change" --until 2027-03-01
 ```
 
-This writes a record (who, when, from, to, why) next to the code and moves the lock. Commit both with the change. With `--until`, the old value is due again the day after that date: the debt is tracked instead of forgotten. Only a renewal moves that date: the same command, run once the date has passed, writes a record that names the one it takes the place of, and it is a decision like the first. Any other decision on the same ratchet leaves the deadline where it is. When the date has passed, the files the record accepted are asked back as they were. If one of them was deleted or renamed in the meantime, the whole value is asked back, because what the file held may have moved.
+This writes a record (who, when, from, to, why) next to the code and moves the lock. Commit both with the change. With `--until`, the old value is due again the day after that date: the debt is tracked instead of forgotten. Only a renewal moves that date: the same command, run once the date has passed, writes a record that names the one it takes the place of, and it is a decision like the first. Any other decision on the same ratchet leaves the deadline where it is. When the date has passed, the whole value is due back to where the record started. If another decision was taken on the same ratchet in the meantime, the check asks about it again on that day, and the same command answers.
 
 The check then passes for that ratchet, and it shows the decision to whoever reviews the change:
 
@@ -260,7 +265,7 @@ The check then passes for that ratchet, and it shows the decision to whoever rev
 decision in this change: 20261214-suppressions-6d97a20f on suppressions, by Dev <dev@example.com> (name not verified), until 2027-03-01: The type of the price list is fixed in the next change
 ```
 
-A record states what it replaced and what it accepted, both by digest, and the repository it was written for. It cannot be copied to another value, another moment or another repository, and it covers nothing once either side changes. Records are append-only: a change that edits or deletes one fails. So does a change that brings a record that is not valid: one edited by hand so that it no longer says what it accepted, a copy, one dated in the future, one without the signature the repository asks for. The output names it with the reason. A new record that covers nothing fails the check too: a record can never be removed once it is merged, so one that does nothing is deleted before.
+A record states what it replaced and what it accepted, both by digest, and the repository it was written for. It cannot be copied to another value, another moment or another repository, and it covers nothing once either side changes. Records are append-only: a change that edits or deletes one fails. So does a change that brings a record that is not valid: one with an end date whose `from` or `to` was edited by hand, a copy, one dated in the future, one without the signature the repository asks for. The output names it with the reason. A new record that covers nothing fails the check too: a record can never be removed once it is merged, so one that does nothing is deleted before.
 
 A change to the judge itself (a ratchet removed, a measure rewritten) is accepted with `noback deviate --judge --base main --why "..."`.
 
@@ -299,7 +304,7 @@ The line to remember: a `match` ratchet runs no code of the change, so the chang
 - It must be run from a copy the change cannot edit: a released version, or the base commit. A tool run from the tree under review can be rewritten by that tree.
 - For per-file counts measured with `match`, a file that git no longer tracks frees what the lock held for it, and other files may take it. Noback cannot tell a moved file from a deleted one and an unrelated change of the same size, nor from a file moved to where no glob reaches. What it guarantees then is the total against the lock, over the files the globs reach. Whatever is better than the lock is slack that such a change can spend: run `tighten` after every improvement.
 - It measures only what the globs and commands cover. Code moved outside a glob is no longer measured, and so is a directory replaced by a link to one that no glob reaches (the link is named in the output); prefer broad globs.
-- A `match` ratchet runs no code of the change. A `run` ratchet does: it is as honest as the command it runs and the files that command reads. List those files under `judge`, so that editing one is a loosening.
+- A `match` ratchet runs no code of the change. A `run` ratchet does: it is as honest as the command it runs and the files that command reads. List those files under `judge`, so that editing one is a loosening. A command that loads code of the change runs that code, which can falsify its own value and that of the commands measured after it; text searches are measured before any command for that reason.
 - A step that executes code of the change before the check (a build, the tests) can alter what the check will measure. Run the check first, or in a job of its own.
 - It cannot tell a real test from an empty one, and its own list of tests comes from loading the test files of the change. A change written to lie to that loader is a matter for review.
 - The action judges a push by the commit before it. On a branch anyone can push to, a loosening rejected in one push is the base of the next, and the first push of a new branch is judged by its own tree. Use it on pull requests and on protected branches.
@@ -312,7 +317,7 @@ The line to remember: a `match` ratchet runs no code of the change, so the chang
 - A `set` knows items by name. A test that is renamed is one item removed and one added: it needs a record, or the rename and the lock go in the same reviewed change.
 - The starter ratchets are text searches. They see a spelling, not what the code does: a test inside a block comment, a test body emptied, a deleted test replaced by an empty one, an option object that skips a test, a test skipped on a condition, the other tests left out with `.only`, a test file renamed so that the runner no longer loads it, a lint rule switched off in a configuration file or a threshold lowered there are not seen. They also stop honest edits that look the same: a suppression moved from one existing file to another, or the spelling written inside a string. List such files under `judge`, and measure with `run` what a search cannot see.
 - A file git does not track is not measured: `git add` comes before the check.
-- A deviation with an end date reads the history when its date has passed, to know whether a file it accepted was deleted or renamed. In a shallow clone it cannot know: it asks the whole value back and says why. Clone the full history where the check runs.
+- A deadline asks a value back, not a place. On the day it lapses a per-file count is judged like any change: what a file deleted since held counts for what the deviation accepted, as long as the total is no worse than where the deviation started.
 - It does not judge whether a measure is meaningful. A ratchet is only as good as its command.
 - A measure that varies between runs will produce false alarms. Ratchet only what is deterministic.
 
@@ -335,10 +340,9 @@ Software for aircraft, cars and industrial machines is built under rules that ma
 
 Noback's own repository runs under Noback: zero runtime dependencies, a lint against network modules and code built at run time, a test list that may only grow, and a specification of numbered requirements where every one is named by a test. Its CI runs the copy of the tool from the base commit, not the copy under review, before any step that runs code of the change. See [SPEC.md](SPEC.md) and [noback.json](https://github.com/RiftSeed/noback/blob/main/noback.json).
 
-Before its first release it went through hostile reviews, where a reviewer played an agent that wants the check green without doing the work, and a release board of four reviewers. Every way in that was found is listed in [ATTACKS.md](ATTACKS.md), with the requirement that now closes it.
+Before its first release it went through hostile reviews and a release board. The reviewers were AI sessions, each started fresh with one role: an agent that wants the check green without doing the work, an architect, a quality engineer, a release manager, a sceptic of the whole idea. Every way in that was found is listed in [ATTACKS.md](ATTACKS.md), with the requirement that now closes it.
 
-It was also replayed over the history of four open-source projects of different size and language, with the three starter ratchets: 1,046 consecutive commits, checked one after the other. No check ended in an error. 82 commits were stopped, each for a new silenced warning, a test switched off, or a test removed or renamed. Whether each of those was wanted is for the people of those projects to say: a stop is a question to a person, not a verdict.
-
+It was also replayed over the recent history of four open-source projects of different size and language, with the three starter ratchets: 1,046 commits in all, each project's commits checked one after the other. No check ended in an error. 82 commits were stopped: in each, a file gained a comment that silences a warning or a test switched off, or the count of test declarations went down. Whether each of those was wanted is for the people of those projects to say: a stop is a question to a person, not a verdict. The script is [scripts/replay.mjs](https://github.com/RiftSeed/noback/blob/main/scripts/replay.mjs): it runs on any repository, and runs none of its code.
 
 ## How it compares
 

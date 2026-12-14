@@ -1,19 +1,17 @@
-import { DEVIATIONS_DIR } from './config.mjs';
 import { isExpired } from './deviations.mjs';
 import { fail } from './errors.mjs';
 import { approvedRecords, coverLoosenings } from './cover.mjs';
-import { deletedAfter } from './git.mjs';
 import { detectLoosenings, judgeChanges, judgedRatchets } from './judge.mjs';
 import { globsOf, measureDetailed } from './measure.mjs';
 import { goneKeys, hasFileKeys } from './moved.mjs';
 import { assertUnchanged, trackedState } from './tree.mjs';
 import { cmp } from './util.mjs';
 import { lockEntry } from './state.mjs';
-import { checkValue, difference, isSame, movedCounts, normalizeValue, worsening } from './values.mjs';
+import { checkValue, difference, isSame, lockValue, movedCounts, normalizeValue, worsening } from './values.mjs';
 
 export function evaluateRatchet(root, name, def, lockRaw, settled = []) {
   if (lockRaw === undefined) fail(`ratchet "${name}": no lock entry (run noback tighten)`);
-  const lock = normalizeValue(def.type, lockRaw, `ratchet "${name}": lock entry`);
+  const lock = lockValue(def.type, lockRaw, name);
   const { value: measured, notSearched, linkedDirectories, idleGlobs } = measureDetailed(name, def, root, settled);
   const fileKeys = hasFileKeys(def);
   const gone = goneKeys(fileKeys, lock, root);
@@ -49,39 +47,17 @@ function isBetter(type, measured, lock, changed) {
   return type !== 'counts' || total(measured) !== total(lock);
 }
 
-const NO_KEYS = new Set();
-
-// Why a lapsed deviation is compared with the whole value it started from, and not only in the
-// files it accepted.
-const MOVED = 'a file this deviation accepted was deleted or renamed since, so what it held may have moved: the whole value is compared';
-const NO_HISTORY = 'the history that would show whether an accepted file was moved is not here (this clone is shallow, or the record is in no commit): the whole value is compared';
-
-// NB-22 with NB-39. A file the deviation let get worse comes back to where it was for as long as
-// it exists: a file deleted later, for another reason, does not pay for it, and what another
-// decision accepted in another file is not asked back. Only the files that were already gone when
-// the record was written free their counts. That holds while the accepted files stayed where they
-// were. Once one of them was deleted or renamed, even if a file of that name exists again, what it
-// held may sit anywhere: nothing tells a move from a deletion, and the rule of any other change
-// applies to the whole value.
-function worseAtLapse(root, ratchet, record, from) {
-  const gone = goneKeys(ratchet.fileKeys, from, root);
-  const against = (keys) => worsening(ratchet.type, ratchet.better, ratchet.measured, from, keys);
-  const whole = against(gone);
-  if (!ratchet.fileKeys || checkValue(ratchet.type, record.to) !== null) return { worse: whole, note: null };
-  const to = normalizeValue(ratchet.type, record.to, record.id);
-  const accepted = new Set(worsening(ratchet.type, ratchet.better, to, from, NO_KEYS).map((entry) => entry.key));
-  if (accepted.size === 0) return { worse: whole, note: null };
-  const away = goneKeys(true, Object.fromEntries([...accepted].map((key) => [key, 1])), root);
-  if (away.size > 0) return { worse: whole, note: whole.length > 0 ? MOVED : null };
-  const goneThen = new Set([...gone].filter((key) => !Object.hasOwn(to, key)));
-  const own = against(goneThen).filter((entry) => accepted.has(entry.key));
-  if (own.length > 0 || whole.length === 0) return { worse: own, note: null };
-  // The accepted files are back, and something else is worse than the value the record started
-  // from: what another decision accepted, unless an accepted file was away in between.
-  const deleted = deletedAfter(root, `${DEVIATIONS_DIR}/${record.id}.json`, [...accepted]);
-  if (deleted === false) return { worse: [], note: null };
-  return { worse: whole, note: deleted ? MOVED : NO_HISTORY };
+// NB-22: on the day a deviation lapses the whole value is due back to where the record started,
+// by the rule of any other change (NB-39): what was accepted may have moved to another file, and
+// nothing in a record or in the history tells a move from a new finding. A decision taken later on
+// the same ratchet is asked about again on that day, and renewing is how a person answers.
+function worseAtLapse(root, ratchet, from) {
+  return worsening(ratchet.type, ratchet.better, ratchet.measured, from, goneKeys(ratchet.fileKeys, from, root));
 }
+
+// A lapsed record whose value is not one of this ratchet (its type changed since, or the record
+// holds none) cannot be compared, and a deadline is not dropped for that.
+const UNREADABLE = 'the value this deviation started from is not a value of this ratchet now, so it cannot be compared: renew the deviation with noback deviate, or fix what it accepted and renew it without an end date';
 
 // NB-22: a deadline is moved, or dropped, only by a record that names the lapsed one in `renews`.
 // Any other decision on the same ratchet, earlier or later, leaves the deadline where it is.
@@ -96,10 +72,12 @@ function isRenewed(lapsed, counted, today, seen = []) {
 function expiredFor(root, ratchet, records, today, counted) {
   const lapsed = records.filter((record) => record.ratchet === ratchet.name && isExpired(record, today))
     .filter((record) => !isRenewed(record, counted, today));
-  const usable = lapsed.filter((record) => record.from !== null && checkValue(ratchet.type, record.from) === null);
-  const found = usable.map((record) => ({ record, from: normalizeValue(ratchet.type, record.from, record.id) }));
-  const judged = found.map(({ record, from }) => ({ id: record.id, until: record.until, from, ...worseAtLapse(root, ratchet, record, from) }));
-  return judged.filter((item) => item.worse.length > 0);
+  const judged = lapsed.map((record) => {
+    if (record.from === null || checkValue(ratchet.type, record.from) !== null) return { id: record.id, until: record.until, from: null, worse: [], note: UNREADABLE };
+    const from = normalizeValue(ratchet.type, record.from, record.id);
+    return { id: record.id, until: record.until, from, worse: worseAtLapse(root, ratchet, from), note: null };
+  });
+  return judged.filter((item) => item.worse.length > 0 || item.note !== null);
 }
 
 function applyExpiry(root, ratchets, records, today, counted) {
@@ -124,11 +102,14 @@ const inForce = (records, today) => records
   .map(({ id, ratchet, covers, until, why }) => ({ id, ratchet, covers: covers.map((entry) => entry.item), until, why }))
   .sort((a, b) => cmp(a.id, b.id));
 
-// NB-38: the ratchets of the base run first, then those only the change holds, each group in
+// NB-38: the text searches run first, since they run no code: nothing a command does to the tree
+// can reach them. Then the commands of the base, then those only the change holds, each group in
 // name order; the result goes back to name order, so the output does not show the difference.
 function measureInOrder(root, base, picks, before) {
   const inBase = (pick) => Boolean(base?.config) && Object.hasOwn(base.config.ratchets, pick.name);
-  const ordered = [...picks.filter(inBase), ...picks.filter((pick) => !inBase(pick))];
+  const searches = picks.filter((pick) => !pick.def.run);
+  const commands = picks.filter((pick) => pick.def.run);
+  const ordered = [...searches, ...commands.filter(inBase), ...commands.filter((pick) => !inBase(pick))];
   // With a base that holds the rules, a glob is settled when the base has it. Without one the
   // working tree judges, and the lock it holds was written with the globs it has.
   const settledOf = (name, def) => globsOf(base?.config ? (Object.hasOwn(base.config.ratchets, name) ? base.config.ratchets[name] : null) : def);

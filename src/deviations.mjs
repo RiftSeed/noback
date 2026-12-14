@@ -14,6 +14,7 @@ const FIELDS = ['id', 'repo', 'covers', 'ratchet', 'from', 'to', 'why', 'refs', 
 // `version` is then 1, `renews` is null, and `values` is not stated.
 const LATER_FIELDS = ['version', 'renews', 'values'];
 export const RECORD_VERSION = 1;
+const LOCK_PREFIX = 'lock:';
 // `from` and `to` hold the whole values, or only what the decision changed (see onlyChanged).
 export const WHOLE = 'whole';
 export const CHANGED = 'changed';
@@ -34,6 +35,20 @@ const isCover = (entry) => {
   return isText(entry.item) && isText(entry.was) && isText(entry.digest);
 };
 
+// NB-34: a record says one thing. On a ratchet it covers the lock entry of that ratchet and
+// nothing else; on the judge it covers no lock entry and has no end date, since no value is due
+// back. No item is named twice: the entry that is checked is then the entry that covers.
+function assertCovers(raw, label) {
+  const items = raw.covers.map((entry) => entry.item);
+  if (new Set(items).size !== items.length) fail(`${label}: "covers" names an item more than once`);
+  if (raw.ratchet === null) {
+    if (items.some((item) => item.startsWith(LOCK_PREFIX))) fail(`${label}: a record on the judge covers no lock entry`);
+    if (raw.until !== null) fail(`${label}: a record on the judge has no end date`);
+  } else if (items.length !== 1 || items[0] !== `${LOCK_PREFIX}${raw.ratchet}`) {
+    fail(`${label}: a record on the ratchet "${raw.ratchet}" covers its lock entry (${LOCK_PREFIX}${raw.ratchet}) and nothing else`);
+  }
+}
+
 export function validateRecord(raw, label) {
   requireObject(raw, label);
   onlyKeys(raw, [...FIELDS, ...LATER_FIELDS], label);
@@ -49,6 +64,7 @@ export function validateRecord(raw, label) {
     fail(`${label}: "covers" must be an array of { item, was, digest } entries`);
   }
   if (raw.ratchet !== null && !isText(raw.ratchet)) fail(`${label}: "ratchet" must be a string or null`);
+  assertCovers(raw, label);
   if (!isText(raw.why) || raw.why.trim().length < MIN_WHY) fail(`${label}: "why" is too short`);
   if (!Array.isArray(raw.refs) || !raw.refs.every((ref) => typeof ref === 'string')) fail(`${label}: "refs" must be an array`);
   if (!isText(raw.by)) fail(`${label}: "by" must be a non-empty string`);

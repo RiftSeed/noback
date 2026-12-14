@@ -13,7 +13,7 @@
   "scripts": { "test": "node --test test/" },
   "license": "MIT",
   "author": "RiftSeed (https://riftseed.com)",
-  "repository": "github:RiftSeed/noback",
+  "repository": { "type": "git", "url": "git+https://github.com/RiftSeed/noback.git" },
   "homepage": "https://github.com/RiftSeed/noback#readme",
   "bugs": "https://github.com/RiftSeed/noback/issues",
   "keywords": ["ratchet", "ci", "quality-gate", "regression", "lint", "suppressions", "tests", "ai-agents", "code-review", "baseline"]

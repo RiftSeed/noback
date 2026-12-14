@@ -85,6 +85,15 @@ export function normalizeValue(type, raw, label) {
   return countsFromEntries(Object.entries(raw));
 }
 
+// NB-40: a lock entry that is not a value of its ratchet means the ratchet changed type, and the
+// message names the way on: no command but `deviate` writes over a lock it cannot compare.
+export function lockValue(type, raw, name) {
+  if (checkValue(type, raw) !== null) {
+    fail(`ratchet "${name}": its lock entry is not a ${type} value. If the ratchet changed type, record the new value: noback deviate ${name} --why "..."`);
+  }
+  return normalizeValue(type, raw, `ratchet "${name}": lock entry`);
+}
+
 const own = (object, key) => (Object.hasOwn(object, key) ? object[key] : 0);
 
 const NONE = new Set();

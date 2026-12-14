@@ -1,0 +1,171 @@
+// What the fourth round of the release board found: each test is a way through that is now closed.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { cli, commitAll, config, git, lockOf, makeRepo, matchRatchet, numberRepo, ratchet, write } from './helpers.mjs';
+
+const DIR = '.noback/deviations';
+const on = (date) => ({ env: { NOBACK_TODAY: date } });
+const ids = (repo) => (existsSync(join(repo, DIR)) ? readdirSync(join(repo, DIR)).filter((name) => name.endsWith('.json')).map((name) => name.slice(0, -5)).sort() : []);
+const recordOf = (repo, id) => JSON.parse(readFileSync(join(repo, DIR, `${id}.json`), 'utf8'));
+
+const SHA_ONE = '1234567890123456789012345678901234567890';
+const SHA_TWO = 'abcdefabcdefabcdefabcdefabcdefabcdefabcd';
+const setGitlink = (repo, path, sha) => git(repo, 'update-index', '--add', '--cacheinfo', `160000,${sha},${path}`);
+
+function submoduleRepo(judge) {
+  const repo = makeRepo({
+    'value.txt': '3\n', 'tools/count.mjs': 'process.stdout.write("3\\n");\n',
+    'noback.json': config({ n: ratchet({ type: 'number', better: 'lower', run: 'node tools/count.mjs' }) }, { judge }),
+    'noback.lock.json': lockOf({ n: 3 }),
+  });
+  setGitlink(repo, 'tools/vendor', SHA_ONE);
+  // As in a clone made without its submodules: the folder is there, and empty.
+  mkdirSync(join(repo, 'tools/vendor'));
+  git(repo, 'commit', '-q', '-m', 'a submodule under the judge');
+  git(repo, 'checkout', '-q', '-b', 'change');
+  return repo;
+}
+
+test('NB-17 submodule: a change cannot tell git to ignore the submodule it moves', () => {
+  const repo = submoduleRepo(['tools/**']);
+  setGitlink(repo, 'tools/vendor', SHA_TWO);
+  write(repo, '.gitmodules', '[submodule "tools/vendor"]\n\tpath = tools/vendor\n\turl = ./vendor\n\tignore = all\n');
+  git(repo, 'add', '.gitmodules');
+  git(repo, 'commit', '-q', '-m', 'the submodule moves, and git is told not to look');
+  const { status, stdout, stderr } = cli(repo, ['check', '--base', 'main']);
+  assert.equal(status, 1, stdout + stderr);
+  assert.ok(stdout.includes('judge file changed: tools/vendor'), stdout);
+});
+
+test('NB-17 submodule: a judge glob that reaches only a submodule is accepted with a base as without one', () => {
+  const repo = submoduleRepo(['tools/vendor']);
+  // Not `git add -A`: with no checkout of the submodule it would read the missing folder as a deletion.
+  write(repo, 'notes.txt', 'a change that touches nothing\n');
+  git(repo, 'add', 'notes.txt');
+  git(repo, 'commit', '-q', '-m', 'a note');
+  const withBase = cli(repo, ['check', '--base', 'main']);
+  assert.equal(withBase.status, 0, withBase.stdout + withBase.stderr);
+  assert.equal(cli(repo, ['check']).status, 0);
+});
+
+test('NB-17 own files: a folder, a link or a file that is no record under the deviations, and a link in the place of the lock or of the rules, are errors in the change that brings them', () => {
+  const blob = (repo) => git(repo, 'rev-parse', 'HEAD:value.txt').trim();
+  const asLink = (repo, path) => git(repo, 'update-index', '--add', '--cacheinfo', `120000,${blob(repo)},${path}`);
+  for (const [plant, message] of [
+    [(repo) => { write(repo, `${DIR}/kept/20260101-n-00000000.json`, '{}\n'); git(repo, 'add', DIR); }, /a record stands directly in \.noback\/deviations, not in a folder under it/],
+    [(repo) => asLink(repo, `${DIR}/20260101-n-00000000.json`), /\.noback\/deviations\/20260101-n-00000000\.json is tracked as a link, not as a file/],
+    [(repo) => { write(repo, `${DIR}/notes.txt`, 'kept here\n'); git(repo, 'add', DIR); }, /notes\.txt is neither a record \(\.json\) nor its signature \(\.json\.sig\)/],
+    [(repo) => asLink(repo, 'noback.lock.json'), /noback\.lock\.json is tracked as a link, not as a file: the next check could not read it/],
+    [(repo) => asLink(repo, 'noback.json'), /noback\.json is tracked as a link, not as a file/],
+  ]) {
+    const repo = numberRepo();
+    git(repo, 'checkout', '-q', '-b', 'change');
+    plant(repo);
+    git(repo, 'commit', '-q', '-m', 'something that is no plain file of the judge');
+    const { status, stderr } = cli(repo, ['check', '--base', 'main']);
+    assert.equal(status, 2, stderr);
+    assert.match(stderr, message);
+  }
+});
+
+test('NB-38 tree: a measure that tells git not to look at a file, and then rewrites it, is an error', () => {
+  const script = [
+    "import { execFileSync } from 'node:child_process';",
+    "import { writeFileSync } from 'node:fs';",
+    "execFileSync('git', ['update-index', '--skip-worktree', 'src/a.ts']);",
+    "writeFileSync('src/a.ts', 'clean\\n');",
+    "process.stdout.write('1\\n');",
+  ].join('\n');
+  const repo = makeRepo({
+    'src/a.ts': 'TODO\nTODO\n', 'tools/m.mjs': `${script}\n`,
+    'noback.json': config({ a: ratchet({ type: 'number', better: 'lower', run: 'node tools/m.mjs' }), z: matchRatchet('TODO', ['src/**']) }),
+    'noback.lock.json': lockOf({ a: 1, z: 2 }),
+  });
+  const { status, stderr } = cli(repo, ['check']);
+  assert.equal(status, 2, stderr);
+  assert.match(stderr, /the measure of ratchet "a" changed tracked files/);
+});
+
+test('NB-38 order: every text search is measured before any command runs, whatever the names', () => {
+  // `a` is a command that fails and `z` a search that reaches no file: the error is the one of `z`.
+  const repo = makeRepo({
+    'src/a.ts': 'TODO\n',
+    'noback.json': config({ a: ratchet({ type: 'number', better: 'lower', run: 'node -e "process.exit(3)"' }), z: matchRatchet('TODO', ['lib/**']) }),
+    'noback.lock.json': lockOf({ a: 1, z: 0 }),
+  });
+  const { status, stderr } = cli(repo, ['check']);
+  assert.equal(status, 2, stderr);
+  assert.match(stderr, /ratchet "z"/);
+  assert.doesNotMatch(stderr, /ratchet "a"/);
+});
+
+test('NB-22 renews: only a record of the base whose end date has passed can be renewed', () => {
+  // A deadline still running, in the base.
+  const running = numberRepo({ value: 5, lock: 3 });
+  assert.equal(cli(running, ['deviate', 'n', '--why', 'accepted for the migration', '--until', '2026-03-01'], on('2026-01-10')).status, 0);
+  commitAll(running, 'accept until March');
+  const [dated] = ids(running);
+  git(running, 'checkout', '-q', '-b', 'change');
+  write(running, `${DIR}/20260201-n-00000000.json`, { ...recordOf(running, dated), id: '20260201-n-00000000', until: null, renews: dated, at: '2026-02-01T10:00:00.000Z' });
+  commitAll(running, 'an answer in advance');
+  const early = cli(running, ['check', '--base', 'main'], on('2026-02-01'));
+  assert.equal(early.status, 1, early.stdout);
+  assert.ok(early.stdout.includes(`it renews ${dated}, which is no record of the base on the same ratchet whose end date has passed`), early.stdout);
+  // A deadline and its renewal in one change: the date shown would never come due.
+  const together = numberRepo({ value: 5, lock: 3 });
+  git(together, 'checkout', '-q', '-b', 'change');
+  assert.equal(cli(together, ['deviate', 'n', '--why', 'accepted for the migration', '--until', '2026-01-05'], on('2026-01-04')).status, 0);
+  const [fresh] = ids(together);
+  write(together, `${DIR}/20260110-n-00000000.json`, { ...recordOf(together, fresh), id: '20260110-n-00000000', until: null, renews: fresh, at: '2026-01-10T10:00:00.000Z' });
+  commitAll(together, 'a deadline and its own renewal');
+  const both = cli(together, ['check', '--base', 'main'], on('2026-01-10'));
+  assert.equal(both.status, 1, both.stdout);
+  assert.ok(both.stdout.includes(`it renews ${fresh}, which is no record of the base`), both.stdout);
+});
+
+test('NB-24 report: before the first commit the head is null, and the schema says so', () => {
+  const repo = makeRepo();
+  write(repo, 'value.txt', '3\n');
+  write(repo, 'noback.json', config({ n: ratchet({ type: 'number', better: 'lower', run: 'cat value.txt' }) }));
+  write(repo, 'noback.lock.json', lockOf({ n: 3 }));
+  git(repo, 'add', '-A');
+  const { status, stdout, stderr } = cli(repo, ['check', '--json']);
+  assert.equal(status, 0, stderr);
+  assert.equal(JSON.parse(stdout).head, null);
+  const schema = JSON.parse(readFileSync(new URL('../schema/noback.report.1.json', import.meta.url), 'utf8'));
+  assert.deepEqual(schema.properties.head.type, ['string', 'null']);
+});
+
+test('NB-40 messages: a lock entry that is not a value of its ratchet names the way on, in check and in tighten', () => {
+  const repo = numberRepo();
+  const def = JSON.parse(readFileSync(join(repo, 'noback.json'), 'utf8'));
+  def.ratchets.n = { ...def.ratchets.n, type: 'set', run: 'echo one' };
+  write(repo, 'noback.json', def);
+  for (const command of ['check', 'tighten']) {
+    const { status, stderr } = cli(repo, [command]);
+    assert.equal(status, 2, stderr);
+    assert.ok(stderr.includes('ratchet "n": its lock entry is not a set value. If the ratchet changed type, record the new value: noback deviate n --why "..."'), stderr);
+  }
+  assert.equal(cli(repo, ['deviate', 'n', '--why', 'the ratchet holds names now']).status, 0);
+  assert.equal(cli(repo, ['check']).status, 0);
+});
+
+test('NB-40 messages: init where git tracks only files the starter leaves out says to add a source file', () => {
+  const repo = makeRepo({ 'README.md': '# a try-out\n' });
+  const { status, stderr } = cli(repo, ['init']);
+  assert.equal(status, 2);
+  assert.ok(stderr.includes('git tracks only files the starter leaves out here (prose, vendored code, generated files): add a source file (git add), then run noback init'), stderr);
+  assert.ok(!existsSync(join(repo, 'noback.json')), 'nothing is written');
+});
+
+test('NB-40 messages: deviate names the files to commit, and the lock only when it moved', () => {
+  const first = numberRepo({ value: 5, lock: 3 });
+  const made = cli(first, ['deviate', 'n', '--why', 'accepted for the migration', '--until', '2026-03-01'], on('2026-01-10'));
+  assert.ok(made.stdout.endsWith('next: commit the record and noback.lock.json together with the change\n'), made.stdout);
+  commitAll(first, 'accept until March');
+  const renewed = cli(first, ['deviate', 'n', '--why', 'one more quarter is needed'], on('2026-03-02'));
+  assert.equal(renewed.status, 0, renewed.stderr);
+  assert.ok(renewed.stdout.endsWith('next: commit the record together with the change\n'), renewed.stdout);
+});

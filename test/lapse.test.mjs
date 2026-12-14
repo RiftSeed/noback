@@ -23,14 +23,17 @@ function repoWithDeviation(extra = {}) {
   return repo;
 }
 
-test('NB-22 lapse: a file deleted later for another reason does not pay for a lapsed deviation, even after tighten', () => {
-  const repo = repoWithDeviation();
-  git(repo, 'rm', '-q', 'src/c.ts');
-  commitAll(repo, 'c is gone');
-  assert.equal(cli(repo, ['tighten']).status, 0);
-  commitAll(repo, 'tightened');
-  assert.equal(cli(repo, ['check']).status, 0, 'before the date the deviation holds');
-  const { status, stdout } = cli(repo, ['check'], AFTER);
+test('NB-22 lapse: the value is due back by the rule of any change: a file deleted since frees what it held, a file that was only cleaned does not', () => {
+  const deleted = repoWithDeviation();
+  git(deleted, 'rm', '-q', 'src/c.ts');
+  commitAll(deleted, 'c is gone, with its seven');
+  assert.equal(cli(deleted, ['tighten']).status, 0);
+  commitAll(deleted, 'tightened');
+  assert.equal(cli(deleted, ['check'], AFTER).status, 0, 'the total is below where the deviation started');
+  const cleaned = repoWithDeviation();
+  write(cleaned, 'src/c.ts', todo(0));
+  commitAll(cleaned, 'c is clean, and still there');
+  const { status, stdout } = cli(cleaned, ['check'], AFTER);
   assert.equal(status, 1, stdout);
   assert.match(stdout, /expired on 2030-01-01: bring these back to where they were\n\s+src\/b\.ts\s+1 → 4\n/);
 });

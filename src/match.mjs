@@ -73,6 +73,8 @@ function countAll(name, ratchet, root, paths) {
 // the configuration, names the very thing a ratchet counts.
 const OWN_FILES = ['noback.json', 'noback.lock.json', '.noback/**'].map(compileGlob);
 
+export const NOTHING_REACHED = 'its globs reach no file, so nothing was measured';
+
 // `settled` are the globs that reached a file when the rule was last accepted: the base holds them,
 // or the lock was written with them. One of those may reach nothing now, when its last file was
 // deleted, and that is told in a note. A glob that is new must reach a file, or it is a typo.
@@ -96,7 +98,7 @@ export function matchFiles(name, ratchet, root, settled = []) {
   const linkedDirectories = reached.filter((file) => file.real === LINKED_DIRECTORY).map((file) => file.rel);
   const found = reached.filter((file) => Buffer.isBuffer(file.real));
   // A glob that reaches nothing is a typo or a moved directory: it must not read as "zero matches".
-  if (found.length === 0) fail(`ratchet "${name}": its globs reach no file, so nothing was measured`);
+  if (found.length === 0) fail(`ratchet "${name}": ${NOTHING_REACHED}`);
   const counts = countAll(name, ratchet, root, found.map((file) => file.real));
   const entries = found.map((file, index) => [file.rel, counts[index]]);
   const value = ratchet.type === 'number' ? entries.reduce((sum, [, count]) => sum + count, 0) : countsFromEntries(entries);

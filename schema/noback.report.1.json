@@ -13,7 +13,7 @@
       "properties": { "name": { "const": "noback" }, "version": { "type": "string" } }
     },
     "timestamp": { "type": "string", "description": "When the check ran, ISO 8601, UTC." },
-    "head": { "type": "string", "description": "The commit that was checked out." },
+    "head": { "type": ["string", "null"], "description": "The commit that was checked out, or null before the first commit." },
     "base": { "type": ["string", "null"], "description": "The full SHA of the base commit, or null without a base." },
     "judge": { "type": "string", "description": "The commit the configuration, the lock and the records were read from, or the text working-tree." },
     "dirty": { "type": "boolean", "description": "True when `git status --porcelain` printed anything: a tracked file differs from head, or an untracked file that is not ignored exists." },
@@ -157,9 +157,9 @@
             "properties": {
               "id": { "type": "string" },
               "until": { "type": "string" },
-              "from": { "$ref": "#/$defs/value" },
+              "from": { "description": "The value the deviation started from, or null when it is not a value of this ratchet now.", "anyOf": [{ "$ref": "#/$defs/value" }, { "type": "null" }] },
               "worse": { "type": "array", "items": { "$ref": "#/$defs/worse" } },
-              "note": { "type": ["string", "null"], "description": "Why the whole value is compared, and not only the files the deviation accepted: one of them was deleted or renamed since, or the history that would tell is missing. Null otherwise." }
+              "note": { "type": ["string", "null"], "description": "Set when the value cannot be compared, with the reason; null otherwise." }
             }
           }
         },

@@ -1,16 +1,33 @@
 import { existsSync } from 'node:fs';
 import { posix } from 'node:path';
-import { CONFIG_FILE, LOCK_FILE, emptyLock, parseConfig, parseLock, signersPath } from './config.mjs';
+import { CONFIG_FILE, DEVIATIONS_DIR, LOCK_FILE, emptyLock, parseConfig, parseLock, signersPath } from './config.mjs';
 import { loadBaseDeviations, loadWorkingDeviations } from './deviations.mjs';
 import { fail } from './errors.mjs';
 import { changedFields } from './fields.mjs';
 import { compileGlob, matchesAny } from './glob.mjs';
-import { changedSince, isAncestorOfHead, isShallow, listAt, resolveCommit, showAt, trackedPaths } from './git.mjs';
+import { changedSince, isAncestorOfHead, isShallow, listAt, listTrackedEntries, resolveCommit, showAt, trackedPaths } from './git.mjs';
 import { gitlinkAt, goneKeys, hasFileKeys } from './moved.mjs';
 import { underRoot } from './paths.mjs';
 import { loadConfig, loadLock, lockEntry } from './state.mjs';
 import { cmp, deepEqual, sortedUnique } from './util.mjs';
 import { checkValue, normalizeValue, worsening } from './values.mjs';
+
+const REGULAR = new Set(['100644', '100755']);
+
+// NB-17: the files Noback is judged by are plain files where the next check looks for them. A link
+// in the place of the rules or of the lock, a folder or a link among the records, or a file there
+// that is no record, would pass here and then stop every later check, or sit there for good.
+export function assertOwnFiles(root) {
+  for (const { path, mode } of listTrackedEntries(root)) {
+    const isOwn = path === CONFIG_FILE || path === LOCK_FILE;
+    if (!isOwn && !path.startsWith(`${DEVIATIONS_DIR}/`)) continue;
+    if (!REGULAR.has(mode)) fail(`${path} is tracked as a link, not as a file: the next check could not read it`);
+    if (isOwn) continue;
+    const name = path.slice(DEVIATIONS_DIR.length + 1);
+    if (name.includes('/')) fail(`${path}: a record stands directly in ${DEVIATIONS_DIR}, not in a folder under it`);
+    if (!name.endsWith('.json') && !name.endsWith('.json.sig')) fail(`${path} is neither a record (.json) nor its signature (.json.sig): nothing in ${DEVIATIONS_DIR} can be removed later, so remove it now`);
+  }
+}
 
 export function loadWorkingState(root) {
   return { config: loadConfig(root), lock: loadLock(root), deviations: loadWorkingDeviations(root) };
@@ -41,7 +58,7 @@ export function loadBaseState(root, base) {
 export function assertJudgeReaches(root, base, working) {
   const holder = base?.config ? base : working;
   const globs = holder.config.judge;
-  const paths = globs.length === 0 ? [] : base?.config ? listAt(root, base.commit).map((entry) => entry.path) : trackedPaths(root);
+  const paths = globs.length === 0 ? [] : base?.config ? listAt(root, base.commit, undefined, { links: true }).map((entry) => entry.path) : trackedPaths(root);
   for (const glob of globs) {
     const matcher = compileGlob(glob);
     if (!paths.some((path) => matcher.test(path))) fail(`judge glob "${glob}" reaches no tracked file: a typo cannot switch the judge off`);
