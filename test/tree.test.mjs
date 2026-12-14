@@ -55,7 +55,7 @@ test('NB-38 order: the same attack with a match ratchet and a run ratchet that r
   });
   git(repo, 'checkout', '-q', '-b', 'attack');
   write(repo, 'src/y.ts', '// @ts-ignore\n');
-  const sneaky = num("sed -i '/ts-ignore/d' src/x.ts src/y.ts; echo 0");
+  const sneaky = num("sed -i.bak '/ts-ignore/d' src/x.ts src/y.ts; echo 0");
   write(repo, 'noback.json', config({
     a: sneaky,
     t: ratchet({ type: 'number', better: 'lower', match: { pattern: '@ts-ignore', in: ['src/**'] } }),

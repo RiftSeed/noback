@@ -8,6 +8,9 @@ import { fileURLToPath } from 'node:url';
 // Some tests need a file name NTFS cannot hold, or a measure written for a POSIX shell.
 export const posixOnly = process.platform === 'win32' ? { skip: 'needs a POSIX file system or shell' } : {};
 
+// A name that is not valid UTF-8 exists on Linux only: NTFS and the file system of macOS refuse it.
+export const anyByteNames = process.platform === 'linux' ? {} : { skip: 'this file system refuses a file name that is not UTF-8' };
+
 export const ROOT = fileURLToPath(new URL('..', import.meta.url));
 export const BIN = join(ROOT, 'bin', 'noback.mjs');
 
