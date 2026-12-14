@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, existsSync, readFileSync, readdirSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { cli, commitAll, config, git, lockOf, makeRepo, tmp, write, ratchet } from './helpers.mjs';
 
@@ -17,8 +17,9 @@ function makeKey(dir, name) {
 const signerLine = (principal, key) => `${principal} namespaces="noback" ${key.publicKey}\n`;
 
 // Base: signed mode, the allowed_signers file lists `key` for dev@example.com.
-function signedRepo(key, principal = 'dev@example.com') {
+function signedRepo(key, principal = 'dev@example.com', files = {}) {
   const repo = makeRepo({
+    ...files,
     'value.txt': '3\n',
     allowed_signers: signerLine(principal, key),
     'noback.json': config(
@@ -188,4 +189,21 @@ test('NB-34 signed: a signed record merged earlier, copied with its signature, c
   const { status, stdout } = verdict(repo);
   assert.equal(status, 1, stdout);
   assert.match(stdout, /y\.json[^\n]*its id differs from its file name/);
+});
+
+test('NB-35 signed: a record and its signature copied to another repository cover nothing there', () => {
+  const key = makeKey(tmp(), 'key');
+  const a = signedRepo(key, 'dev@example.com', { 'who.txt': 'a\n' });
+  const b = signedRepo(key, 'dev@example.com', { 'who.txt': 'b\n' });
+  assert.notEqual(git(a, 'rev-list', '--max-parents=0', 'HEAD'), git(b, 'rev-list', '--max-parents=0', 'HEAD'));
+  assert.equal(cli(a, ['deviate', 'n', '--why', REASON, '--sign', '--key', key.path]).status, 0);
+  assert.equal(verdict(a).status, 0);
+  // The same loosening in B: its lock moved to 5 too, so the record's digest matches.
+  write(b, 'noback.lock.json', lockOf({ n: 5 }));
+  mkdirSync(join(b, '.noback/deviations'), { recursive: true });
+  for (const name of records(a)) copyFileSync(join(a, '.noback/deviations', name), join(b, '.noback/deviations', name));
+  const { status, stdout } = verdict(b);
+  assert.equal(status, 1, stdout);
+  assert.match(stdout, /loosening not covered: lock:n/);
+  assert.match(stdout, /is invalid and covers nothing: .*repository/);
 });

@@ -100,6 +100,17 @@ export function changedSince(root, commit) {
   return sortedUnique([...changed, ...untracked]);
 }
 
+// NB-35: the identifier of this repository, the lowest SHA among its root commits.
+// A shallow clone cuts the history, so its first commit is unknown: that is an error, never a guess.
+export function repoIdentifier(root) {
+  if (git(root, ['rev-parse', '--is-shallow-repository']).trim() === 'true') {
+    fail('this is a shallow clone: the identifier of the repository is unknown (fetch the full history)');
+  }
+  const roots = git(root, ['rev-list', '--max-parents=0', 'HEAD']).split('\n').map((sha) => sha.trim()).filter((sha) => sha !== '');
+  if (roots.length === 0) fail('the repository has no commit, so it has no identifier');
+  return roots.sort()[0];
+}
+
 export function identity(root) {
   const email = (gitOrNull(root, ['config', 'user.email']) ?? '').trim();
   const name = (gitOrNull(root, ['config', 'user.name']) ?? '').trim();

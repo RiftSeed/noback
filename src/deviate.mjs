@@ -4,7 +4,7 @@ import { digestOfItem, digestValue } from './cover.mjs';
 import { createRecord, isDateText, MIN_WHY, signRecord, writeRecord } from './deviations.mjs';
 import { escapeText as esc } from './escape.mjs';
 import { fail } from './errors.mjs';
-import { identity, repoRoot } from './git.mjs';
+import { identity, repoIdentifier, repoRoot } from './git.mjs';
 import { detectLoosenings, loadBaseState, loadWorkingState, resolveBaseRef } from './judge.mjs';
 import { measureRatchet } from './measure.mjs';
 import { lockEntry, writeLock } from './state.mjs';
@@ -16,7 +16,7 @@ function commonFields(io, root, options) {
   if (options.until !== undefined && !isDateText(options.until)) fail('--until must be a valid date, YYYY-MM-DD');
   if (Boolean(options.sign) !== (options.key !== undefined)) fail('--sign and --key go together');
   const refs = (options.refs ?? '').split(',').map((ref) => ref.trim()).filter((ref) => ref !== '');
-  return { why, refs, until: options.until ?? null, by: identity(root), at: new Date().toISOString() };
+  return { why, refs, until: options.until ?? null, by: identity(root), at: new Date().toISOString(), repo: repoIdentifier(root) };
 }
 
 // Writes the record, and its signature when asked; a failed signature leaves nothing behind.

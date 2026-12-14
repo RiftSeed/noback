@@ -5,7 +5,7 @@ import { basename, join, posix } from 'node:path';
 import { emailOf, verifyRecord } from './deviations.mjs';
 import { fail } from './errors.mjs';
 import { ratchetFields } from './fields.mjs';
-import { showAt } from './git.mjs';
+import { repoIdentifier, showAt } from './git.mjs';
 import { lockEntry } from './state.mjs';
 import { canonical, cmp, parseJson } from './util.mjs';
 
@@ -56,9 +56,10 @@ function baseIds(base) {
   return ids;
 }
 
-// NB-34: a record must be named by its id, and its id must be new.
-function splitValid(fresh, base) {
+// NB-34, NB-35: a record must be named by its id, its id must be new, and it must belong to this repository.
+function splitValid(fresh, base, root) {
   const known = baseIds(base);
+  const mine = fresh.length > 0 ? repoIdentifier(root) : null;
   const valid = [];
   const invalid = [];
   for (const entry of fresh) {
@@ -67,6 +68,8 @@ function splitValid(fresh, base) {
       invalid.push({ path: entry.path, id: entry.record.id, reason: `its id differs from its file name "${name}"` });
     } else if (known.has(entry.record.id)) {
       invalid.push({ path: entry.path, id: entry.record.id, reason: 'its id already exists in the base' });
+    } else if (entry.record.repo !== mine) {
+      invalid.push({ path: entry.path, id: entry.record.id, reason: 'it was written for another repository' });
     } else {
       valid.push(entry);
     }
@@ -100,7 +103,7 @@ function signedOnly(root, base, valid) {
 // NB-21, NB-23, NB-34: new records that are valid and satisfy the base's approval mode.
 export function approvedRecords(root, base, working) {
   const fresh = working.deviations.records.filter((entry) => !base.deviations.files.has(entry.path));
-  const { valid, invalid } = splitValid(fresh, base);
+  const { valid, invalid } = splitValid(fresh, base, root);
   const mode = base.config?.approval.mode ?? 'record';
   const ok = mode === 'record' ? valid : signedOnly(root, base, valid);
   return {

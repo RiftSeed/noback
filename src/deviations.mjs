@@ -7,7 +7,7 @@ import { fail } from './errors.mjs';
 import { listAt, showAt } from './git.mjs';
 import { cmp, isPlainObject, parseJson, stringify } from './util.mjs';
 
-const FIELDS = ['id', 'covers', 'ratchet', 'from', 'to', 'why', 'refs', 'by', 'at', 'until'];
+const FIELDS = ['id', 'repo', 'covers', 'ratchet', 'from', 'to', 'why', 'refs', 'by', 'at', 'until'];
 const NAMESPACE = 'noback';
 export const MIN_WHY = 10;
 
@@ -30,6 +30,7 @@ export function validateRecord(raw, label) {
     if (!(field in raw)) fail(`${label}: missing field "${field}"`);
   }
   if (!isText(raw.id)) fail(`${label}: "id" must be a non-empty string`);
+  if (!isText(raw.repo)) fail(`${label}: "repo" must be a non-empty string`);
   if (!Array.isArray(raw.covers) || !raw.covers.every(isCover)) {
     fail(`${label}: "covers" must be an array of { item, digest } entries`);
   }
@@ -64,10 +65,10 @@ export const isExpired = (record, today) => record.until !== null && record.unti
 
 const slugOf = (text) => text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'judge';
 
-export function createRecord({ covers, ratchet, from, to, why, refs, by, at, until }) {
+export function createRecord({ repo, covers, ratchet, from, to, why, refs, by, at, until }) {
   const digest = createHash('sha256').update(JSON.stringify([covers, ratchet, from, to, why, by, at])).digest('hex');
   const stamp = at.slice(0, 10).replaceAll('-', '');
-  return { id: `${stamp}-${slugOf(ratchet ?? 'judge')}-${digest.slice(0, 8)}`, covers, ratchet, from, to, why, refs, by, at, until };
+  return { id: `${stamp}-${slugOf(ratchet ?? 'judge')}-${digest.slice(0, 8)}`, repo, covers, ratchet, from, to, why, refs, by, at, until };
 }
 
 // Returns the repository-relative path. Never overwrites a record.
