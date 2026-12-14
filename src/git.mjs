@@ -77,6 +77,9 @@ export function headCommit(root) {
 
 export const isDirty = (root) => git(root, ['status', '--porcelain']).trim() !== '';
 
+// A clone made with a depth: the commits before its oldest one are not here.
+export const isShallow = (root) => git(root, ['rev-parse', '--is-shallow-repository']).trim() === 'true';
+
 const refExists = (root, full) => gitOrNull(root, ['show-ref', '--verify', '--quiet', full]) !== null;
 const NAMESPACES = ['refs/heads/', 'refs/remotes/', 'refs/tags/'];
 

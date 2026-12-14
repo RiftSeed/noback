@@ -24,8 +24,8 @@ npx noback check     # run it in CI on every change
 ```
 wrote noback.json and noback.lock.json
 
-  suppressions    12 in 5 files
   skipped-tests   3 in 2 files
+  suppressions    12 in 5 files
 
 next: commit both files, then run "noback check --base <your main branch>" on every change
 ```
@@ -55,7 +55,7 @@ Noback needs Node 22 or later and git. It has no dependencies, and it is tested 
 npm install --save-dev noback    # or use npx, as above, without installing
 ```
 
-In any CI system, fetch the main branch with its history and run the check before any step that runs code of the change:
+In any CI system, clone the full history (many systems clone only the last commit unless told otherwise), fetch the main branch, and run the check before any step that runs code of the change:
 
 ```
 git fetch origin main
@@ -73,7 +73,7 @@ A measurement is any command that prints a value, or a built-in pattern match th
 | Shape | Example | "One direction" means |
 |---|---|---|
 | `number` | page weight, build time budget, open TODOs | never above (or never below) the lock |
-| `counts` | suppressions per file, lint errors per rule | never above the lock for any key, so a problem cannot be moved to another file; a renamed, split or merged file is not a slip |
+| `counts` | suppressions per file, lint errors per rule | never above the lock for any key, so a problem cannot be moved to another file; a file that is renamed, merged into another, or split into new ones is not a slip |
 | `set` | the list of tests, the list of skipped tests | items may only be added (or only removed) |
 
 ```json
@@ -194,7 +194,7 @@ Software for aircraft, cars and industrial machines is built under rules that ma
 
 ## Held to its own rules
 
-Noback's own repository runs under Noback: zero runtime dependencies, a lint against network modules and code built at run time, a test list that may only grow, and a specification of numbered requirements where every one is named by a test. Its CI runs the copy of the tool from the base commit, not the copy under review, before any step that runs code of the change. See [SPEC.md](SPEC.md) and [noback.json](noback.json).
+Noback's own repository runs under Noback: zero runtime dependencies, a lint against network modules and code built at run time, a test list that may only grow, and a specification of numbered requirements where every one is named by a test. Its CI runs the copy of the tool from the base commit, not the copy under review, before any step that runs code of the change. See [SPEC.md](SPEC.md) and [noback.json](https://github.com/RiftSeed/noback/blob/main/noback.json).
 
 Before its first release it went through three hostile reviews. Every way in that was found is listed in [ATTACKS.md](ATTACKS.md), with the requirement that now closes it.
 

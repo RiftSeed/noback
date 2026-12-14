@@ -9,6 +9,15 @@ export function entryText(entry) {
   return `- ${entry.item} (in the lock, missing now)`;
 }
 
+// The same for a lapsed deviation: there the value to return to is the one the record started from,
+// which is no longer the lock.
+function lapsedText(entry) {
+  if (entry.kind === 'number') return `measured ${entry.value}, it was ${entry.lock} before the deviation`;
+  if (entry.kind === 'count') return `${entry.key}: ${entry.value} (it was ${entry.lock} before the deviation)`;
+  if (entry.change === 'added') return `+ ${entry.item} (not there before the deviation)`;
+  return `- ${entry.item} (there before the deviation, missing now)`;
+}
+
 // JSON-like text for a lock or measured value. Escaping happens afterwards, on the whole cell.
 function show(value) {
   if (typeof value === 'string') return `"${value.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`;
@@ -26,7 +35,7 @@ const cell = (value) => {
 };
 
 const expiredText = (ratchet) => ratchet.expired.map(
-  (item) => `deviation ${item.id} expired on ${item.until}: ${entryText(item.worse[0])}`,
+  (item) => `deviation ${item.id} expired on ${item.until}: ${lapsedText(item.worse[0])}`,
 );
 
 export function renderSummary(result) {
@@ -38,7 +47,10 @@ export function renderSummary(result) {
   const moved = result.ratchets.filter((ratchet) => ratchet.verdict !== 'slipped' && movedAmount(ratchet.moved) > 0)
     .map((ratchet) => `- ${escapeSummary(ratchet.name)}: ${movedAmount(ratchet.moved)} moved from deleted files`);
   const parts = ['## Noback', '', '| Ratchet | Verdict | Lock | Measured |', '| --- | --- | --- | --- |', ...rows, ''];
-  return `${[...parts, ...loose, ...moved].join('\n')}\n`;
+  // NB-07, NB-31: what the globs reached and was not searched is named here too, every path of it.
+  const left = result.ratchets.filter((ratchet) => ratchet.not_searched.length > 0)
+    .map((ratchet) => `- ${escapeSummary(ratchet.name)}: not searched (a submodule, or a link to a directory): ${ratchet.not_searched.map(escapeSummary).join(', ')}`);
+  return `${[...parts, ...loose, ...moved, ...left].join('\n')}\n`;
 }
 
 export function renderAnnotations(result) {

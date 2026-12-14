@@ -1,3 +1,4 @@
+import { movedAmount } from './moved.mjs';
 import { headCommit, isDirty } from './git.mjs';
 import { VERSION } from './version.mjs';
 
@@ -11,7 +12,7 @@ const ratchetEntry = (ratchet) => ({
   measured: ratchet.measured,
   difference: ratchet.difference,
   // NB-39: present only where something moved, so every other entry reads as before.
-  ...(ratchet.moved ? { moved: ratchet.moved } : {}),
+  ...(movedAmount(ratchet.moved) > 0 ? { moved: ratchet.moved } : {}),
   expired: ratchet.expired,
   not_searched: ratchet.not_searched,
 });

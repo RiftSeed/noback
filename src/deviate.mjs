@@ -43,6 +43,7 @@ function currentLock(def, name, lock) {
 const wasOfLock = (lock, name) => (lockEntry(lock, name) === undefined ? ABSENT : digestValue(lockEntry(lock, name)));
 
 const NEXT = 'next: commit the record and noback.lock.json together with the change\n';
+const NEXT_JUDGE = 'next: commit the record together with the change\n';
 
 // NB-19
 function deviateRatchet(io, root, name, options) {
@@ -76,7 +77,7 @@ function deviateJudge(io, root, options) {
   if (covers.length === 0) fail('no loosening of the judge to cover');
   const record = createRecord({ ...common, covers, ratchet: null, from: null, to: null });
   const rel = persist(io, root, record, options);
-  io.out(`deviation ${esc(record.id)} written to ${esc(rel)}, covering ${esc(covers.map((entry) => entry.item).join(', '))}\n`);
+  io.out(`deviation ${esc(record.id)} written to ${esc(rel)}, covering ${esc(covers.map((entry) => entry.item).join(', '))}\n${NEXT_JUDGE}`);
   return 0;
 }
 

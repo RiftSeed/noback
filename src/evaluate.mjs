@@ -35,13 +35,29 @@ export function evaluateRatchet(root, name, def, lockRaw) {
   };
 }
 
+const NO_KEYS = new Set();
+
+// NB-22 with NB-39. A file the deviation let get worse comes back to where it was for as long as
+// it exists: a file deleted later, for another reason, does not pay for it. Only the files that
+// were already gone when the record was written free their counts. When one of the accepted files
+// is itself gone, nothing tells a move from a deletion, and the rule of any other change applies.
+function worseAtLapse(root, ratchet, record, from) {
+  const gone = goneKeys(ratchet.fileKeys, from, root);
+  const against = (keys) => worsening(ratchet.type, ratchet.better, ratchet.measured, from, keys);
+  if (!ratchet.fileKeys || checkValue(ratchet.type, record.to) !== null) return against(gone);
+  const to = normalizeValue(ratchet.type, record.to, record.id);
+  const accepted = new Set(worsening(ratchet.type, ratchet.better, to, from, NO_KEYS).map((entry) => entry.key));
+  if (accepted.size === 0 || [...accepted].some((key) => gone.has(key))) return against(gone);
+  const goneThen = new Set([...gone].filter((key) => !Object.hasOwn(to, key)));
+  return against(goneThen).filter((entry) => accepted.has(entry.key));
+}
+
 // NB-22: a lapsed deviation holds its ratchet to the value it started from.
 function expiredFor(root, ratchet, records, today) {
   const lapsed = records.filter((record) => record.ratchet === ratchet.name && isExpired(record, today));
   const usable = lapsed.filter((record) => record.from !== null && checkValue(ratchet.type, record.from) === null);
   const found = usable.map((record) => ({ record, from: normalizeValue(ratchet.type, record.from, record.id) }));
-  const worseThan = (from) => worsening(ratchet.type, ratchet.better, ratchet.measured, from, goneKeys(ratchet.fileKeys, from, root));
-  const judged = found.map(({ record, from }) => ({ id: record.id, until: record.until, from, worse: worseThan(from) }));
+  const judged = found.map(({ record, from }) => ({ id: record.id, until: record.until, from, worse: worseAtLapse(root, ratchet, record, from) }));
   return judged.filter((item) => item.worse.length > 0);
 }
 

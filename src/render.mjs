@@ -18,14 +18,17 @@ const movedLine = ({ better, moved }) => (better === 'lower'
   : `deleted files held ${moved.freed}, the other files rose by ${moved.taken}`);
 
 // What got worse, one entry per line, at most MAX_LISTED of them.
-function worseLines(worse, pad = '    ') {
+const IN_LOCK = { added: 'not in the lock', removed: 'in the lock, missing now' };
+const BEFORE = { added: 'not there before the deviation', removed: 'there before the deviation, missing now' };
+
+function worseLines(worse, pad = '    ', words = IN_LOCK) {
   const shown = worse.slice(0, MAX_LISTED);
   const width = Math.max(0, ...shown.filter((e) => e.kind === 'count').map((e) => esc(e.key).length));
   const lines = shown.map((entry) => {
     if (entry.kind === 'number') return `${pad}${entry.lock} → ${entry.value}`;
     if (entry.kind === 'count') return `${pad}${esc(entry.key).padEnd(width)}${GAP}${entry.lock} → ${entry.value}`;
-    if (entry.change === 'added') return `${pad}+ ${esc(entry.item)}${GAP}not in the lock`;
-    return `${pad}- ${esc(entry.item)}${GAP}in the lock, missing now`;
+    if (entry.change === 'added') return `${pad}+ ${esc(entry.item)}${GAP}${words.added}`;
+    return `${pad}- ${esc(entry.item)}${GAP}${words.removed}`;
   });
   const hidden = worse.length - shown.length;
   if (hidden > 0) lines.push(`${pad}... and ${hidden} more`);
@@ -43,7 +46,7 @@ function entryLines(ratchet) {
 const expiredLines = (ratchet) => ratchet.expired.flatMap((item) => {
   const head = `    deviation ${esc(item.id)} expired on ${item.until}`;
   if (ratchet.type === 'number') return [`${head}: bring the value back to ${item.from}`];
-  return [`${head}: bring these back to where they were`, ...worseLines(item.worse, '      ')];
+  return [`${head}: bring these back to where they were`, ...worseLines(item.worse, '      ', BEFORE)];
 });
 
 const deviateCommand = (target) => `noback deviate ${esc(target)} --why "..."`;
@@ -106,8 +109,8 @@ function summaryLine(result, slipped, uncovered) {
   return `noback: ${slipped.length} of ${plural(count, 'ratchet')} slipped${tail}`;
 }
 
-const NAMED_PATHS = 5;
-const pathList = (paths) => [...paths.slice(0, NAMED_PATHS).map(esc), ...(paths.length > NAMED_PATHS ? [`and ${paths.length - NAMED_PATHS} more`] : [])].join(', ');
+// Every path is named: a list cut short would let a few harmless links hide the one that matters.
+const pathList = (paths) => paths.map(esc).join(', ');
 
 // What the globs reached and `match` did not search. Ratchets that left out the same paths share one line:
 // a repository with a few links and many ratchets must not print a note for each pair.

@@ -4,7 +4,7 @@ import { loadBaseDeviations, loadWorkingDeviations } from './deviations.mjs';
 import { fail } from './errors.mjs';
 import { changedFields } from './fields.mjs';
 import { compileGlob, matchesAny } from './glob.mjs';
-import { changedSince, isAncestorOfHead, listAt, resolveCommit, showAt, trackedPaths } from './git.mjs';
+import { changedSince, isAncestorOfHead, isShallow, listAt, resolveCommit, showAt, trackedPaths } from './git.mjs';
 import { goneKeys, hasFileKeys } from './moved.mjs';
 import { underRoot } from './paths.mjs';
 import { loadConfig, loadLock, lockEntry } from './state.mjs';
@@ -21,7 +21,8 @@ export function loadBaseState(root, base) {
   const { ref, exact } = base;
   const commit = resolveCommit(root, ref, { exact });
   if (!isAncestorOfHead(root, commit)) {
-    fail(`the base "${ref}" is not an ancestor of HEAD: the branch is behind its base, merge the base first`);
+    const shallow = isShallow(root) ? ' (this clone is shallow, so the history that would tell is missing: clone the full history)' : '';
+    fail(`the base "${ref}" is not an ancestor of HEAD: the branch is behind its base, merge the base first${shallow}`);
   }
   const configFile = showAt(root, commit, CONFIG_FILE);
   const lockFile = showAt(root, commit, LOCK_FILE);

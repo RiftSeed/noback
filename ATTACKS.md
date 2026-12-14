@@ -1,6 +1,6 @@
 # Attacks
 
-Before its first release Noback went through three hostile reviews and a re-attack of the last fixes. Each reviewer played a coding agent that wants CI green without doing the work, and controlled the whole commit under review. This file lists every way in that was found, and the requirement and tests that now close it. It also lists what was tried and held, and what is still open by design.
+Before its first release Noback went through three hostile reviews, a re-attack of the last fixes, and a last independent review after a field test on real projects. Each reviewer played a coding agent that wants CI green without doing the work, and controlled the whole commit under review. This file lists every way in that was found, and the requirement and tests that now close it. It also lists what was tried and held, and what is still open by design.
 
 A new way in is the most useful report this project can receive. Open an issue with the commands that reproduce it.
 
@@ -13,6 +13,8 @@ A new way in is the most useful report this project can receive. Open an issue w
 | A byte order mark before a match anchored at the line start | `^` did not match on the first line | NB-07 |
 | A file name that is not valid UTF-8 | The file could not be opened and was skipped | NB-07 |
 | A symbolic link in place of a file | The link was not followed, or led outside the repository | NB-31 |
+| Harmless links to directories added next to the one that hides code | The note named five links and counted the rest, so the link that mattered was not named | NB-31 |
+| A file deleted for another reason, after a deviation with an end date | The deleted file paid for the lapsed deviation, even after `tighten`, and the old value never came back | NB-22, NB-39 |
 | A newline or U+2028 in a path | The path escaped `in` and `judge` globs | NB-07 |
 | A glob built to backtrack | The check ran for tens of seconds | NB-07 |
 | A glob that reaches no file | The ratchet measured nothing and passed | NB-07, NB-17 |
