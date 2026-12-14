@@ -1,6 +1,6 @@
 import { appendFileSync, existsSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { CONFIG_FILE, LOCK_FILE } from './config.mjs';
+import { CONFIG_FILE, LOCK_FILE, validateConfig } from './config.mjs';
 import { escapeText as esc } from './escape.mjs';
 import { evaluate } from './evaluate.mjs';
 import { fail } from './errors.mjs';
@@ -92,7 +92,7 @@ const STARTER = {
       type: 'counts',
       better: 'lower',
       // The bracket keeps the committed configuration from matching its own pattern.
-      match: { pattern: 'eslint-disabl[e]|@ts-ignor[e]|@ts-expect-erro[r]|# noq[a]|type: ignor[e]', in: ['**'] },
+      match: { pattern: 'eslint-disabl[e]|@ts-ignor[e]|@ts-expect-erro[r]|@ts-nochec[k]|# noq[a]|type: ignor[e]', in: ['**'] },
       why: 'A suppression hides a problem instead of fixing it.',
     },
     'skipped-tests': {
@@ -110,9 +110,10 @@ export function runInit(io) {
   for (const file of [CONFIG_FILE, LOCK_FILE]) {
     if (existsSync(join(root, file))) fail(`${file} already exists, init will not overwrite it`);
   }
-  writeFileSync(join(root, CONFIG_FILE), `${JSON.stringify(STARTER, null, 2)}\n`);
-  const config = loadConfig(root);
+  // Measure first: a failed measure must leave no file behind.
+  const config = validateConfig(STARTER);
   const entries = Object.entries(config.ratchets).map(([name, def]) => [name, measureRatchet(name, def, root)]);
+  writeFileSync(join(root, CONFIG_FILE), `${JSON.stringify(STARTER, null, 2)}\n`);
   writeLock(root, Object.fromEntries(entries));
   io.out(`wrote ${CONFIG_FILE} and ${LOCK_FILE}\n`);
   return 0;

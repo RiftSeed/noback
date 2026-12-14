@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
-import { cli, commitAll, config, lockOf, makeRepo, numberRepo, write, ratchet } from './helpers.mjs';
+import { cli, commitAll, config, git, lockOf, makeRepo, numberRepo, write, ratchet } from './helpers.mjs';
 
 const lockText = (repo) => readFileSync(join(repo, 'noback.lock.json'), 'utf8');
 
@@ -123,4 +123,24 @@ test('NB-14 init: the starter ratchets do not count their own configuration once
   commitAll(repo, 'add noback');
   const { status, stdout } = cli(repo, ['check']);
   assert.equal(status, 0, stdout);
+});
+
+test('NB-14 init: @ts-nocheck is a suppression the starter counts', () => {
+  const repo = makeRepo({ 'src/b.ts': '// @ts-nocheck\nexport {};\n' });
+  assert.equal(cli(repo, ['init']).status, 0);
+  assert.equal(JSON.parse(lockText(repo)).ratchets.suppressions['src/b.ts'], 1);
+});
+
+test('NB-14 init: when a measure fails no file is left behind', () => {
+  const empty = makeRepo();
+  const { status, stderr } = cli(empty, ['init']);
+  assert.equal(status, 2, stderr);
+  assert.equal(existsSync(join(empty, 'noback.json')), false);
+  assert.equal(existsSync(join(empty, 'noback.lock.json')), false);
+  const linked = makeRepo({ 'a.js': 'x\n' });
+  symlinkSync('/nonexistent-target', join(linked, 'broken.js'));
+  git(linked, 'add', 'broken.js');
+  assert.equal(cli(linked, ['init']).status, 2);
+  assert.equal(existsSync(join(linked, 'noback.json')), false);
+  assert.equal(existsSync(join(linked, 'noback.lock.json')), false);
 });
