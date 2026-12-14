@@ -83,7 +83,7 @@ The obvious way around a check is to change the check. So in CI Noback reads its
 npx noback check --base origin/main
 ```
 
-The change is still measured. But if it removes a ratchet, rewrites a measure, weakens a lock or touches a file you listed as part of the judge, that is reported as a **loosening**, and the check fails until a person has accepted it.
+The change is still measured. But if it removes a ratchet, rewrites a measure, weakens a lock or touches a file you listed as part of the judge, that is reported as a **loosening**, and the check fails until a person has accepted it. The base must be an ancestor of the change: a branch that is behind its base is asked to merge the base first.
 
 ```
 noback: 2 of 3 ratchets slipped, 1 loosening not covered
