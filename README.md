@@ -96,9 +96,9 @@ noback: 2 of 3 ratchets slipped, 1 loosening not covered
 In CI, a run with no base fails instead of passing quietly. On GitHub the action takes the base from the pull request, and runs a released copy of the tool that the change cannot touch:
 
 ```yaml
-- uses: actions/checkout@v4
+- uses: actions/checkout@v7
   with: { fetch-depth: 0 }
-- uses: actions/setup-node@v4
+- uses: actions/setup-node@v7
   with: { node-version: 22 }
 # before any step that runs code of the change
 - uses: RiftSeed/noback@v0.1.0

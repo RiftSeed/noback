@@ -189,7 +189,7 @@ test('NB-30 self: the workflow runs Noback before any step that executes code of
   assert.ok(at('noback.mjs check') < at('npm test'), 'the check comes before npm test');
   // Only the checkout and the node setup may come first: neither runs code of the change.
   const before = steps.slice(0, at('noback.mjs check')).map((step) => step.split('\n')[0]);
-  assert.deepEqual(before, ['uses: actions/checkout@v4', 'uses: actions/setup-node@v4']);
+  assert.deepEqual(before, ['uses: actions/checkout@v7', 'uses: actions/setup-node@v7']);
 });
 
 test('NB-30 self: the lock holds zero dependencies, no network import and no untraced requirement', () => {
