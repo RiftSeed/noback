@@ -1,3 +1,5 @@
+import { escapeTitle } from './escape-title.mjs';
+
 // Stands in for `node:test` while the test files are loaded: it records the title of every
 // test that would be registered and never runs a body. A skipped or todo test is not recorded.
 export const recorded = [];
@@ -9,7 +11,7 @@ const isOff = (options) => Boolean(options.skip || options.todo);
 
 function register(args) {
   const name = nameOf(args);
-  if (name !== undefined && !isOff(optionsOf(args))) recorded.push(name);
+  if (name !== undefined && !isOff(optionsOf(args))) recorded.push(escapeTitle(name));
 }
 
 // describe runs its callback so that the tests inside it register; an async callback is awaited later.

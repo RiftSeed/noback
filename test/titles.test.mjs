@@ -60,3 +60,18 @@ test('NB-29 titles: the titles of this repository come from the runner and inclu
   assert.ok(titles.includes('NB-29 titles: importing the test files runs no test body'));
   assert.ok(titles.length >= 150);
 });
+
+test('NB-29 titles: one title is one line, a line break or a control character inside it is escaped', () => {
+  const repo = makeRepo({
+    'SPEC.md': '- **NB-01** one\n- **NB-02** two\n',
+    'test/a.test.mjs': [
+      "import test from 'node:test';",
+      "test('NB-01 first\\nNB-02 forged\\u001b[2K\\u202e', () => {});",
+      "test('::warning::title', () => {});",
+      '',
+    ].join('\n'),
+  });
+  const out = execFileSync(process.execPath, [script('list-tests.mjs')], { cwd: repo, encoding: 'utf8' });
+  assert.equal(out, 'NB-01 first\\nNB-02 forged\\x1b[2K\\u202e\n\\x3a:warning::title\n');
+  assert.deepEqual(run(repo, 'untraced-requirements.mjs'), ['NB-02']);
+});
