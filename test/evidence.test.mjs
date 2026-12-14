@@ -49,10 +49,10 @@ test('NB-24 report: every ratchet carries type, direction, reason, references, v
   const { ratchets, exit } = readJson(outside);
   assert.equal(exit, 1);
   assert.deepEqual(
-    { ...ratchets.a, expired: undefined },
+    { ...ratchets.a, expired: undefined, not_searched: undefined },
     {
       type: 'number', better: 'lower', why: 'Keep it small.', refs: ['REQ-1'], verdict: 'slipped',
-      lock: 3, measured: 5, difference: 2, expired: undefined,
+      lock: 3, measured: 5, difference: 2, expired: undefined, not_searched: undefined,
     },
   );
   assert.equal(ratchets.b.verdict, 'slipped');

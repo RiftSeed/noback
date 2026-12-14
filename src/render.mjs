@@ -86,12 +86,15 @@ export function renderHuman(result, { color }) {
       .map((l) => `${good(color)} loosening ${l.key} covered by ${l.covered_by}`),
     ...passing.map((ratchet) => `${good(color)} ${ratchet.name.padEnd(width)}${GAP}${passDetail(ratchet)}`),
   ];
+  const notes = result.ratchets.flatMap((ratchet) => ratchet.not_searched
+    .map((path) => `note  ${ratchet.name}: submodule not searched: ${path}`));
   const sections = [
     summaryLine(result, slipped, uncovered),
     ...slipped.map((ratchet) => slippedBlock(ratchet, color)),
     ...uncovered.map((l) => uncoveredBlock(l, color)),
     ...result.invalid.map(invalidLine),
     ...(holding.length > 0 ? [holding.join('\n')] : []),
+    ...(notes.length > 0 ? [notes.join('\n')] : []),
   ];
   return `${sections.join('\n\n')}\n`;
 }

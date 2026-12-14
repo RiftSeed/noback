@@ -11,6 +11,7 @@ import { countsFromEntries } from './values.mjs';
 const WORKER = fileURLToPath(new URL('./match-worker.mjs', import.meta.url));
 const MAX_BUFFER = 256 * 1024 * 1024;
 const LINK_MODE = '120000';
+const GITLINK_MODE = '160000';
 
 const isInside = (real, realRoot) => real === realRoot || real.startsWith(realRoot + sep);
 
@@ -53,15 +54,20 @@ function countAll(name, ratchet, root, paths) {
 }
 
 // NB-07: matches in tracked files, no shell, no file skipped for its content.
+// A submodule is a gitlink, not a file: it is named, not searched, and not counted as a file.
 export function matchFiles(name, ratchet, root) {
   const globs = ratchet.match.in.map(globToRegex);
   const realRoot = realpathSync(root);
-  const found = listTrackedEntries(root)
-    .filter((entry) => matchesAny(entry.path, globs))
+  const reached = listTrackedEntries(root).filter((entry) => matchesAny(entry.path, globs));
+  const notSearched = reached.filter((entry) => entry.mode === GITLINK_MODE).map((entry) => entry.path);
+  const found = reached
+    .filter((entry) => entry.mode !== GITLINK_MODE)
     .map((entry) => ({ rel: entry.path, real: resolveFile(name, root, realRoot, entry) }))
     .filter((file) => file.real !== null);
+  // A glob that reaches nothing is a typo or a moved directory: it must not read as "zero matches".
+  if (found.length === 0) fail(`ratchet "${name}": its globs reach no file, so nothing was measured`);
   const counts = countAll(name, ratchet, root, found.map((file) => file.real));
   const entries = found.map((file, index) => [file.rel, counts[index]]);
-  if (ratchet.type === 'number') return entries.reduce((sum, [, count]) => sum + count, 0);
-  return countsFromEntries(entries);
+  const value = ratchet.type === 'number' ? entries.reduce((sum, [, count]) => sum + count, 0) : countsFromEntries(entries);
+  return { value, notSearched };
 }

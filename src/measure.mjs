@@ -32,12 +32,15 @@ function runCommand(name, ratchet, root) {
   return result.stdout;
 }
 
-export function measureRatchet(name, ratchet, root) {
+// The value, and the submodules a `match` did not search (NB-07).
+export function measureDetailed(name, ratchet, root) {
   if (ratchet.match) return matchFiles(name, ratchet, root);
   const stdout = runCommand(name, ratchet, root);
   try {
-    return parseValue(ratchet.type, stdout);
+    return { value: parseValue(ratchet.type, stdout), notSearched: [] };
   } catch (error) {
     throw new NobackError(`ratchet "${name}": ${error.message}`, { cause: error });
   }
 }
+
+export const measureRatchet = (name, ratchet, root) => measureDetailed(name, ratchet, root).value;

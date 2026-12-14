@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { cli, commitAll, config, matchRepo, matchRatchet, write } from './helpers.mjs';
+import { cli, commitAll, config, git, matchRepo, matchRatchet, write } from './helpers.mjs';
 
 const againstMain = (repo, args = []) => cli(repo, ['check', '--base', 'main', ...args]);
 const measured = (repo) => JSON.parse(againstMain(repo, ['--json']).stdout).ratchets.t.measured;
@@ -82,4 +82,43 @@ test('NB-07 encoding: a non-ASCII pattern matches UTF-8 text', () => {
 test('NB-07 encoding: invalid UTF-8 is searched without an error', () => {
   const repo = encodedRepo('src/a.ts', Buffer.concat([Buffer.from([0xff, 0xfe, 0x80]), Buffer.from('@ts-ignore\n')]));
   assert.equal(measured(repo), 1);
+});
+
+const GITLINK_SHA = '1234567890123456789012345678901234567890';
+const addGitlink = (repo, path) => {
+  git(repo, 'update-index', '--add', '--cacheinfo', `160000,${GITLINK_SHA},${path}`);
+  git(repo, 'commit', '-q', '-m', 'add a submodule');
+};
+
+test('NB-07 files: a match whose globs reach no file is a measure error', () => {
+  const repo = matchRepo({ 'src/a.ts': 'x\n' }, 'TODO', ['nothing/**'], 0);
+  const { status, stderr } = cli(repo, ['check']);
+  assert.equal(status, 2, stderr);
+  assert.match(stderr, /ratchet "t": .*no file/);
+});
+
+test('NB-07 files: a submodule is not searched, and the output and the report name it', () => {
+  const repo = matchRepo({ 'src/a.ts': 'TODO\n' }, 'TODO', ['src/**'], 1);
+  addGitlink(repo, 'src/vendor');
+  const human = againstMain(repo);
+  assert.equal(human.status, 0, human.stdout);
+  assert.match(human.stdout, /\nnote {2}t: submodule not searched: src\/vendor\n$/);
+  const report = JSON.parse(againstMain(repo, ['--json']).stdout);
+  assert.deepEqual(report.ratchets.t.not_searched, ['src/vendor']);
+  assert.equal(report.ratchets.t.measured, 1);
+});
+
+test('NB-07 files: zero files is judged after the submodules are left out', () => {
+  const repo = matchRepo({ 'other/a.ts': 'x\n' }, 'TODO', ['src/**'], 0);
+  addGitlink(repo, 'src/vendor');
+  const { status, stderr } = cli(repo, ['check']);
+  assert.equal(status, 2, stderr);
+  assert.match(stderr, /no file/);
+});
+
+test('NB-07 files: a ratchet without a submodule has an empty not_searched in the report', () => {
+  const repo = matchRepo({ 'src/a.ts': 'x\n' }, 'TODO', ['src/**'], 0);
+  const report = JSON.parse(againstMain(repo, ['--json']).stdout);
+  assert.deepEqual(report.ratchets.t.not_searched, []);
+  assert.doesNotMatch(againstMain(repo).stdout, /note/);
 });

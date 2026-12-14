@@ -11,6 +11,7 @@ const ratchetEntry = (ratchet) => ({
   measured: ratchet.measured,
   difference: ratchet.difference,
   expired: ratchet.expired,
+  not_searched: ratchet.not_searched,
 });
 
 // NB-24: the evidence. Key order is stable because the writer sorts keys.

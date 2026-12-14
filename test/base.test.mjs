@@ -91,7 +91,7 @@ test('NB-17 loosening: a changed type, better, run, match or timeout', () => {
     assert.equal(status, 1, field);
     assert.match(stdout, /ratchet-changed:n/, field);
   }
-  const matched = repoWith({ n: ratchet({ type: 'number', better: 'lower', match: { pattern: 'a', in: ['x/**'] } }) }, { n: 0 });
+  const matched = repoWith({ n: ratchet({ type: 'number', better: 'lower', match: { pattern: 'a', in: ['x/**'] } }) }, { n: 0 }, { 'x/f.txt': 'z\n' });
   write(matched, 'noback.json', config({ n: ratchet({ type: 'number', better: 'lower', match: { pattern: 'b', in: ['x/**'] } }) }));
   assert.match(againstMain(matched).stdout, /ratchet-changed:n/);
 });

@@ -2,14 +2,14 @@ import { isExpired } from './deviations.mjs';
 import { fail } from './errors.mjs';
 import { approvedRecords, coverLoosenings } from './cover.mjs';
 import { detectLoosenings, judgedRatchets } from './judge.mjs';
-import { measureRatchet } from './measure.mjs';
+import { measureDetailed } from './measure.mjs';
 import { cmp } from './util.mjs';
 import { checkValue, difference, normalizeValue, worsening } from './values.mjs';
 
 export function evaluateRatchet(root, name, def, lockRaw) {
   if (lockRaw === undefined) fail(`ratchet "${name}": no lock entry (run noback tighten)`);
   const lock = normalizeValue(def.type, lockRaw, `ratchet "${name}": lock entry`);
-  const measured = measureRatchet(name, def, root);
+  const { value: measured, notSearched } = measureDetailed(name, def, root);
   const worse = worsening(def.type, def.better, measured, lock);
   const changed = difference(def.type, measured, lock);
   return {
@@ -22,6 +22,7 @@ export function evaluateRatchet(root, name, def, lockRaw) {
     measured,
     worse,
     expired: [],
+    not_searched: notSearched,
     difference: changed,
     verdict: worse.length > 0 ? 'slipped' : changed !== null ? 'improved' : 'pass',
   };
