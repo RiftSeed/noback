@@ -4,10 +4,11 @@ import { createHash } from 'node:crypto';
 import { lstatSync } from 'node:fs';
 import { ratchetFields } from './fields.mjs';
 import { blobAt, listAt } from './git.mjs';
+import { gitlinkAt } from './moved.mjs';
 import { pathBytes, underRoot } from './paths.mjs';
 import { lockEntry } from './state.mjs';
-import { storedForm } from './stored.mjs';
-import { canonical, sortedUnique } from './util.mjs';
+import { storedForm, storedForms } from './stored.mjs';
+import { canonical, isPlainObject, sortedUnique } from './util.mjs';
 
 export const ABSENT = 'absent';
 const JUDGE_PREFIX = 'judge:';
@@ -17,25 +18,49 @@ const own = (object, key) => (Object.hasOwn(object, key) ? object[key] : undefin
 // The digest of a value is the SHA-256 of its canonical JSON (sorted keys, no whitespace).
 export const digestValue = (value) => sha256(JSON.stringify(canonical(value)));
 
-// A lock entry that is a set has one digest whatever order it was written in: the tool writes it
-// sorted, a person may not.
+// A lock entry has one digest however it was written: the tool writes a set sorted and leaves out
+// a count of zero, a person may not.
 const isTextList = (entry) => Array.isArray(entry) && entry.every((item) => typeof item === 'string');
-export const digestLockEntry = (entry) => digestValue(isTextList(entry) ? sortedUnique(entry) : entry);
+const withoutZero = (entry) => Object.fromEntries(Object.entries(entry).filter(([, count]) => count !== 0));
+export function digestLockEntry(entry) {
+  if (isTextList(entry)) return digestValue(sortedUnique(entry));
+  return digestValue(isPlainObject(entry) ? withoutZero(entry) : entry);
+}
+
+// A submodule under a judge glob is the id of its commit, on both sides: the one staged in the
+// change, and the one the base holds. Its directory may be empty (a clone without submodules).
+const linkDigest = (id) => sha256(`gitlink ${id}\n`);
+
+// The digests of the judge files of this run, taken together: one copy of the index for all of them.
+const fileDigests = new Map();
+export const forgetFileDigests = () => fileDigests.clear();
+const cacheKey = (root, path) => `${root}\0${path}`;
+const isOnDisk = (root, path) => lstatSync(underRoot(root, pathBytes(path)), { throwIfNoEntry: false }) !== undefined;
+
+export function prepareFileDigests(root, items) {
+  const paths = items.filter((item) => item.startsWith(JUDGE_PREFIX)).map((item) => item.slice(JUDGE_PREFIX.length))
+    .filter((path) => !fileDigests.has(cacheKey(root, path)) && gitlinkAt(root, path) === undefined && isOnDisk(root, path));
+  const forms = storedForms(root, paths.map(pathBytes));
+  paths.forEach((path, index) => fileDigests.set(cacheKey(root, path), sha256(forms[index])));
+}
 
 // The key of a judge item holds the escaped text of the path; the file is opened by its bytes.
 function fileDigest(root, path) {
-  const abs = underRoot(root, pathBytes(path));
-  if (lstatSync(abs, { throwIfNoEntry: false }) === undefined) return ABSENT;
+  const link = gitlinkAt(root, path);
+  if (link !== undefined) return linkDigest(link);
+  if (fileDigests.has(cacheKey(root, path))) return fileDigests.get(cacheKey(root, path));
+  if (!isOnDisk(root, path)) return ABSENT;
   // As git stores it, so that the digest is the same on a machine that converts line endings.
   return sha256(storedForm(root, pathBytes(path)));
 }
 
 const treeCache = new WeakMap();
 function baseFileDigest(root, base, path) {
-  if (!treeCache.has(base)) treeCache.set(base, listAt(root, base.commit));
+  if (!treeCache.has(base)) treeCache.set(base, listAt(root, base.commit, undefined, { links: true }));
   const wanted = pathBytes(path);
   const found = treeCache.get(base).find((entry) => entry.bytes.equals(wanted));
-  return found === undefined ? ABSENT : sha256(blobAt(root, found.sha));
+  if (found === undefined) return ABSENT;
+  return found.link ? linkDigest(found.sha) : sha256(blobAt(root, found.sha));
 }
 
 // One reading of an item from one side: `lock` and `config` are those of the side, `file` reads a judge file.

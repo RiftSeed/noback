@@ -84,7 +84,7 @@ test('NB-22 renews: a record written by hand that names no lapsed record renews 
   const late = cli(repo, ['check', '--base', 'main'], on('2026-03-02'));
   assert.equal(late.status, 1, late.stdout);
   assert.ok(late.stdout.includes(`deviation ${dated} expired on 2026-03-01`), late.stdout);
-  assert.ok(late.stdout.includes(`note  record ${forged} in this change covers nothing and renews nothing: delete it`), late.stdout);
+  assert.ok(late.stdout.includes(`✖ record ${forged} in this change covers nothing and renews nothing\n  fix   Delete the file: once a record is in the base it can never be removed`), late.stdout);
 });
 
 test('NB-22 renews: a record written by hand that names the lapsed record is shown as the decision it is', () => {
@@ -112,7 +112,7 @@ test('NB-19 record: a date that is no timestamp, or a new record dated in the fu
   const future = forge(repo, dated, { id: '99990101-n-00000000', covers: [], until: null, at: '9999-01-01T00:00:00.000Z', renews: dated });
   const late = cli(repo, ['check', '--base', 'main'], on('2026-03-02'));
   assert.equal(late.status, 1, late.stdout);
-  assert.ok(late.stdout.includes(`! deviation record ${DIR}/${future}.json is invalid and covers nothing: its date 9999-01-01 is in the future`), late.stdout);
+  assert.ok(late.stdout.includes(`✖ deviation record ${DIR}/${future}.json is invalid and covers nothing: its date 9999-01-01 is in the future`), late.stdout);
   git(repo, 'clean', '-qf', '--', DIR);
   forge(repo, dated, { id: '20260302-n-00000000', at: 'yesterday' });
   const bad = cli(repo, ['check', '--base', 'main'], on('2026-03-02'));

@@ -92,11 +92,15 @@ test('NB-22 renewal: a lapsed deviation is renewed with a new record, which says
 
 test('NB-22 renewal: when the renewal lapses too, the old value is due again', () => {
   const repo = lapsedRepo();
+  const [first] = ids(repo);
   cli(repo, ['deviate', 'n', '--why', 'the migration needs one more quarter', '--until', '2026-06-01'], on('2026-03-02'));
   commitAll(repo, 'renew');
   const late = cli(repo, ['check', '--base', 'main'], on('2026-06-02'));
   assert.equal(late.status, 1);
   assert.match(late.stdout, /bring the value back to 3/);
+  // A renewal that lapsed stands for nothing: the first record is due again under its own name.
+  assert.ok(late.stdout.includes(`deviation ${first} expired on 2026-03-01`), late.stdout);
+  assert.ok(late.stdout.includes('expired on 2026-06-01'), late.stdout);
 });
 
 test('NB-22 renewal: in mode signed a renewal without a valid signature renews nothing', () => {

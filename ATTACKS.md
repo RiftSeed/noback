@@ -15,6 +15,13 @@ A new way in is the most useful report this project can receive. Report it in pr
 | A symbolic link in place of a file | The link was not followed, or led outside the repository | NB-31 |
 | Harmless links to directories added next to the one that hides code | The note named five links and counted the rest, so the link that mattered was not named | NB-31 |
 | A file deleted for another reason, after a deviation with an end date | The deleted file paid for the lapsed deviation, even after `tighten`, and the old value never came back | NB-22, NB-39 |
+| A file that a deviation with an end date accepted, renamed after the date | The file held nothing before the deviation, so its old name was in no value and its new name owed nothing | NB-22, NB-39 |
+| The same file renamed before the date, and an empty file put back under its name | The accepted file looked clean, and what it held sat under another name | NB-22, NB-39 |
+| The `from` of a new record with an end date, edited by hand | The decision was shown with its end date, and on that date nothing was due back | NB-34 |
+| A record that renews a name no record has yet | It passed with a note, and the deadline written later under that name was renewed before it existed | NB-22, NB-34 |
+| A record that is not valid, in a change that needs no record | It was named and the check passed; once in the base it stood as a decision | NB-34 |
+| A record that covers nothing, in a change that needs no record | It was named in a note and the check passed; once in the base it could never be removed | NB-21 |
+| Mode `signed` adopted without the list of signers | The check passed, and no later change could add the list | NB-17 |
 | A newline or U+2028 in a path | The path escaped `in` and `judge` globs | NB-07 |
 | A glob built to backtrack | The check ran for tens of seconds | NB-07 |
 | A glob that reaches no file | The ratchet measured nothing and passed | NB-07, NB-17 |

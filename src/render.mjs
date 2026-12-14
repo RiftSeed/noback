@@ -47,7 +47,9 @@ function entryLines(ratchet) {
 const expiredLines = (ratchet) => ratchet.expired.flatMap((item) => {
   const head = `    deviation ${esc(item.id)} expired on ${item.until}`;
   if (ratchet.type === 'number') return [`${head}: bring the value back to ${item.from}`];
-  return [`${head}: bring these back to where they were`, ...worseLines(item.worse, '      ', BEFORE)];
+  // NB-22: when more than the accepted files is asked back, the reason is told.
+  const note = item.note ? [`      (${item.note})`] : [];
+  return [`${head}: bring these back to where they were`, ...worseLines(item.worse, '      ', BEFORE), ...note];
 });
 
 const deviateCommand = (target) => `noback deviate ${esc(target)} --why "..."`;
@@ -74,7 +76,12 @@ const uncoveredBlock = (loosening, color) => [
   `  fix   ${looseningFix(loosening)}`,
 ].join('\n');
 
-const invalidLine = (entry) => `! deviation record ${esc(entry.path)} is invalid and covers nothing: ${esc(entry.reason)}`;
+// NB-34: a record that is not valid fails the check. The one that only lacks a signature says how to sign it.
+const INVALID_FIX = '  fix   Delete the file. A decision is recorded with noback deviate, by a person';
+const invalidLine = (entry, color) => [
+  `${bad(color)} deviation record ${esc(entry.path)} is invalid and covers nothing: ${esc(entry.reason)}`,
+  ...(entry.reason.includes('ssh-keygen -Y sign') ? [] : [INVALID_FIX]),
+].join('\n');
 const improvedNote = (ratchet) => `${GAP}improved${ratchet.stated ? '' : ': run noback tighten'}`;
 // The total is the same and it sits under other keys: nothing improved, and the lock names what moved.
 const RESTATE = `${GAP}same total, elsewhere: run noback tighten`;
@@ -109,13 +116,15 @@ function passDetail(ratchet) {
 
 function summaryLine(result, slipped, uncovered) {
   const count = result.ratchets.length;
-  if (slipped.length === 0 && uncovered.length === 0 && result.behind.length > 0) {
-    return `noback: no ratchet slipped, and the lock is behind on ${result.behind.length} of ${plural(count, 'ratchet')}`;
-  }
+  const invalid = result.invalid.length > 0 ? `${plural(result.invalid.length, 'new record')} ${result.invalid.length === 1 ? 'is' : 'are'} not valid` : null;
+  const idle = result.idle.length > 0 ? `${plural(result.idle.length, 'new record')} ${result.idle.length === 1 ? 'does' : 'do'} nothing` : null;
   if (slipped.length === 0 && uncovered.length === 0) {
+    const behind = result.behind.length > 0 ? `the lock is behind on ${result.behind.length} of ${plural(count, 'ratchet')}` : null;
+    const wrong = [behind, invalid, idle].filter(Boolean);
+    if (wrong.length > 0) return `noback: no ratchet slipped, and ${wrong.join(', and ')}`;
     return `noback: all ${plural(count, 'ratchet')} ${count === 1 ? 'holds' : 'hold'}`;
   }
-  const tail = uncovered.length > 0 ? `, ${plural(uncovered.length, 'loosening')} not covered` : '';
+  const tail = [uncovered.length > 0 ? `${plural(uncovered.length, 'loosening')} not covered` : null, invalid, idle].filter(Boolean).map((text) => `, ${text}`).join('');
   return `noback: ${slipped.length} of ${plural(count, 'ratchet')} slipped${tail}`;
 }
 
@@ -168,13 +177,19 @@ export function renderHuman(result, { color }) {
   // NB-40: a deviation with an end date is a deadline, so it is shown until it lapses.
   const dated = result.deviations.filter((item) => item.until !== null && item.until !== undefined)
     .map((item) => `note  deviation ${esc(item.id)} on ${item.ratchet ? esc(item.ratchet) : 'the judge'} ends on ${item.until}: ${esc(item.why)}`);
-  notes.push(...result.judge_changes.map((item) => `note  judge change: ${esc(item.message)}`), ...dated, ...result.idle.map((id) => `note  record ${esc(id)} in this change covers nothing and renews nothing: delete it`));
+  notes.push(...result.judge_changes.map((item) => `note  judge change: ${esc(item.message)}`), ...dated);
+  // NB-21: a new record that does nothing is not left to sit there. Records are append-only.
+  const idleRecords = result.idle.map((id) => [
+    `${bad(color)} record ${esc(id)} in this change covers nothing and renews nothing`,
+    '  fix   Delete the file: once a record is in the base it can never be removed',
+  ].join('\n'));
   const sections = [
     summaryLine(result, slipped, uncovered),
     ...slipped.map((ratchet) => slippedBlock(ratchet, color)),
     ...uncovered.map((l) => uncoveredBlock(l, color)),
     ...behind,
-    ...result.invalid.map(invalidLine),
+    ...result.invalid.map((entry) => invalidLine(entry, color)),
+    ...idleRecords,
     ...(decisions.length > 0 ? [decisions.join('\n')] : []),
     ...(holding.length > 0 ? [holding.join('\n')] : []),
     ...(notes.length > 0 ? [notes.join('\n')] : []),

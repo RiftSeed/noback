@@ -4,7 +4,7 @@ import { basename, join } from 'node:path';
 import { signersPath } from './config.mjs';
 import { emailOf, verifyRecord } from './deviations.mjs';
 import { fail } from './errors.mjs';
-import { digestOfItem, wasOfItem } from './digest.mjs';
+import { digestLockEntry, digestOfItem, prepareFileDigests, wasOfItem } from './digest.mjs';
 import { repoRoots, showAt } from './git.mjs';
 import { cmp, parseJson } from './util.mjs';
 
@@ -28,7 +28,27 @@ function baseIds(base) {
 const DAY_MS = 86400000;
 const dayAfter = (date) => new Date(Date.parse(`${date}T00:00:00Z`) + DAY_MS).toISOString().slice(0, 10);
 
-function splitValid(fresh, base, root, today) {
+const sameValue = (a, b) => a !== null && b !== null && digestLockEntry(a) === digestLockEntry(b);
+
+// NB-22, NB-34: what a new record says must be what it does. A renewal names a record with an end
+// date on its ratchet, one that exists: a name left free could be taken later by a record that
+// would then be renewed before it was written. A record with an end date states the value that is
+// due back, so its `from` and `to` are the values its cover replaced and accepted; a renewal starts
+// from the value the renewed record started from. Returns the reason it is refused, or null.
+function unboundReason(record, all) {
+  if (record.ratchet === null) return null;
+  const renewed = record.renews === null ? null
+    : all.find((other) => other.id === record.renews && other.id !== record.id && other.ratchet === record.ratchet && other.until !== null);
+  if (renewed === undefined) return `it renews ${record.renews}, which is no record with an end date on the same ratchet`;
+  if (record.until === null) return null;
+  const cover = record.covers.find((entry) => entry.item === `lock:${record.ratchet}`);
+  if (cover === undefined) return `it has an end date and does not cover the lock entry of "${record.ratchet}"`;
+  if (record.to === null || digestLockEntry(record.to) !== cover.digest) return 'its "to" is not the value it accepted';
+  if (renewed !== null) return sameValue(record.from, renewed.from) ? null : `its "from" is not the value ${renewed.id} started from`;
+  return record.from !== null && digestLockEntry(record.from) === cover.was ? null : 'its "from" is not the value it replaced';
+}
+
+function splitValid(fresh, base, root, today, all) {
   const known = baseIds(base);
   const mine = fresh.length > 0 ? repoRoots(root, base.commit) : [];
   const valid = [];
@@ -44,6 +64,8 @@ function splitValid(fresh, base, root, today) {
     } else if (entry.record.at.slice(0, 10) > dayAfter(today)) {
       // One day of slack, for a clock that runs a little ahead.
       invalid.push({ path: entry.path, id: entry.record.id, reason: `its date ${entry.record.at.slice(0, 10)} is in the future` });
+    } else if (unboundReason(entry.record, all) !== null) {
+      invalid.push({ path: entry.path, id: entry.record.id, reason: unboundReason(entry.record, all) });
     } else {
       valid.push(entry);
     }
@@ -76,7 +98,7 @@ function signedOnly(root, base, valid, files) {
 // NB-21, NB-23, NB-34: new records that are valid and satisfy the base's approval mode.
 export function approvedRecords(root, base, working, today) {
   const fresh = working.deviations.records.filter((entry) => !base.deviations.files.has(entry.path));
-  const { valid, invalid } = splitValid(fresh, base, root, today);
+  const { valid, invalid } = splitValid(fresh, base, root, today, working.deviations.records.map((entry) => entry.record));
   const mode = base.config?.approval.mode ?? 'record';
   const ok = mode === 'record' ? valid : signedOnly(root, base, valid, working.deviations.files);
   // NB-23: a record that fails the signature is named, with the way to sign it.
@@ -123,6 +145,7 @@ function chainOf(approved, key, was, digest) {
 // (a decision taken twice on one branch). A record that lists the item and is on no such path is
 // named in `refused`.
 export function coverLoosenings(loosenings, approved, working, root, base) {
+  prepareFileDigests(root, loosenings.filter((item) => item.coverable).map((item) => item.key));
   return loosenings.map((item) => {
     if (!item.coverable) return { ...item, covered: false, covered_by: null, records: [], refused: [] };
     const digest = digestOfItem(item.key, working, root);

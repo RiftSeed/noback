@@ -6,7 +6,7 @@ import { evaluate } from './evaluate.mjs';
 import { fail } from './errors.mjs';
 import { headCommit, repoRoot, trackedPaths } from './git.mjs';
 import { assertJudgeReaches, loadBaseState, loadWorkingState, resolveBaseRef } from './judge.mjs';
-import { globsOf, measureRatchet } from './measure.mjs';
+import { globsOf, measureDetailed, measureRatchet } from './measure.mjs';
 import { goneKeys, hasFileKeys } from './moved.mjs';
 import { brief, renderHuman } from './render.mjs';
 import { assertCleanStart, trackedState } from './tree.mjs';
@@ -79,7 +79,8 @@ export function runTighten(io) {
   const names = Object.keys(config.ratchets);
   // A ratchet that has a lock entry was measured with its globs before: one of them may reach nothing now.
   const settled = (name) => (lockEntry(lock, name) === undefined ? [] : globsOf(config.ratchets[name]));
-  const measured = names.map((name) => measureRatchet(name, config.ratchets[name], root, settled(name)));
+  const detailed = names.map((name) => measureDetailed(name, config.ratchets[name], root, settled(name)));
+  const measured = detailed.map((detail) => detail.value);
   const ratchets = { ...lock.ratchets };
   const lines = [];
   let worse = 0;
@@ -92,6 +93,8 @@ export function runTighten(io) {
   // An entry of a ratchet that is gone is not removed here: taking it out is part of removing the ratchet.
   const orphans = Object.keys(lock.ratchets).filter((name) => !names.includes(name)).sort();
   lines.push(...orphans.map((name) => `kept ${esc(name)}: the lock holds it and ${CONFIG_FILE} has no ratchet of that name`));
+  // NB-07: a glob that reaches nothing passes, and is named, as in `check`.
+  lines.push(...names.flatMap((name, index) => detailed[index].idleGlobs.map((glob) => `note  ${esc(name)}: the glob "${esc(glob)}" reaches no tracked file now`)));
   writeLock(root, ratchets);
   io.out(`${lines.join('\n')}\n`);
   return worse > 0 ? 1 : 0;
@@ -112,6 +115,8 @@ const SUPPRESSIONS = [
   '//\\s*nolint', '#!?\\[allow\\(', '@SuppressWarnings', 'rubocop:disable',
   // A rule switched off for a whole file, and the comments of mypy, staticcheck, bandit and gosec.
   '/\\*\\s*eslint\\s', '#\\s*mypy:\\s*ignore-errors', '//\\s*lint:(?:file-)?ignore', '#\\s*nosec\\b',
+  // A whole file left out of flake8 or ruff, and the comment of the linter of Deno.
+  '#\\s*(?:flake8|ruff):\\s*noqa', 'deno-lint-ignore',
 ].join('|');
 const SKIPPED = [
   // Not followed by a number: `it.skip(1)` is an iterator, not a test.

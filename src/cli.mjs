@@ -3,6 +3,7 @@ import { runCheck, runInit, runTighten } from './commands.mjs';
 import { runDeviate } from './deviate.mjs';
 import { escapeText } from './escape.mjs';
 import { fail } from './errors.mjs';
+import { forgetFileDigests } from './digest.mjs';
 import { forgetTracked } from './moved.mjs';
 import { VERSION } from './version.mjs';
 
@@ -55,7 +56,8 @@ The rules are in noback.json, the values they are held to in noback.lock.json.
 
 exit status
   0  every ratchet holds
-  1  a ratchet slipped, or a rule was loosened without a record
+  1  a ratchet slipped, a rule was loosened without a record,
+     or a new record is not valid or does nothing
   2  an error; an error never counts as a pass
 
 docs: https://github.com/RiftSeed/noback
@@ -79,6 +81,7 @@ function checkOptions(command, values, positionals) {
 
 function dispatch(argv, io) {
   forgetTracked();
+  forgetFileDigests();
   const { values, positionals } = parse(argv);
   if (values.version) {
     io.out(`${VERSION}\n`);

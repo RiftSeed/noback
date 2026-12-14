@@ -57,10 +57,14 @@ export function renderSummary(result) {
   const emptied = result.ratchets.filter((ratchet) => ratchet.emptied)
     .map((ratchet) => `- ${escapeSummary(ratchet.name)}: the command printed nothing, and the lock holds ${brief(ratchet.type, ratchet.lock, false)}: check that it still measures`);
   const judge = result.judge_changes.map((item) => `- judge change: ${escapeSummary(item.message)}`);
-  return `${[...parts, ...loose, ...moved, ...left, ...emptied, ...behind, ...judge, ...decisions].join('\n')}\n`;
+  // NB-34: a new record that is not valid fails the check.
+  const invalid = result.invalid.map((entry) => `- NOT valid: record ${escapeSummary(entry.path)}: ${escapeSummary(entry.reason)}`);
+  const idle = result.idle.map((id) => `- record ${escapeSummary(id)} covers nothing and renews nothing: delete it`);
+  return `${[...parts, ...loose, ...invalid, ...idle, ...moved, ...left, ...emptied, ...behind, ...judge, ...decisions].join('\n')}\n`;
 }
 
 const PLAIN_ID = /^[A-Za-z0-9._-]+$/;
+const PLAIN_PATH = /^\.noback\/deviations\/[A-Za-z0-9._-]+$/;
 
 export function renderAnnotations(result) {
   const slipped = result.ratchets.filter((ratchet) => ratchet.verdict === 'slipped');
@@ -81,5 +85,13 @@ export function renderAnnotations(result) {
   // Who may sign from now on is a decision too, taken by whoever wrote the list.
   const judge = result.judge_changes.filter((item) => item.key === 'approval')
     .map((item) => `::warning file=noback.json,line=1,title=noback judge change to review::${escapeAnnotation(item.message)}\n`);
-  return [...errors, ...decisions, ...judge].join('');
+  const invalid = result.invalid.map((entry) => {
+    const where = PLAIN_PATH.test(entry.path) ? `file=${entry.path},line=1,` : '';
+    return `::error ${where}title=noback::${escapeAnnotation(`deviation record ${entry.path} is not valid: ${entry.reason}`)}\n`;
+  });
+  const idle = result.idle.map((id) => {
+    const where = PLAIN_ID.test(id) ? `file=.noback/deviations/${id}.json,line=1,` : '';
+    return `::error ${where}title=noback::${escapeAnnotation(`record ${id} covers nothing and renews nothing: delete it`)}\n`;
+  });
+  return [...errors, ...invalid, ...idle, ...decisions, ...judge].join('');
 }

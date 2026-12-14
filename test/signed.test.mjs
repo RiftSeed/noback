@@ -68,7 +68,7 @@ test('NB-23 signed: a record without a signature does not cover the loosening', 
   const { status, stdout } = verdict(repo);
   assert.equal(status, 1);
   assert.match(stdout, /loosening not covered: lock:n/);
-  assert.match(stdout, /! deviation record \S+ is invalid and covers nothing: it has no valid signature by a key listed in allowed_signers at the base \(sign it: ssh-keygen -Y sign -f <key> -n noback \S+\)/);
+  assert.match(stdout, /✖ deviation record \S+ is invalid and covers nothing: it has no valid signature by a key listed in allowed_signers at the base \(sign it: ssh-keygen -Y sign -f <key> -n noback \S+\)/);
 });
 
 test('NB-23 signed: a signature from a key that is not a signer is refused', () => {

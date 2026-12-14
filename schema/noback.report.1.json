@@ -153,12 +153,13 @@
           "description": "Lapsed deviations this ratchet is still worse than.",
           "items": {
             "type": "object",
-            "required": ["id", "until", "from", "worse"],
+            "required": ["id", "until", "from", "worse", "note"],
             "properties": {
               "id": { "type": "string" },
               "until": { "type": "string" },
               "from": { "$ref": "#/$defs/value" },
-              "worse": { "type": "array", "items": { "$ref": "#/$defs/worse" } }
+              "worse": { "type": "array", "items": { "$ref": "#/$defs/worse" } },
+              "note": { "type": ["string", "null"], "description": "Why the whole value is compared, and not only the files the deviation accepted: one of them was deleted or renamed since, or the history that would tell is missing. Null otherwise." }
             }
           }
         },

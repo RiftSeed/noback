@@ -57,7 +57,7 @@ noback: 2 of 3 ratchets slipped
 
 `--base main` reads the rules, the locked values and the records from `main`, not from the change: a change cannot rewrite what it is judged by.
 
-Exit status: 0 when everything holds, 1 when something went back, 2 for any error.
+Exit status: 0 when everything holds, 1 when something went back or the change brings a decision record that is not in order, 2 for any error.
 
 ## Who can take a step back
 
@@ -204,10 +204,10 @@ A `run` command is started by the system shell (`sh`, or `cmd.exe` on Windows). 
 | Shortcut | Stopped by |
 |---|---|
 | The common comments that silence a linter, a type checker or a compiler warning | `suppressions` |
-| A test switched off or marked todo | `skipped-tests` |
+| The common ways to switch a test off or mark it todo | `skipped-tests` |
 | A test deleted, or commented out line by line | `tests` |
 | A lint rule switched off, or a threshold lowered, in a configuration file | Not by the starter. List the files you have under `judge`, for example `"judge": ["eslint.config.js"]` |
-| A test inside a block comment, a test emptied, a deleted test replaced by an empty one | Not by a text search. Hold the tests by name (below), and review what a test checks |
+| A test inside a block comment, a test emptied, a deleted test replaced by an empty one, a test skipped on a condition (`skipIf`, `pytest.mark.skipif`), the other tests left out with `.only`, a test file renamed so that the runner no longer loads it | Not by a text search. Hold the tests by name (below), and review what a test checks |
 
 The starter is a tripwire, not a parser. Its patterns know the common spellings of a suppression in JavaScript, TypeScript, Python, Go, Rust, Java and Ruby, and of a test in all of those but Ruby. They leave out vendored code, minified files, lock files of package managers and prose. Noback's own files are never searched, so a reason that names a suppression is not counted as one.
 
@@ -252,15 +252,15 @@ Safety-critical standards call an accepted exception a *deviation*: allowed, as 
 npx noback deviate suppressions --why "The type of the price list is fixed in the next change" --until 2027-03-01
 ```
 
-This writes a record (who, when, from, to, why) next to the code and moves the lock. Commit both with the change. With `--until`, the old value is due again the day after that date: the debt is tracked instead of forgotten. Only a renewal moves that date: the same command, run once the date has passed, writes a record that names the one it takes the place of, and it is a decision like the first. Any other decision on the same ratchet leaves the deadline where it is.
+This writes a record (who, when, from, to, why) next to the code and moves the lock. Commit both with the change. With `--until`, the old value is due again the day after that date: the debt is tracked instead of forgotten. Only a renewal moves that date: the same command, run once the date has passed, writes a record that names the one it takes the place of, and it is a decision like the first. Any other decision on the same ratchet leaves the deadline where it is. When the date has passed, the files the record accepted are asked back as they were. If one of them was deleted or renamed in the meantime, the whole value is asked back, because what the file held may have moved.
 
-The next check passes, and it shows the decision to whoever reviews the change:
+The check then passes for that ratchet, and it shows the decision to whoever reviews the change:
 
 ```
 decision in this change: 20261214-suppressions-6d97a20f on suppressions, by Dev <dev@example.com> (name not verified), until 2027-03-01: The type of the price list is fixed in the next change
 ```
 
-A record states what it replaced and what it accepted, both by digest, and the repository it was written for. It cannot be copied to another value, another moment or another repository, and it covers nothing once either side changes. Records are append-only: a change that edits or deletes one fails.
+A record states what it replaced and what it accepted, both by digest, and the repository it was written for. It cannot be copied to another value, another moment or another repository, and it covers nothing once either side changes. Records are append-only: a change that edits or deletes one fails. So does a change that brings a record that is not valid: one edited by hand so that it no longer says what it accepted, a copy, one dated in the future, one without the signature the repository asks for. The output names it with the reason. A new record that covers nothing fails the check too: a record can never be removed once it is merged, so one that does nothing is deleted before.
 
 A change to the judge itself (a ratchet removed, a measure rewritten) is accepted with `noback deviate --judge --base main --why "..."`.
 
@@ -282,7 +282,7 @@ npx noback tighten
 git add noback.lock.json
 ```
 
-If `tighten` answers `worse` for a ratchet, your branch had accepted that value with a record written against the old lock. Run `noback deviate` for it again. The check then names the record that is no longer needed: delete it.
+If `tighten` answers `worse` for a ratchet, your branch had accepted that value with a record written against the old lock. Run `noback deviate` for it again. The check then fails on the record that is no longer needed and names it: delete it.
 
 ## Evidence
 
@@ -310,8 +310,9 @@ The line to remember: a `match` ratchet runs no code of the change, so the chang
 - Mode `signed` is as strong as its list of signers. A change that moves from `record` to `signed` brings its own list: that is shown, in a note and in an annotation, and not stopped.
 - Without `--tight`, whatever is better than the lock is not held yet. A test added and never locked can be removed without a stop.
 - A `set` knows items by name. A test that is renamed is one item removed and one added: it needs a record, or the rename and the lock go in the same reviewed change.
-- The starter ratchets are text searches. They see a spelling, not what the code does: a test inside a block comment, a test body emptied, a deleted test replaced by an empty one, an option object that skips a test, a lint rule switched off in a configuration file or a threshold lowered there are not seen. They also stop honest edits that look the same: a suppression moved from one existing file to another, or the spelling written inside a string. List such files under `judge`, and measure with `run` what a search cannot see.
+- The starter ratchets are text searches. They see a spelling, not what the code does: a test inside a block comment, a test body emptied, a deleted test replaced by an empty one, an option object that skips a test, a test skipped on a condition, the other tests left out with `.only`, a test file renamed so that the runner no longer loads it, a lint rule switched off in a configuration file or a threshold lowered there are not seen. They also stop honest edits that look the same: a suppression moved from one existing file to another, or the spelling written inside a string. List such files under `judge`, and measure with `run` what a search cannot see.
 - A file git does not track is not measured: `git add` comes before the check.
+- A deviation with an end date reads the history when its date has passed, to know whether a file it accepted was deleted or renamed. In a shallow clone it cannot know: it asks the whole value back and says why. Clone the full history where the check runs.
 - It does not judge whether a measure is meaningful. A ratchet is only as good as its command.
 - A measure that varies between runs will produce false alarms. Ratchet only what is deterministic.
 
@@ -335,6 +336,8 @@ Software for aircraft, cars and industrial machines is built under rules that ma
 Noback's own repository runs under Noback: zero runtime dependencies, a lint against network modules and code built at run time, a test list that may only grow, and a specification of numbered requirements where every one is named by a test. Its CI runs the copy of the tool from the base commit, not the copy under review, before any step that runs code of the change. See [SPEC.md](SPEC.md) and [noback.json](https://github.com/RiftSeed/noback/blob/main/noback.json).
 
 Before its first release it went through hostile reviews, where a reviewer played an agent that wants the check green without doing the work, and a release board of four reviewers. Every way in that was found is listed in [ATTACKS.md](ATTACKS.md), with the requirement that now closes it.
+
+It was also replayed over the history of four open-source projects of different size and language, with the three starter ratchets: 1,046 consecutive commits, checked one after the other. No check ended in an error. 82 commits were stopped, each for a new silenced warning, a test switched off, or a test removed or renamed. Whether each of those was wanted is for the people of those projects to say: a stop is a question to a person, not a verdict.
 
 
 ## How it compares

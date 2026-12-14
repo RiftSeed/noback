@@ -3,7 +3,7 @@
 // while the repository holds one form. Records and judge files are read in that form: a record
 // checked out on Windows is not "altered", and a digest taken there is the digest taken anywhere.
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fail } from './errors.mjs';
@@ -14,6 +14,7 @@ const NUL = Buffer.from([0]);
 const TAB = 0x09;
 // One second after the epoch: for git a time of zero means that the index has no time at all.
 const OLDEST = 1;
+const GITLINK_MODE = '160000';
 
 function git(root, env, args, input) {
   const name = args.find((arg) => !arg.startsWith('-') && !arg.includes('='));
@@ -47,7 +48,8 @@ function stagedIds(listing) {
   while (at < listing.length) {
     const end = listing.indexOf(0, at);
     const tab = listing.indexOf(TAB, at);
-    ids.set(listing.subarray(tab + 1, end).toString('latin1'), listing.subarray(at, tab).toString('latin1').split(' ')[1]);
+    const [mode, id] = listing.subarray(at, tab).toString('latin1').split(' ');
+    ids.set(listing.subarray(tab + 1, end).toString('latin1'), { mode, id });
     at = end + 1;
   }
   return ids;
@@ -70,13 +72,20 @@ export function storedForms(root, paths) {
       // accepts on the copy, no file is older than the index, and each one asked for is read.
       utimesSync(join(scratch, 'index'), OLDEST, OLDEST);
     }
-    mkdirSync(join(scratch, 'objects'));
-    const env = { GIT_INDEX_FILE: join(scratch, 'index'), GIT_OBJECT_DIRECTORY: join(scratch, 'objects'), GIT_ALTERNATE_OBJECT_DIRECTORIES: gitPath(root, 'objects') };
-    git(root, env, ['-c', 'core.fsmonitor=false', 'update-index', '--add', '-z', '--stdin'], Buffer.concat(paths.flatMap((path) => [path, NUL])));
+    // The objects of the repository are named in a file, one path on a line: the variable git
+    // reads for the same purpose is a list, split at every colon (semicolon on Windows) of a path.
+    mkdirSync(join(scratch, 'objects', 'info'), { recursive: true });
+    writeFileSync(join(scratch, 'objects', 'info', 'alternates'), `${gitPath(root, 'objects')}\n`);
+    const env = { GIT_INDEX_FILE: join(scratch, 'index'), GIT_OBJECT_DIRECTORY: join(scratch, 'objects') };
+    // A split index would write its shared part next to the real index: the copy is kept whole.
+    git(root, env, ['-c', 'core.fsmonitor=false', '-c', 'core.splitIndex=false', 'update-index', '--add', '-z', '--stdin'], Buffer.concat(paths.flatMap((path) => [path, NUL])));
     const ids = stagedIds(git(root, env, ['ls-files', '-s', '-z']));
     const wanted = paths.map((path) => ids.get(path.toString('latin1')));
     if (wanted.includes(undefined)) fail('git update-index returned an unexpected answer');
-    return splitBatch(git(root, env, ['cat-file', '--batch'], `${wanted.join('\n')}\n`), wanted.length);
+    const files = wanted.filter((entry) => entry.mode !== GITLINK_MODE);
+    const blobs = files.length === 0 ? [] : splitBatch(git(root, env, ['cat-file', '--batch'], `${files.map((entry) => entry.id).join('\n')}\n`), files.length);
+    // A directory that is a repository of its own is stored as the id of its commit, not as a file.
+    return wanted.map((entry) => (entry.mode === GITLINK_MODE ? Buffer.from(`gitlink ${entry.id}\n`) : blobs[files.indexOf(entry)]));
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }

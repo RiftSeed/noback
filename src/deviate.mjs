@@ -1,6 +1,6 @@
 import { rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { digestLockEntry, digestOfItem, digestValue, wasOfItem, ABSENT } from './digest.mjs';
+import { digestLockEntry, digestOfItem, digestValue, prepareFileDigests, wasOfItem, ABSENT } from './digest.mjs';
 import { CHANGED, createRecord, isDateText, MIN_WHY, signRecord, WHOLE, writeRecord } from './deviations.mjs';
 import { escapeText as esc } from './escape.mjs';
 import { fail } from './errors.mjs';
@@ -103,8 +103,9 @@ function deviateJudge(io, root, options) {
   const working = loadWorkingState(root);
   const base = loadBaseState(root, ref);
   assertSignedWhenRequired((base.config ?? working.config).approval, options);
-  const covers = detectLoosenings(root, base, working)
-    .filter((item) => item.coverable && !item.key.startsWith('lock:'))
+  const found = detectLoosenings(root, base, working).filter((item) => item.coverable && !item.key.startsWith('lock:'));
+  prepareFileDigests(root, found.map((item) => item.key));
+  const covers = found
     .map((item) => ({ item: item.key, was: wasOfItem(item.key, base, root), digest: digestOfItem(item.key, working, root) }));
   if (covers.length === 0) fail('no loosening of the judge to cover');
   const record = createRecord({ ...common, covers, ratchet: null, from: null, to: null });

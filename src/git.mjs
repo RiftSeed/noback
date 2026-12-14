@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { NobackError, fail } from './errors.mjs';
-import { pathText, splitNul } from './paths.mjs';
+import { isUtf8 } from 'node:buffer';
+import { pathBytes, pathText, splitNul } from './paths.mjs';
 import { cmp } from './util.mjs';
 
 const MAX_BUFFER = 256 * 1024 * 1024;
@@ -64,7 +65,7 @@ function splitRecord(record) {
 export function listTrackedEntries(root) {
   return splitNul(git(root, ['ls-files', '-s', '-z'], { buffer: true })).map((record) => {
     const { fields, ...entry } = splitRecord(record);
-    return { mode: fields[0], ...entry };
+    return { mode: fields[0], sha: fields[1], ...entry };
   });
 }
 
@@ -144,12 +145,13 @@ export function showAt(root, commit, path) {
 }
 
 // The files (blobs) of a commit under `dir`, or of the whole tree when no dir is given.
-export function listAt(root, commit, dir) {
+// With `links`, submodules too: each is an entry with `link: true` and the id of its commit.
+export function listAt(root, commit, dir, { links = false } = {}) {
   const where = dir === undefined ? [] : ['--', dir];
   return splitNul(git(root, ['ls-tree', '-r', '-z', commit, ...where], { buffer: true }))
     .map(splitRecord)
-    .filter(({ fields }) => fields[1] === 'blob')
-    .map(({ fields, ...entry }) => ({ sha: fields[2], ...entry }));
+    .filter(({ fields }) => fields[1] === 'blob' || (links && fields[1] === 'commit'))
+    .map(({ fields, ...entry }) => ({ sha: fields[2], link: fields[1] === 'commit', ...entry }));
 }
 
 export const blobAt = (root, sha) => git(root, ['cat-file', 'blob', sha], { buffer: true });
@@ -184,4 +186,29 @@ export function identity(root) {
   const name = (gitOrNull(root, ['config', 'user.name']) ?? '').trim();
   if (email === '') fail('git identity missing: set user.email (and user.name)');
   return name === '' ? `<${email}>` : `${name} <${email}>`;
+}
+
+const PATHS_PER_CALL = 200;
+// A path named to git as it is written, with no pattern in it.
+const literal = (path) => `:(literal)${path}`;
+
+// NB-22: whether a commit made after one that added `file` deleted one of `paths` (a rename is a
+// deletion). Null when the history cannot tell: a shallow clone, a file no commit added, or a path
+// that is not UTF-8 and so cannot be named to git on every system. A merge is compared with each
+// of its parents, and a file added by more than one commit is followed from each of them.
+export function deletedAfter(root, file, paths) {
+  if (isShallow(root)) return null;
+  const bytes = paths.map(pathBytes);
+  if (!bytes.every((path) => isUtf8(path))) return null;
+  const added = gitOrNull(root, ['log', '--full-history', '--diff-filter=A', '--format=%H', '--', literal(file)]);
+  const starts = (added ?? '').split('\n').map((sha) => sha.trim()).filter((sha) => sha !== '');
+  if (starts.length === 0) return null;
+  for (const start of starts) {
+    for (let at = 0; at < bytes.length; at += PATHS_PER_CALL) {
+      const some = bytes.slice(at, at + PATHS_PER_CALL).map((path) => literal(path.toString('utf8')));
+      const found = git(root, ['log', '--full-history', '-m', '--no-renames', '--diff-filter=D', '--format=%H', '-n', '1', `${start}..HEAD`, '--', ...some]);
+      if (found.trim() !== '') return true;
+    }
+  }
+  return false;
 }

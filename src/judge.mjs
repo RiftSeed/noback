@@ -6,7 +6,7 @@ import { fail } from './errors.mjs';
 import { changedFields } from './fields.mjs';
 import { compileGlob, matchesAny } from './glob.mjs';
 import { changedSince, isAncestorOfHead, isShallow, listAt, resolveCommit, showAt, trackedPaths } from './git.mjs';
-import { goneKeys, hasFileKeys } from './moved.mjs';
+import { gitlinkAt, goneKeys, hasFileKeys } from './moved.mjs';
 import { underRoot } from './paths.mjs';
 import { loadConfig, loadLock, lockEntry } from './state.mjs';
 import { cmp, deepEqual, sortedUnique } from './util.mjs';
@@ -47,6 +47,16 @@ export function assertJudgeReaches(root, base, working) {
     if (!paths.some((path) => matcher.test(path))) fail(`judge glob "${glob}" reaches no tracked file: a typo cannot switch the judge off`);
   }
   if (base?.config) assertNextJudge(root, base, working);
+  else if (working.config.approval.mode === 'signed') assertSigners(working.config.approval, null, trackedPaths(root));
+}
+
+// In mode `signed` the list of signers is read from the base of the next check: a change that
+// leaves none there would stop every later check, the one that adds the list included.
+function assertSigners(approval, before, paths) {
+  if (approval.mode !== 'signed' || paths.includes(signersPath(approval))) return;
+  if (before === null) fail(`approval.signers "${approval.signers}" is not a tracked file: the list of signers is committed with the change that asks for signatures`);
+  if (!deepEqual(before, approval)) fail(`approval.signers "${approval.signers}", set by this change, is not a tracked file`);
+  fail(`approval.signers "${approval.signers}" is not a tracked file in this change: no record could be signed after it`);
 }
 
 // What the change leaves is the judge of the checks that come after it, and it is held to the same
@@ -60,10 +70,7 @@ function assertNextJudge(root, base, working) {
     if (!base.config.judge.includes(glob)) fail(`judge glob "${glob}", added by this change, reaches no tracked file: a typo cannot switch the judge off`);
     fail(`judge glob "${glob}" reaches no tracked file in this change: remove the glob in the same change, or keep a file under it`);
   }
-  const { mode, signers } = working.config.approval;
-  if (mode !== 'signed' || paths.includes(signersPath(working.config.approval))) return;
-  if (!deepEqual(base.config.approval, working.config.approval)) fail(`approval.signers "${signers}", set by this change, is not a tracked file`);
-  fail(`approval.signers "${signers}" is not a tracked file in this change: no record could be signed after it`);
+  assertSigners(working.config.approval, base.config.approval, paths);
 }
 
 // NB-15: `--base <name>`, or under GitHub Actions exactly the remote branch of GITHUB_BASE_REF.
@@ -149,10 +156,10 @@ function judgeFileLoosenings(root, base) {
   const changed = changedSince(root, base.commit).filter((entry) => matchesAny(entry.path, regexes));
   if (changed.length === 0) return [];
   // Paths are compared as bytes: two different byte names can share one escaped text.
-  const inBaseTree = new Set(listAt(root, base.commit).map((entry) => entry.bytes.toString('latin1')));
+  const inBaseTree = new Set(listAt(root, base.commit, undefined, { links: true }).map((entry) => entry.bytes.toString('latin1')));
   return changed.map(({ path, bytes }) => {
     const inBase = inBaseTree.has(bytes.toString('latin1'));
-    const inTree = existsSync(underRoot(root, bytes));
+    const inTree = existsSync(underRoot(root, bytes)) || gitlinkAt(root, path) !== undefined;
     const what = !inBase ? 'added' : !inTree ? 'deleted' : 'changed';
     return loosening(`judge:${path}`, `judge file ${what}: ${path}`);
   });

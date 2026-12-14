@@ -132,12 +132,14 @@ test('NB-14 init: the starter knows the other common spellings, and the forms of
     'src/a.js': '/* eslint no-console: "off" */\nconsole.log(1);\n',
     'src/b.py': '# mypy: ignore-errors\nx = input()  # nosec\n',
     'src/c.go': '//lint:ignore U1000 kept for later\nfunc unused() {}\n',
+    'src/d.py': '# flake8: noqa\n# ruff: noqa\nimport os\n',
+    'src/e.ts': '// deno-lint-ignore no-explicit-any\nconst x: any = 1;\n',
   });
   assert.equal(cli(repo, ['init']).status, 0);
   const lock = JSON.parse(readFileSync(join(repo, 'noback.lock.json'), 'utf8')).ratchets;
   assert.equal(lock.tests, 4, 'concurrent, each in both forms, and a plain test');
   assert.deepEqual(lock['skipped-tests'], { 'test/b.test.ts': 2 }, 'it.skip(1) is an iterator, not a skipped test');
-  assert.deepEqual(lock.suppressions, { 'src/a.js': 1, 'src/b.py': 2, 'src/c.go': 1 });
+  assert.deepEqual(lock.suppressions, { 'src/a.js': 1, 'src/b.py': 2, 'src/c.go': 1, 'src/d.py': 2, 'src/e.ts': 1 });
 });
 
 test('NB-14 init: the starter files pass check straight away', () => {

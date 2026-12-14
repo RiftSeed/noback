@@ -1,6 +1,8 @@
+import { DEVIATIONS_DIR } from './config.mjs';
 import { isExpired } from './deviations.mjs';
 import { fail } from './errors.mjs';
 import { approvedRecords, coverLoosenings } from './cover.mjs';
+import { deletedAfter } from './git.mjs';
 import { detectLoosenings, judgeChanges, judgedRatchets } from './judge.mjs';
 import { globsOf, measureDetailed } from './measure.mjs';
 import { goneKeys, hasFileKeys } from './moved.mjs';
@@ -49,19 +51,36 @@ function isBetter(type, measured, lock, changed) {
 
 const NO_KEYS = new Set();
 
+// Why a lapsed deviation is compared with the whole value it started from, and not only in the
+// files it accepted.
+const MOVED = 'a file this deviation accepted was deleted or renamed since, so what it held may have moved: the whole value is compared';
+const NO_HISTORY = 'the history that would show whether an accepted file was moved is not here (this clone is shallow, or the record is in no commit): the whole value is compared';
+
 // NB-22 with NB-39. A file the deviation let get worse comes back to where it was for as long as
-// it exists: a file deleted later, for another reason, does not pay for it. Only the files that
-// were already gone when the record was written free their counts. When one of the accepted files
-// is itself gone, nothing tells a move from a deletion, and the rule of any other change applies.
+// it exists: a file deleted later, for another reason, does not pay for it, and what another
+// decision accepted in another file is not asked back. Only the files that were already gone when
+// the record was written free their counts. That holds while the accepted files stayed where they
+// were. Once one of them was deleted or renamed, even if a file of that name exists again, what it
+// held may sit anywhere: nothing tells a move from a deletion, and the rule of any other change
+// applies to the whole value.
 function worseAtLapse(root, ratchet, record, from) {
   const gone = goneKeys(ratchet.fileKeys, from, root);
   const against = (keys) => worsening(ratchet.type, ratchet.better, ratchet.measured, from, keys);
-  if (!ratchet.fileKeys || checkValue(ratchet.type, record.to) !== null) return against(gone);
+  const whole = against(gone);
+  if (!ratchet.fileKeys || checkValue(ratchet.type, record.to) !== null) return { worse: whole, note: null };
   const to = normalizeValue(ratchet.type, record.to, record.id);
   const accepted = new Set(worsening(ratchet.type, ratchet.better, to, from, NO_KEYS).map((entry) => entry.key));
-  if (accepted.size === 0 || [...accepted].some((key) => gone.has(key))) return against(gone);
+  if (accepted.size === 0) return { worse: whole, note: null };
+  const away = goneKeys(true, Object.fromEntries([...accepted].map((key) => [key, 1])), root);
+  if (away.size > 0) return { worse: whole, note: whole.length > 0 ? MOVED : null };
   const goneThen = new Set([...gone].filter((key) => !Object.hasOwn(to, key)));
-  return against(goneThen).filter((entry) => accepted.has(entry.key));
+  const own = against(goneThen).filter((entry) => accepted.has(entry.key));
+  if (own.length > 0 || whole.length === 0) return { worse: own, note: null };
+  // The accepted files are back, and something else is worse than the value the record started
+  // from: what another decision accepted, unless an accepted file was away in between.
+  const deleted = deletedAfter(root, `${DEVIATIONS_DIR}/${record.id}.json`, [...accepted]);
+  if (deleted === false) return { worse: [], note: null };
+  return { worse: whole, note: deleted ? MOVED : NO_HISTORY };
 }
 
 // NB-22: a deadline is moved, or dropped, only by a record that names the lapsed one in `renews`.
@@ -79,7 +98,7 @@ function expiredFor(root, ratchet, records, today, counted) {
     .filter((record) => !isRenewed(record, counted, today));
   const usable = lapsed.filter((record) => record.from !== null && checkValue(ratchet.type, record.from) === null);
   const found = usable.map((record) => ({ record, from: normalizeValue(ratchet.type, record.from, record.id) }));
-  const judged = found.map(({ record, from }) => ({ id: record.id, until: record.until, from, worse: worseAtLapse(root, ratchet, record, from) }));
+  const judged = found.map(({ record, from }) => ({ id: record.id, until: record.until, from, ...worseAtLapse(root, ratchet, record, from) }));
   return judged.filter((item) => item.worse.length > 0);
 }
 
@@ -131,10 +150,10 @@ function isLockExact(working, ratchet) {
 // The decisions this change brings with it: the new records that cover one of its loosenings, or
 // take the place of another record. They pass the check, and whoever reviews the change must still
 // read who accepted what. `signed` says whether a key of the base vouches for the name.
-function decisionsOf(approved, loosenings, records, signed) {
+function decisionsOf(approved, loosenings, signed) {
   const used = new Set(loosenings.flatMap((item) => item.records));
-  const renews = (record) => records.some((old) => old.id === record.renews && old.ratchet === record.ratchet);
-  const decided = approved.filter((record) => used.has(record.id) || renews(record));
+  // NB-34: a new record that names another in `renews` passed the check that it is a record with an end date on its ratchet.
+  const decided = approved.filter((record) => used.has(record.id) || record.renews !== null);
   const decisions = decided.map(({ id, ratchet, by, why, until, renews: renewed }) => ({ id, ratchet, by, signed, why, until, renews: renewed }));
   // A new record that does neither has no effect, and is named so that it does not sit there unread.
   const refused = new Set(loosenings.flatMap((item) => item.refused.map((entry) => entry.id)));
@@ -152,11 +171,14 @@ export function evaluate({ root, working, base, today, before, tight = false }) 
   // `stated`: the lock of the change already says what is measured.
   const ratchets = applyExpiry(root, measured, records, today, counted).map((ratchet) => ({ ...ratchet, stated: isLockExact(working, ratchet) }));
   const behind = tight ? ratchets.filter((ratchet) => ratchet.verdict !== 'slipped' && !ratchet.stated).map((ratchet) => ratchet.name) : [];
-  const failing = ratchets.some((ratchet) => ratchet.verdict === 'slipped') || loosenings.some((item) => !item.covered) || behind.length > 0;
+  // NB-34: a new record that is not valid would stand as a decision once it is in the base.
+  const failing = ratchets.some((ratchet) => ratchet.verdict === 'slipped') || loosenings.some((item) => !item.covered) || behind.length > 0 || invalid.length > 0;
   const signed = base?.config?.approval.mode === 'signed';
+  const told = decisionsOf(approved, loosenings, signed);
+  // NB-21: a new record that does nothing fails too. Once in the base it could never be removed.
   return {
-    ratchets, loosenings, invalid, behind, judge_changes: judgeChanges(base, working), ...decisionsOf(approved, loosenings, records, signed),
-    deviations: inForce(counted, today), exit: failing ? 1 : 0,
+    ratchets, loosenings, invalid, behind, judge_changes: judgeChanges(base, working), ...told,
+    deviations: inForce(counted, today), exit: failing || told.idle.length > 0 ? 1 : 0,
   };
 }
 
