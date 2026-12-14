@@ -1,0 +1,25 @@
+name: compat
+# The tests on Windows and macOS. Not on every push: started by hand, or by pushing a branch named compat/<anything>.
+on:
+  workflow_dispatch:
+  push:
+    branches: ['compat/**']
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      # The test fixtures are compared byte for byte, so the checkout must not rewrite line endings.
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: npm test
