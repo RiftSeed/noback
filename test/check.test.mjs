@@ -36,7 +36,7 @@ test('NB-05 report: worse sets print the items added or removed', () => {
   assert.match(stdout, /^ {4}- b {3}in the lock, missing now$/m);
 });
 
-test('NB-05 report: at most 20 entries are printed and the total is stated', () => {
+test('NB-05 report: at most 20 entries are printed and the total is stated when more than one is worse', () => {
   const items = Array.from({ length: 25 }, (_, i) => `item-${String(i).padStart(2, '0')}`);
   const repo = makeRepo({
     's.txt': `${items.join('\n')}\n`,
@@ -48,6 +48,17 @@ test('NB-05 report: at most 20 entries are printed and the total is stated', () 
   assert.equal(printed.length, 20);
   assert.match(stdout, /total: 25/);
   assert.match(stdout, /and 5 more/);
+});
+
+test('NB-05 report: a single worse entry has no total, two have one', () => {
+  const run = (lock) => cli(makeRepo({
+    's.txt': 'a\nb\nc\n',
+    'noback.json': config({ s: ratchet({ type: 'set', better: 'lower', run: 'cat s.txt' }) }),
+    'noback.lock.json': lockOf({ s: lock }),
+  }), ['check']).stdout;
+  assert.doesNotMatch(run(['a', 'b']), /total:/);
+  assert.match(run(['a']), /^ {4}total: 2$/m);
+  assert.doesNotMatch(cli(numberRepo({ value: 5, lock: 3 }), ['check']).stdout, /total:/);
 });
 
 test('NB-09 exit: 0 when every ratchet holds', () => {
