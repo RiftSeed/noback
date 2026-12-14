@@ -3,6 +3,7 @@ import { fail } from './errors.mjs';
 import { approvedRecords, coverLoosenings } from './cover.mjs';
 import { detectLoosenings, judgedRatchets } from './judge.mjs';
 import { measureDetailed } from './measure.mjs';
+import { assertUnchanged, trackedState } from './tree.mjs';
 import { cmp } from './util.mjs';
 import { checkValue, difference, normalizeValue, worsening } from './values.mjs';
 
@@ -52,18 +53,22 @@ const inForce = (records, today) => records
 
 // NB-38: the ratchets of the base run first, then those only the change holds, each group in
 // name order; the result goes back to name order, so the output does not show the difference.
-function measureInOrder(root, base, picks) {
+function measureInOrder(root, base, picks, before) {
   const inBase = (pick) => Boolean(base?.config) && Object.hasOwn(base.config.ratchets, pick.name);
   const ordered = [...picks.filter(inBase), ...picks.filter((pick) => !inBase(pick))];
-  const done = ordered.map(({ name, def, lockRaw }) => evaluateRatchet(root, name, def, lockRaw));
+  const done = ordered.map(({ name, def, lockRaw }) => {
+    const result = evaluateRatchet(root, name, def, lockRaw);
+    assertUnchanged(before, trackedState(root), name);
+    return result;
+  });
   return done.sort((a, b) => cmp(a.name, b.name));
 }
 
-export function evaluate({ root, working, base, today }) {
+export function evaluate({ root, working, base, today, before }) {
   const { approved, invalid } = base ? approvedRecords(root, base, working) : { approved: [], invalid: [] };
   const found = base ? detectLoosenings(root, base, working) : [];
   const loosenings = coverLoosenings(found, approved, working, root, base);
-  const measured = measureInOrder(root, base, judgedRatchets(working, base, loosenings));
+  const measured = measureInOrder(root, base, judgedRatchets(working, base, loosenings), before);
   const records = working.deviations.records.map((entry) => entry.record);
   const ratchets = applyExpiry(measured, records, today);
   const failing = ratchets.some((ratchet) => ratchet.verdict === 'slipped') || loosenings.some((item) => !item.covered);

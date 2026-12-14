@@ -1,6 +1,6 @@
 # Attacks
 
-Before its first release Noback went through three hostile reviews. Each reviewer played a coding agent that wants CI green without doing the work, and controlled the whole commit under review. This file lists every way in that was found, and the requirement and tests that now close it. It also lists what was tried and held, and what is still open by design.
+Before its first release Noback went through three hostile reviews and a re-attack of the last fixes. Each reviewer played a coding agent that wants CI green without doing the work, and controlled the whole commit under review. This file lists every way in that was found, and the requirement and tests that now close it. It also lists what was tried and held, and what is still open by design.
 
 A new way in is the most useful report this project can receive. Open an issue with the commands that reproduce it.
 
@@ -10,6 +10,7 @@ A new way in is the most useful report this project can receive. Open an issue w
 |---|---|---|
 | A NUL byte in a source file | The file looked binary and was skipped by `match` | NB-07 |
 | A file re-encoded as UTF-16 or UTF-32 | No pattern matched its text | NB-07 |
+| A byte order mark before a match anchored at the line start | `^` did not match on the first line | NB-07 |
 | A file name that is not valid UTF-8 | The file could not be opened and was skipped | NB-07 |
 | A symbolic link in place of a file | The link was not followed, or led outside the repository | NB-31 |
 | A newline or U+2028 in a path | The path escaped `in` and `judge` globs | NB-07 |
@@ -23,10 +24,12 @@ A new way in is the most useful report this project can receive. Open an issue w
 | No base, an empty base, the change as its own base | The change judged itself | NB-32 |
 | A branch behind its base | The change was judged by old rules | NB-15 |
 | A tag named like the base branch | The tag was read instead of the branch | NB-15 |
+| A branch or a tag named like a commit SHA or a full ref name | The ref was read instead of the commit | NB-15 |
 | A git failure while reading the base | The failure was read as "absent" | NB-15 |
 | A base ratchet missing from the base lock | The lock of the change was used | NB-17 |
 | An empty configuration | Nothing to check, exit 0 | NB-10 |
 | A new ratchet whose command rewrites the tree | Later measures saw a doctored tree | NB-38 |
+| A measure that rewrites a file and a later one that puts it back | Only the start and the end were compared | NB-38 |
 | The tool run from the commit under review | The change edited the tool | NB-30 |
 | A test inside a block comment | Its title still counted | NB-29 |
 | A file name with a line break and `::error::` | Forged lines in the CI log and summary | NB-36 |
@@ -38,4 +41,4 @@ Editing, deleting or replacing a record that exists in the base. A signature fro
 
 ## Open by design
 
-These are the limits listed in [SPEC.md](SPEC.md) under "What Noback cannot guarantee". The short form: a `match` ratchet runs no code of the change, so the change cannot lie to it; a `run` ratchet is as honest as the command it runs; and nothing here replaces branch protection or review.
+These are the limits listed in [SPEC.md](SPEC.md) under "What Noback cannot guarantee". The last re-attack showed one of them in practice: a test file of the change, loaded by a `run` measure of this repository, rewrote another measure and put it back. The check after every measure now catches that form; a process that times its edits between two checks would not be caught. The short form: a `match` ratchet runs no code of the change, so the change cannot lie to it; a `run` ratchet is as honest as the command it runs; and nothing here replaces branch protection or review.

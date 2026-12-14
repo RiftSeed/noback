@@ -161,7 +161,7 @@ Software for aircraft, cars and industrial machines is built under rules that ma
 
 ## Held to its own rules
 
-Noback's own repository runs under Noback: zero runtime dependencies, a lint against network modules and code built at run time, a test list that may only grow, and a specification of numbered requirements where every one is named by a test. Its CI runs the copy of the tool from the base commit, never the copy under review. See [SPEC.md](SPEC.md) and [noback.json](noback.json).
+Noback's own repository runs under Noback: zero runtime dependencies, a lint against network modules and code built at run time, a test list that may only grow, and a specification of numbered requirements where every one is named by a test. Its CI runs the copy of the tool from the base commit, not the copy under review, before any step that runs code of the change. See [SPEC.md](SPEC.md) and [noback.json](noback.json).
 
 Before its first release it went through three hostile reviews. Every way in that was found is listed in [ATTACKS.md](ATTACKS.md), with the requirement that now closes it.
 

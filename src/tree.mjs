@@ -29,8 +29,9 @@ export function assertCleanStart(state) {
   if (state.paths.length > 0) fail(`CI is set and tracked files differ from HEAD: ${listed(state.paths)}`);
 }
 
-export function assertUnchanged(before, after) {
+// Checked after every measure, not only at the end: a later measure could put the file back.
+export function assertUnchanged(before, after, name) {
   if (before.hash === after.hash) return;
   const changed = after.paths.filter((path) => !before.paths.includes(path));
-  fail(`a measure changed tracked files${changed.length > 0 ? `: ${listed(changed)}` : ''}`);
+  fail(`the measure of ratchet "${name}" changed tracked files${changed.length > 0 ? `: ${listed(changed)}` : ''}`);
 }

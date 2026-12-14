@@ -4,8 +4,8 @@
 // Category C (control, format, surrogate, private use, unassigned) and the line and paragraph separators.
 const UNSAFE = /[\p{C}\p{Zl}\p{Zp}]/gu;
 const NAMED = new Map([['\n', '\\n'], ['\r', '\\r'], ['\t', '\\t']]);
-// A workflow command starts a line with `::`: its first colon is written out.
-const LEADING_COLON = /^( *):/;
+// A workflow command starts a line with `::`: its first colon is written out, after any kind of space.
+const LEADING_COLON = /^(\s*):/u;
 
 const hex = (code, width) => code.toString(16).padStart(width, '0');
 

@@ -1,26 +1,45 @@
 // Child process of `match` ratchets (NB-07). Input on stdin as JSON:
 // { pattern, files: [path, base64 of its bytes] }. Output on stdout as JSON: one count per file, in order.
 // Every file is read as bytes and searched as UTF-8 (lossy, never an error). A file with a NUL byte
-// or a UTF-16 byte order mark is also searched as UTF-16 in both byte orders and, with its NUL bytes
-// removed, as single-byte text: UTF-16 and UTF-32 text is full of NULs and a UTF-8 reading alone
-// would hide every match in it. The count is the highest among these readings.
+// or a UTF-16 byte order mark is also searched as UTF-16 and UTF-32 in both byte orders and, with its
+// NUL bytes removed, as single-byte text: UTF-16 and UTF-32 text is full of NULs and a UTF-8 reading
+// alone would hide every match in it. The count is the highest among these readings.
+// A byte order mark is dropped from each reading, or `^` would never match on the first line.
 import { readFileSync } from 'node:fs';
 
 const { pattern, files } = JSON.parse(readFileSync(0, 'utf8'));
 // m: `^` and `$` match at every line boundary, as the specification says.
 const regex = new RegExp(pattern, 'gm');
-const count = (text) => [...text.matchAll(regex)].length;
+const MARK = /^(?:\ufeff|\ufffe|\u00ef\u00bb\u00bf|\u00ff\u00fe|\u00fe\u00ff)/;
+const count = (text) => [...text.replace(MARK, '').matchAll(regex)].length;
 
 // swap16 needs an even length: a trailing odd byte is no UTF-16 unit anyway.
 const swapped = (bytes) => Buffer.from(bytes.subarray(0, bytes.length - (bytes.length % 2))).swap16();
 const withoutNul = (bytes) => Buffer.from(bytes.filter((byte) => byte !== 0)).toString('latin1');
+// UTF-32 has no decoder in Node: four bytes are one code point, and a value that is none becomes U+FFFD.
+function utf32(bytes, littleEndian) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.length - (bytes.length % 4));
+  let text = '';
+  for (let at = 0; at < view.byteLength; at += 4) {
+    const code = view.getUint32(at, littleEndian);
+    text += code <= 0x10ffff && (code < 0xd800 || code > 0xdfff) ? String.fromCodePoint(code) : '\ufffd';
+  }
+  return text;
+}
 const hasBom = (bytes) => bytes.length >= 2 && ((bytes[0] === 0xff && bytes[1] === 0xfe) || (bytes[0] === 0xfe && bytes[1] === 0xff));
 
 function countFile(encoded) {
   const bytes = readFileSync(Buffer.from(encoded, 'base64'));
   const asUtf8 = count(bytes.toString('utf8'));
   if (!bytes.includes(0) && !hasBom(bytes)) return asUtf8;
-  return Math.max(asUtf8, count(bytes.toString('utf16le')), count(swapped(bytes).toString('utf16le')), count(withoutNul(bytes)));
+  return Math.max(
+    asUtf8,
+    count(bytes.toString('utf16le')),
+    count(swapped(bytes).toString('utf16le')),
+    count(utf32(bytes, true)),
+    count(utf32(bytes, false)),
+    count(withoutNul(bytes)),
+  );
 }
 
 process.stdout.write(JSON.stringify(files.map(countFile)));

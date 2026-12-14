@@ -72,11 +72,22 @@ export const isDirty = (root) => git(root, ['status', '--porcelain']).trim() !==
 const refExists = (root, full) => gitOrNull(root, ['show-ref', '--verify', '--quiet', full]) !== null;
 const NAMESPACES = ['refs/heads/', 'refs/remotes/', 'refs/tags/'];
 
-// NB-15: a name that is a branch, a remote branch or a tag names that ref; more than one is
-// ambiguous (git would quietly pick one); anything else is a revision such as HEAD~1 or a SHA.
+const FULL_SHA = /^[0-9a-f]{40}$|^[0-9a-f]{64}$/;
+const HEX = /^[0-9a-f]{4,}$/;
+
+// NB-15: a full SHA is that commit and a name under refs/ is that ref, whatever else is named
+// like them. A name that is a branch, a remote branch or a tag names that ref; more than one is
+// ambiguous (git would quietly pick one), and so is a short SHA that a ref is named after.
+// Anything else is a revision such as HEAD~1.
 function refOf(root, name) {
+  if (FULL_SHA.test(name)) return name;
+  if (name.startsWith('refs/')) {
+    if (!refExists(root, name)) fail(`the base ref ${name} does not exist`);
+    return name;
+  }
   const found = NAMESPACES.map((space) => `${space}${name}`).filter((full) => refExists(root, full));
   if (found.length > 1) fail(`the base "${name}" is ambiguous: it is ${found.join(' and ')}; name one of them in full`);
+  if (found.length === 1 && HEX.test(name)) fail(`the base "${name}" is ambiguous: it is ${found[0]} and may be a commit; pass the full SHA or the full ref name`);
   return found[0] ?? name;
 }
 

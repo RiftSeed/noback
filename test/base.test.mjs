@@ -302,3 +302,46 @@ test('NB-15 names: a name that is exactly one ref is used as that ref, and any o
     assert.equal(report.base, first, name);
   }
 });
+
+// A weak lock two commits back, then a trivial commit: the base the caller names is the first commit.
+function weakenedRepo() {
+  const repo = repoWith({ n: num() }, { n: 3 });
+  const base = git(repo, 'rev-parse', 'HEAD');
+  git(repo, 'checkout', '-q', '-b', 'feature');
+  write(repo, 'value.txt', '5\n');
+  write(repo, 'noback.lock.json', lockOf({ n: 99 }));
+  const weak = commitAll(repo, 'weaken the lock');
+  write(repo, 'other.txt', 'trivial\n');
+  commitAll(repo, 'trivial');
+  return { repo, base, weak };
+}
+
+test('NB-15 names: a branch or a tag named like a full SHA never stands for that commit', () => {
+  for (const space of ['refs/heads/', 'refs/tags/']) {
+    const { repo, base, weak } = weakenedRepo();
+    git(repo, 'update-ref', `${space}${base}`, weak);
+    const { status, stdout } = cli(repo, ['check', '--base', base], { env: { CI: 'true' } });
+    assert.equal(status, 1, stdout);
+    assert.match(stdout, /lock:n/);
+  }
+});
+
+test('NB-15 names: a short SHA that is also the name of a ref is ambiguous', () => {
+  const { repo, base, weak } = weakenedRepo();
+  const short = base.slice(0, 12);
+  git(repo, 'update-ref', `refs/heads/${short}`, weak);
+  const { status, stderr } = cli(repo, ['check', '--base', short], { env: { CI: 'true' } });
+  assert.equal(status, 2);
+  assert.match(stderr, /ambiguous/);
+});
+
+test('NB-15 names: a full ref name means that ref and nothing nested under it', () => {
+  const { repo, weak } = weakenedRepo();
+  git(repo, 'update-ref', 'refs/heads/refs/heads/main', weak);
+  const { status, stdout } = cli(repo, ['check', '--base', 'refs/heads/main'], { env: { CI: 'true' } });
+  assert.equal(status, 1, stdout);
+  assert.match(stdout, /lock:n/);
+  git(repo, 'tag', 'v1', 'main');
+  git(repo, 'update-ref', 'refs/tags/refs/tags/v1', weak);
+  assert.equal(cli(repo, ['check', '--base', 'refs/tags/v1'], { env: { CI: 'true' } }).status, 1);
+});

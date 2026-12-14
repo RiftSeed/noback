@@ -43,7 +43,7 @@ test('NB-38 order: a ratchet added by the change cannot rewrite a judge file bef
   const repo = attackRepo(num("echo 'echo 0' > scripts/measure/m.sh; echo 0"));
   const { status, stderr, stdout } = cli(repo, ['check', '--base', 'main'], { env: { CI: 'true' } });
   assert.equal(status, 2, stdout);
-  assert.match(stderr, /a measure changed tracked files/);
+  assert.match(stderr, /the measure of ratchet "\w+" changed tracked files/);
   assert.match(stderr, /scripts\/measure\/m\.sh/);
 });
 
@@ -64,7 +64,7 @@ test('NB-38 order: the same attack with a match ratchet and a run ratchet that r
   commitAll(repo, 'attack');
   const { status, stderr } = cli(repo, ['check', '--base', 'main']);
   assert.equal(status, 2, stderr);
-  assert.match(stderr, /a measure changed tracked files/);
+  assert.match(stderr, /the measure of ratchet "\w+" changed tracked files/);
 });
 
 test('NB-38 tree: a measure that rewrites a tracked file is an error in every mode', () => {
@@ -75,7 +75,7 @@ test('NB-38 tree: a measure that rewrites a tracked file is an error in every mo
   });
   const { status, stderr } = cli(repo, ['check']);
   assert.equal(status, 2);
-  assert.match(stderr, /a measure changed tracked files/);
+  assert.match(stderr, /the measure of ratchet "\w+" changed tracked files/);
 });
 
 test('NB-38 tree: a measure that only writes an untracked file is allowed', () => {
@@ -115,4 +115,15 @@ test('NB-38 tree: outside CI a dirty tree is allowed at the start', () => {
   write(repo, 'v.txt', '0\n');
   assert.equal(cli(repo, ['check', '--base', 'main']).status, 0);
   assert.equal(cli(repo, ['check', '--base', 'main'], { env: { CI: 'true' } }).status, 2, 'CI refuses the same tree');
+});
+
+test('NB-38 tree: a measure that rewrites a tracked file is caught even when a later measure puts it back', () => {
+  const repo = makeRepo({
+    'f.txt': 'one\n',
+    'noback.json': config({ a: num('echo two > f.txt; echo 0'), b: num('git checkout -- f.txt; echo 0') }),
+    'noback.lock.json': lockOf({ a: 0, b: 0 }),
+  });
+  const { status, stderr } = cli(repo, ['check']);
+  assert.equal(status, 2);
+  assert.match(stderr, /ratchet "a" changed tracked files: f\.txt/);
 });

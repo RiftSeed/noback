@@ -159,3 +159,10 @@ test('NB-36 summary: every character outside letters, digits, space and . _ / - 
   assert.equal(escapeSummary(':|<>[]()*`\\"&#'), '&#58;&#124;&#60;&#62;&#91;&#93;&#40;&#41;&#42;&#96;&#92;&#34;&#38;&#35;');
   assert.equal(escapeSummary('é'), '&#233;');
 });
+
+test('NB-36 output: no kind of leading space lets a name start a line with ::', () => {
+  for (const lead of ['', ' ', '\t', ' ', '　', '   ']) {
+    const shown = escapeText(`${lead}::error::forged`);
+    assert.doesNotMatch(shown, /^\s*::/u, JSON.stringify(lead));
+  }
+});

@@ -152,3 +152,20 @@ test('NB-07 files: a ratchet without a submodule has an empty not_searched in th
   assert.deepEqual(report.ratchets.t.not_searched, []);
   assert.doesNotMatch(againstMain(repo).stdout, /note/);
 });
+
+test('NB-07 encoding: a byte order mark cannot hide a match anchored at the first line', () => {
+  const utf8 = encodedRepo('src/a.ts', Buffer.from('﻿// @ts-nocheck\nlet a = 1;\n', 'utf8'), '^// @ts-nocheck');
+  assert.equal(measured(utf8), 1);
+  const utf16 = encodedRepo('src/a.ts', utf16le('// @ts-nocheck\nlet a = 1;\n', true), '^// @ts-nocheck');
+  assert.equal(measured(utf16), 1);
+  const big = encodedRepo('src/a.ts', utf16be('// @ts-nocheck\nlet a = 1;\n', true), '^// @ts-nocheck');
+  assert.equal(measured(big), 1);
+});
+
+test('NB-07 encoding: UTF-32 text is read as UTF-32, so a word boundary next to a non-Latin letter still counts', () => {
+  const text = 'TODO a\nTODO b\nTODOŁ\n';
+  const little = encodedRepo('src/a.ts', utf32le(text), '\\bTODO\\b');
+  assert.equal(measured(little), 3);
+  const bigEndian = Buffer.from(utf32le(text)).swap32();
+  assert.equal(measured(encodedRepo('src/a.ts', bigEndian, '\\bTODO\\b')), 3);
+});

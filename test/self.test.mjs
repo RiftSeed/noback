@@ -7,7 +7,7 @@ import { validateConfig } from '../src/config.mjs';
 import { ROOT, cli, commitAll, makeRepo, write } from './helpers.mjs';
 
 // NB-28 as the specification states it, written here independently of noback.json.
-const DYNAMIC = /\bimport\s*\(|\b(?:eval|Function|globalThis|require|getBuiltinModule|binding|Reflect)\b|['"`](?:node:)?vm['"`]/;
+const DYNAMIC = /\bimport\b(?:\s|\/\*[\s\S]*?\*\/|\/\/[^\n]*)*\(|\b(?:eval|Function|globalThis|require|getBuiltinModule|binding|Reflect)\b|['"`](?:node:)?vm['"`]/;
 
 const read = (rel) => readFileSync(join(ROOT, rel), 'utf8');
 const readJson = (rel) => JSON.parse(read(rel));
@@ -89,6 +89,7 @@ test('NB-28 network: the dynamic-code ratchet is locked at zero and catches what
     'await import(x)', 'eval(code)', 'new Function("a")', 'import("y")', 'import (n)', 'await import\t(n)', 'Function(s)()',
     "globalThis['ev' + 'al']", 'const g = globalThis', "const r = require('x')", 'const e = eval',
     'process.getBuiltinModule("node:ht"+"tp")', 'process.binding("tcp_wrap")', 'Reflect.construct(F, [])',
+    "import/**/('node:ht' + 'tp')", "import /* c */ ('x')", "import // c\n('x')",
     "import vm from 'node:vm'", 'import vm from "vm"', 'import(`node:vm`)', "const { Script } = await import('vm')",
   ]) {
     assert.match(bad, pattern, bad);
