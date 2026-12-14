@@ -15,16 +15,39 @@ const count = (text) => [...text.replace(MARK, '').matchAll(regex)].length;
 
 // swap16 needs an even length: a trailing odd byte is no UTF-16 unit anyway.
 const swapped = (bytes) => Buffer.from(bytes.subarray(0, bytes.length - (bytes.length % 2))).swap16();
-const withoutNul = (bytes) => Buffer.from(bytes.filter((byte) => byte !== 0)).toString('latin1');
+function withoutNul(bytes) {
+  const kept = Buffer.allocUnsafe(bytes.length);
+  let length = 0;
+  for (let at = 0; at < bytes.length; at += 1) {
+    if (bytes[at] !== 0) {
+      kept[length] = bytes[at];
+      length += 1;
+    }
+  }
+  return kept.toString('latin1', 0, length);
+}
 // UTF-32 has no decoder in Node: four bytes are one code point, and a value that is none becomes U+FFFD.
+// The code points are written as UTF-16 units into one buffer: a binary file of many megabytes is
+// decoded in one pass, not one string at a time.
 function utf32(bytes, littleEndian) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.length - (bytes.length % 4));
-  let text = '';
+  const out = Buffer.allocUnsafe(view.byteLength);
+  let length = 0;
+  const put = (unit) => {
+    out[length] = unit & 0xff;
+    out[length + 1] = unit >> 8;
+    length += 2;
+  };
   for (let at = 0; at < view.byteLength; at += 4) {
     const code = view.getUint32(at, littleEndian);
-    text += code <= 0x10ffff && (code < 0xd800 || code > 0xdfff) ? String.fromCodePoint(code) : '\ufffd';
+    if (code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)) put(0xfffd);
+    else if (code < 0x10000) put(code);
+    else {
+      put(0xd800 + ((code - 0x10000) >> 10));
+      put(0xdc00 + ((code - 0x10000) & 0x3ff));
+    }
   }
-  return text;
+  return out.toString('utf16le', 0, length);
 }
 const hasBom = (bytes) => bytes.length >= 2 && ((bytes[0] === 0xff && bytes[1] === 0xfe) || (bytes[0] === 0xfe && bytes[1] === 0xff));
 

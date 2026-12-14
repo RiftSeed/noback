@@ -17,25 +17,34 @@ const movedLine = ({ better, moved }) => (better === 'lower'
   ? `deleted files held ${moved.freed}, the rises add up to ${moved.taken}`
   : `deleted files held ${moved.freed}, the other files rose by ${moved.taken}`);
 
-function entryLines(ratchet) {
-  const shown = ratchet.worse.slice(0, MAX_LISTED);
+// What got worse, one entry per line, at most MAX_LISTED of them.
+function worseLines(worse, pad = '    ') {
+  const shown = worse.slice(0, MAX_LISTED);
   const width = Math.max(0, ...shown.filter((e) => e.kind === 'count').map((e) => esc(e.key).length));
   const lines = shown.map((entry) => {
-    if (entry.kind === 'number') return `    ${entry.lock} → ${entry.value}`;
-    if (entry.kind === 'count') return `    ${esc(entry.key).padEnd(width)}${GAP}${entry.lock} → ${entry.value}`;
-    if (entry.change === 'added') return `    + ${esc(entry.item)}${GAP}not in the lock`;
-    return `    - ${esc(entry.item)}${GAP}in the lock, missing now`;
+    if (entry.kind === 'number') return `${pad}${entry.lock} → ${entry.value}`;
+    if (entry.kind === 'count') return `${pad}${esc(entry.key).padEnd(width)}${GAP}${entry.lock} → ${entry.value}`;
+    if (entry.change === 'added') return `${pad}+ ${esc(entry.item)}${GAP}not in the lock`;
+    return `${pad}- ${esc(entry.item)}${GAP}in the lock, missing now`;
   });
-  const hidden = ratchet.worse.length - shown.length;
-  if (hidden > 0) lines.push(`    ... and ${hidden} more`);
-  if (ratchet.worse.length > 1) lines.push(`    total: ${ratchet.worse.length}`);
+  const hidden = worse.length - shown.length;
+  if (hidden > 0) lines.push(`${pad}... and ${hidden} more`);
+  if (worse.length > 1) lines.push(`${pad}total: ${worse.length}`);
+  return lines;
+}
+
+function entryLines(ratchet) {
+  const lines = worseLines(ratchet.worse);
   if (ratchet.moved && ratchet.worse.length > 0) lines.push(`    ${movedLine(ratchet)}`);
   return lines;
 }
 
-const expiredLines = (ratchet) => ratchet.expired.map(
-  (item) => `    deviation ${esc(item.id)} expired on ${item.until}: bring the value back to ${esc(JSON.stringify(item.from))}`,
-);
+// NB-40: a number is told in one line; for counts and sets only what is still worse is listed.
+const expiredLines = (ratchet) => ratchet.expired.flatMap((item) => {
+  const head = `    deviation ${esc(item.id)} expired on ${item.until}`;
+  if (ratchet.type === 'number') return [`${head}: bring the value back to ${item.from}`];
+  return [`${head}: bring these back to where they were`, ...worseLines(item.worse, '      ')];
+});
 
 const deviateCommand = (target) => `noback deviate ${esc(target)} --why "..."`;
 

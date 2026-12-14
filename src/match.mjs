@@ -14,8 +14,10 @@ const LINK_MODE = '120000';
 const GITLINK_MODE = '160000';
 
 // Both are byte strings: a real path need not be UTF-8 (NB-07).
+// On Windows a real path is written with backslashes.
+const SEPARATORS = process.platform === 'win32' ? [0x2f, 0x5c] : [0x2f];
 const isInside = (real, realRoot) => real.equals(realRoot)
-  || (real.length > realRoot.length && real.subarray(0, realRoot.length).equals(realRoot) && real[realRoot.length] === 0x2f);
+  || (real.length > realRoot.length && real.subarray(0, realRoot.length).equals(realRoot) && SEPARATORS.includes(real[realRoot.length]));
 
 // NB-31: the real file behind a tracked path, or null when the path is gone from the working tree.
 function resolveFile(name, root, realRoot, entry) {

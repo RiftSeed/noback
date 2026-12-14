@@ -313,6 +313,7 @@
       "NB-39 moved: with better higher, a deleted file is no slip when other files rose by as much",
       "NB-40 messages: --help states what each command does, the exit statuses and the two files",
       "NB-40 messages: a base that names no commit is reported by its name",
+      "NB-40 messages: a lapsed deviation on counts names only the keys that are still worse",
       "NB-40 messages: an unknown command and an unknown ratchet list the valid ones",
       "NB-40 messages: check shows every deviation that has an end date, with its ratchet and its reason",
       "NB-40 messages: init prints each starter ratchet with its value, and the next step",

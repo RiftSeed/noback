@@ -39,9 +39,9 @@ function expiredFor(root, ratchet, records, today) {
   const lapsed = records.filter((record) => record.ratchet === ratchet.name && isExpired(record, today));
   const usable = lapsed.filter((record) => record.from !== null && checkValue(ratchet.type, record.from) === null);
   const found = usable.map((record) => ({ record, from: normalizeValue(ratchet.type, record.from, record.id) }));
-  const isWorse = (from) => worsening(ratchet.type, ratchet.better, ratchet.measured, from, goneKeys(ratchet.fileKeys, from, root)).length > 0;
-  const stillWorse = found.filter(({ from }) => isWorse(from));
-  return stillWorse.map(({ record, from }) => ({ id: record.id, until: record.until, from }));
+  const worseThan = (from) => worsening(ratchet.type, ratchet.better, ratchet.measured, from, goneKeys(ratchet.fileKeys, from, root));
+  const judged = found.map(({ record, from }) => ({ id: record.id, until: record.until, from, worse: worseThan(from) }));
+  return judged.filter((item) => item.worse.length > 0);
 }
 
 function applyExpiry(root, ratchets, records, today) {

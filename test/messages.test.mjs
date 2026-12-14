@@ -73,3 +73,19 @@ test('NB-40 messages: --help states what each command does, the exit statuses an
   }
   assert.ok(stdout.split('\n').every((line) => line.length <= 100), 'a help line is longer than 100 characters');
 });
+
+test('NB-40 messages: a lapsed deviation on counts names only the keys that are still worse', () => {
+  const files = { 'src/a.ts': 'TODO\n', 'src/b.ts': 'TODO\n', 'src/c.ts': 'TODO\n' };
+  const repo = makeRepo({
+    ...files,
+    'noback.json': config({ t: matchRatchet('TODO', ['src/**'], { type: 'counts' }) }),
+    'noback.lock.json': lockOf({ t: { 'src/a.ts': 1, 'src/b.ts': 1, 'src/c.ts': 1 } }),
+  });
+  write(repo, 'src/b.ts', 'TODO\nTODO\n');
+  commitAll(repo, 'one more in b');
+  assert.equal(cli(repo, ['deviate', 't', '--why', 'accepted for one release only', '--until', '2030-01-01']).status, 0);
+  const { status, stdout } = cli(repo, ['check'], { env: { NOBACK_TODAY: '2030-01-02' } });
+  assert.equal(status, 1);
+  assert.match(stdout, /deviation \S+ expired on 2030-01-01: bring these back to where they were\n\s+src\/b\.ts\s+1 → 2\n/);
+  assert.doesNotMatch(stdout, /src\/a\.ts|src\/c\.ts/);
+});
