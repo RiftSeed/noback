@@ -123,7 +123,8 @@ test('NB-29 traceability: the measure lists an identifier that no title names', 
 
 test('NB-30 self: noback.json holds the repository to NB-27, NB-28 and NB-29', () => {
   const { ratchets, judge } = ownConfig();
-  assert.ok(judge.includes('scripts/measure/**'));
+  // The entry file of the tests decides which tests run, so it is judged like the measures (NB-30).
+  assert.deepEqual(judge, ['scripts/measure/**', 'test/index.js']);
   assert.deepEqual(
     Object.keys(ratchets),
     ['dynamic-code', 'network-imports', 'requirements', 'runtime-dependencies', 'tests', 'untraced-requirements'],

@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "judge": ["scripts/measure/**"],
+  "judge": ["scripts/measure/**", "test/index.js"],
   "approval": { "mode": "record" },
   "ratchets": {
     "dynamic-code": {
