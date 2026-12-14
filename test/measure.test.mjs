@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { realpathSync } from 'node:fs';
 import { DEFAULT_TIMEOUT_S, measureRatchet } from '../src/measure.mjs';
-import { globToRegex } from '../src/glob.mjs';
+import { compileGlob } from '../src/glob.mjs';
 import { makeRepo, ratchet } from './helpers.mjs';
 
 test('NB-06 run: executes from the repository root and parses stdout', () => {
@@ -41,13 +41,13 @@ const matchRepo = () => makeRepo({
 });
 
 test('NB-07 match: globs support ** any depth, * in a segment and ? one char', () => {
-  assert.ok(globToRegex('src/**').test('src/a/b/c.js'));
-  assert.ok(globToRegex('**/*.js').test('top.js'));
-  assert.ok(globToRegex('src/*.js').test('src/a.js'));
-  assert.ok(!globToRegex('src/*.js').test('src/deep/a.js'));
-  assert.ok(globToRegex('a?c').test('abc'));
-  assert.ok(!globToRegex('a?c').test('a/c'));
-  assert.ok(!globToRegex('a.c').test('abc'));
+  assert.ok(compileGlob('src/**').test('src/a/b/c.js'));
+  assert.ok(compileGlob('**/*.js').test('top.js'));
+  assert.ok(compileGlob('src/*.js').test('src/a.js'));
+  assert.ok(!compileGlob('src/*.js').test('src/deep/a.js'));
+  assert.ok(compileGlob('a?c').test('abc'));
+  assert.ok(!compileGlob('a?c').test('a/c'));
+  assert.ok(!compileGlob('a.c').test('abc'));
 });
 
 test('NB-07 match: counts ratchet yields one count per matching file', () => {

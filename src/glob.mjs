@@ -1,28 +1,65 @@
-// Glob to regular expression: `**` any depth, `*` within a segment, `?` one char.
-// Wildcards match any character of a path, line separators included (NB-07).
-const SPECIAL = /[.+^${}()|[\]\\]/g;
+// Globs: `**` as a whole segment spans any number of path segments, `*` any run of characters
+// inside one segment, `?` one character. Wildcards match any character of a path, line
+// separators included (NB-07).
+//
+// No regular expression is built: a backtracking regex took 20 s on fourteen `**/` (exponential).
+// The path and the glob are split on `/`; `**` is a dynamic programme over segments, `*` and `?`
+// a two-pointer match inside one segment. Total time stays within the product of the lengths.
 
-export function globToRegex(glob) {
-  let source = '';
-  for (let i = 0; i < glob.length; i += 1) {
-    const char = glob[i];
-    if (char === '*' && glob[i + 1] === '*') {
-      i += 1;
-      if (glob[i + 1] === '/') {
-        i += 1;
-        source += '(?:[\\s\\S]*/)?';
-      } else {
-        source += '[\\s\\S]*';
-      }
-    } else if (char === '*') {
-      source += '[^/]*';
-    } else if (char === '?') {
-      source += '[^/]';
+// A `**` glued to other characters (`a**b`) cannot cross a segment: it reads as `*`.
+const segmentsOf = (glob) => glob.split('/').map((part) => (part === '**' ? part : part.replace(/\*{2,}/g, '*')));
+
+// Greedy match with one backtrack point: the last `*` seen.
+function segmentMatches(glob, text) {
+  let g = 0;
+  let t = 0;
+  let star = -1;
+  let mark = 0;
+  while (t < text.length) {
+    if (glob[g] === '*') {
+      star = g;
+      g += 1;
+      mark = t;
+    } else if (g < glob.length && (glob[g] === '?' || glob[g] === text[t])) {
+      g += 1;
+      t += 1;
+    } else if (star >= 0) {
+      g = star + 1;
+      mark += 1;
+      t = mark;
     } else {
-      source += char.replace(SPECIAL, '\\$&');
+      return false;
     }
   }
-  return new RegExp(`^${source}$`);
+  while (glob[g] === '*') g += 1;
+  return g === glob.length;
 }
 
-export const matchesAny = (path, regexes) => regexes.some((regex) => regex.test(path));
+// reach[i][j]: the glob segments from i on match the path segments from j on.
+function matchSegments(pattern, parts) {
+  const last = pattern.length - 1;
+  let reach = new Array(parts.length + 1).fill(false);
+  reach[parts.length] = true;
+  for (let i = last; i >= 0; i -= 1) {
+    const row = new Array(parts.length + 1).fill(false);
+    if (pattern[i] === '**') {
+      // Anywhere but at the end it may span nothing; at the end it needs at least one segment.
+      let anyBelow = false;
+      for (let j = parts.length; j >= 0; j -= 1) {
+        anyBelow = anyBelow || reach[j];
+        row[j] = i === last ? j < parts.length : anyBelow;
+      }
+    } else {
+      for (let j = 0; j < parts.length; j += 1) row[j] = reach[j + 1] && segmentMatches(pattern[i], parts[j]);
+    }
+    reach = row;
+  }
+  return reach[0];
+}
+
+export function compileGlob(glob) {
+  const pattern = segmentsOf(glob);
+  return { test: (path) => matchSegments(pattern, path.split('/')) };
+}
+
+export const matchesAny = (path, matchers) => matchers.some((matcher) => matcher.test(path));

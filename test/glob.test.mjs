@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { compileGlob as compile } from '../src/glob.mjs';
 import { cli, commitAll, config, git, matchRepo, matchRatchet, write } from './helpers.mjs';
 
 const LS = String.fromCharCode(0x2028);
@@ -31,3 +32,47 @@ test('NB-07 glob: a judge file with a line separator in its path is reported as 
   assert.ok(stdout.includes('judge:scripts/measure/new\nline.mjs'), stdout);
 });
 
+
+
+const secondsTaken = (work) => {
+  const started = process.hrtime.bigint();
+  work();
+  return Number(process.hrtime.bigint() - started) / 1e9;
+};
+
+test('NB-07 glob time: fourteen ** segments against a deep path finish in under a second', () => {
+  const matcher = compile(`${'**/'.repeat(14)}z.js`);
+  const path = `${'dir/'.repeat(17)}b.js`;
+  let result;
+  assert.ok(secondsTaken(() => { result = matcher.test(path); }) < 1);
+  assert.equal(result, false);
+});
+
+test('NB-07 glob time: a segment of stars and letters against a long path finishes in under a second', () => {
+  const matcher = compile('*a*a*a*a*a*a*a*a*b');
+  const path = 'a'.repeat(50000);
+  let result;
+  assert.ok(secondsTaken(() => { result = matcher.test(path); }) < 1);
+  assert.equal(result, false);
+});
+
+test('NB-07 glob: ** spans segments, * and ? stay inside one', () => {
+  const yes = (g, p) => assert.ok(compile(g).test(p), `${g} should match ${p}`);
+  const no = (g, p) => assert.ok(!compile(g).test(p), `${g} should not match ${p}`);
+  yes('a/**/b', 'a/b');
+  yes('a/**/b', 'a/x/y/b');
+  no('a/**/b', 'a/xb');
+  yes('**/x', 'x');
+  yes('**/x', 'p/q/x');
+  no('src/**', 'src');
+  yes('src/**', 'src/a');
+  yes('**', 'any/path.js');
+  yes('a*b/c', 'axxb/c');
+  no('a*b/c', 'a/b/c');
+  yes('*a*a*b', 'xaxxab');
+  no('*a*a*b', 'xaxxb');
+  yes('a?c', 'abc');
+  no('a?c', 'ac');
+  yes('src/**.ts', 'src/a.ts');
+  no('src/**.ts', 'src/a/b.ts');
+});

@@ -4,7 +4,7 @@ import { CONFIG_FILE, LOCK_FILE, emptyLock, parseConfig, parseLock } from './con
 import { loadBaseDeviations, loadWorkingDeviations } from './deviations.mjs';
 import { fail } from './errors.mjs';
 import { changedFields } from './fields.mjs';
-import { globToRegex, matchesAny } from './glob.mjs';
+import { compileGlob, matchesAny } from './glob.mjs';
 import { changedSince, mergeBase, showAt } from './git.mjs';
 import { loadConfig, loadLock, lockEntry } from './state.mjs';
 import { cmp, deepEqual, sortedUnique } from './util.mjs';
@@ -75,7 +75,7 @@ function settingLoosenings(base, working) {
 }
 
 function judgeFileLoosenings(root, base) {
-  const regexes = base.config.judge.map(globToRegex);
+  const regexes = base.config.judge.map(compileGlob);
   if (regexes.length === 0) return [];
   const paths = changedSince(root, base.commit).filter((path) => matchesAny(path, regexes));
   return paths.map((path) => {

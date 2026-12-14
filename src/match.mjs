@@ -4,7 +4,7 @@ import { join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_TIMEOUT_S } from './config.mjs';
 import { NobackError, fail } from './errors.mjs';
-import { globToRegex, matchesAny } from './glob.mjs';
+import { compileGlob, matchesAny } from './glob.mjs';
 import { listTrackedEntries } from './git.mjs';
 import { countsFromEntries } from './values.mjs';
 
@@ -56,7 +56,7 @@ function countAll(name, ratchet, root, paths) {
 // NB-07: matches in tracked files, no shell, no file skipped for its content.
 // A submodule is a gitlink, not a file: it is named, not searched, and not counted as a file.
 export function matchFiles(name, ratchet, root) {
-  const globs = ratchet.match.in.map(globToRegex);
+  const globs = ratchet.match.in.map(compileGlob);
   const realRoot = realpathSync(root);
   const reached = listTrackedEntries(root).filter((entry) => matchesAny(entry.path, globs));
   const notSearched = reached.filter((entry) => entry.mode === GITLINK_MODE).map((entry) => entry.path);
