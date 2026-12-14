@@ -5,6 +5,8 @@ export const CONFIG_FILE = 'noback.json';
 export const LOCK_FILE = 'noback.lock.json';
 export const DEVIATIONS_DIR = '.noback/deviations';
 export const DEFAULT_TIMEOUT_S = 300;
+const MIN_TIMEOUT_S = 1;
+const MAX_TIMEOUT_S = 3600;
 
 const TYPES = ['number', 'set', 'counts'];
 const DIRECTIONS = ['lower', 'higher'];
@@ -68,8 +70,8 @@ function validateRatchet(name, raw) {
     ratchet.match = validateMatch(raw.match, `${where}.match`);
   }
   if (raw.timeout !== undefined) {
-    const ok = typeof raw.timeout === 'number' && Number.isFinite(raw.timeout) && raw.timeout > 0;
-    if (!ok) fail(`${where}: "timeout" must be a positive number of seconds`);
+    const ok = Number.isInteger(raw.timeout) && raw.timeout >= MIN_TIMEOUT_S && raw.timeout <= MAX_TIMEOUT_S;
+    if (!ok) fail(`${where}: "timeout" must be a whole number of seconds from ${MIN_TIMEOUT_S} to ${MAX_TIMEOUT_S}`);
     ratchet.timeout = raw.timeout;
   }
   return ratchet;

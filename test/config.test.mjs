@@ -77,3 +77,16 @@ test('NB-10 text: why and refs contain no control character', () => {
   }
   assert.ok(validateConfig(withRatchet({ why: 'café über, ok', refs: ['REQ-1'] })));
 });
+
+test('NB-06 timeout: a whole number of seconds from 1 to 3600 is valid', () => {
+  for (const timeout of [1, 300, 3600]) {
+    assert.equal(validateConfig(withRatchet({ timeout })).ratchets.w.timeout, timeout);
+  }
+  assert.equal(validateConfig(base()).ratchets.w.timeout, undefined);
+});
+
+test('NB-06 timeout: a tiny, zero, fractional, huge or non-numeric timeout is a configuration error', () => {
+  for (const timeout of [1e-9, 0, -1, 1.5, 3601, 1e400, '5', null, true, [5]]) {
+    assert.throws(() => validateConfig(withRatchet({ timeout })), /"timeout" must be a whole number of seconds from 1 to 3600/, String(timeout));
+  }
+});
