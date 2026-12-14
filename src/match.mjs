@@ -19,7 +19,11 @@ const SEPARATORS = process.platform === 'win32' ? [0x2f, 0x5c] : [0x2f];
 const isInside = (real, realRoot) => real.equals(realRoot)
   || (real.length > realRoot.length && real.subarray(0, realRoot.length).equals(realRoot) && SEPARATORS.includes(real[realRoot.length]));
 
-// NB-31: the real file behind a tracked path, or null when the path is gone from the working tree.
+const LINKED_DIRECTORY = Symbol('a link to a directory');
+const NARROW = 'fix the link, or narrow the "in" globs of this ratchet so that they do not reach it';
+
+// NB-31: the real file behind a tracked path, null when the path is gone from the working tree,
+// LINKED_DIRECTORY for a link to a directory of this repository.
 function resolveFile(name, root, realRoot, entry) {
   const abs = underRoot(root, entry.bytes);
   const stat = lstatSync(abs, { throwIfNoEntry: false });
@@ -30,10 +34,14 @@ function resolveFile(name, root, realRoot, entry) {
   try {
     real = realpathSync.native(abs, { encoding: 'buffer' });
   } catch (error) {
-    throw new NobackError(`ratchet "${name}": ${entry.path} is a broken link (${error.code})`, { cause: error });
+    throw new NobackError(`ratchet "${name}": ${entry.path} is a broken link (${error.code}): ${NARROW}`, { cause: error });
   }
-  if (!isInside(real, realRoot)) fail(`ratchet "${name}": ${entry.path} resolves outside the repository`);
-  if (!statSync(real).isFile()) fail(`ratchet "${name}": ${entry.path} is a link to something that is not a file`);
+  if (!isInside(real, realRoot)) fail(`ratchet "${name}": ${entry.path} resolves outside the repository: ${NARROW}`);
+  const target = statSync(real);
+  // 14 Dec 2026, field test on a real project: one tracked link to a directory stopped `init` at once.
+  // Git tracks the files behind such a link under their own paths, and there the globs reach them.
+  if (target.isDirectory()) return LINKED_DIRECTORY;
+  if (!target.isFile()) fail(`ratchet "${name}": ${entry.path} is a link to something that is neither a file nor a directory: ${NARROW}`);
   return real;
 }
 
@@ -59,20 +67,21 @@ function countAll(name, ratchet, root, paths) {
 }
 
 // NB-07: matches in tracked files, no shell, no file skipped for its content.
-// A submodule is a gitlink, not a file: it is named, not searched, and not counted as a file.
+// A submodule is a gitlink, not a file, and a link to a directory is not a file either:
+// both are named, not searched, and not counted as files.
 export function matchFiles(name, ratchet, root) {
   const globs = ratchet.match.in.map(compileGlob);
   const realRoot = realpathSync.native(root, { encoding: 'buffer' });
-  const reached = listTrackedEntries(root).filter((entry) => matchesAny(entry.path, globs));
-  const notSearched = reached.filter((entry) => entry.mode === GITLINK_MODE).map((entry) => entry.path);
-  const found = reached
-    .filter((entry) => entry.mode !== GITLINK_MODE)
-    .map((entry) => ({ rel: entry.path, real: resolveFile(name, root, realRoot, entry) }))
-    .filter((file) => file.real !== null);
+  const reached = listTrackedEntries(root)
+    .filter((entry) => matchesAny(entry.path, globs))
+    .map((entry) => ({ rel: entry.path, real: entry.mode === GITLINK_MODE ? null : resolveFile(name, root, realRoot, entry), isSubmodule: entry.mode === GITLINK_MODE }));
+  const notSearched = reached.filter((file) => file.isSubmodule || file.real === LINKED_DIRECTORY).map((file) => file.rel);
+  const linkedDirectories = reached.filter((file) => file.real === LINKED_DIRECTORY).map((file) => file.rel);
+  const found = reached.filter((file) => Buffer.isBuffer(file.real));
   // A glob that reaches nothing is a typo or a moved directory: it must not read as "zero matches".
   if (found.length === 0) fail(`ratchet "${name}": its globs reach no file, so nothing was measured`);
   const counts = countAll(name, ratchet, root, found.map((file) => file.real));
   const entries = found.map((file, index) => [file.rel, counts[index]]);
   const value = ratchet.type === 'number' ? entries.reduce((sum, [, count]) => sum + count, 0) : countsFromEntries(entries);
-  return { value, notSearched };
+  return { value, notSearched, linkedDirectories };
 }

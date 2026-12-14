@@ -116,8 +116,9 @@ export function renderHuman(result, { color }) {
       .map((l) => `${good(color)} loosening ${esc(l.key)} covered by ${esc(l.covered_by)}`),
     ...passing.map((ratchet) => `${good(color)} ${esc(ratchet.name).padEnd(width)}${GAP}${passDetail(ratchet)}`),
   ];
-  const notes = result.ratchets.flatMap((ratchet) => ratchet.not_searched
-    .map((path) => `note  ${esc(ratchet.name)}: submodule not searched: ${esc(path)}`));
+  const notes = result.ratchets.flatMap((ratchet) => ratchet.not_searched.map((path) => (ratchet.linkedDirectories.includes(path)
+    ? `note  ${esc(ratchet.name)}: link to a directory not searched: ${esc(path)} (its files count under their own paths)`
+    : `note  ${esc(ratchet.name)}: submodule not searched: ${esc(path)}`)));
   // NB-40: a deviation with an end date is a deadline, so it is shown until it lapses.
   const dated = result.deviations.filter((item) => item.until !== null && item.until !== undefined)
     .map((item) => `note  deviation ${esc(item.id)} on ${item.ratchet ? esc(item.ratchet) : 'the judge'} ends on ${item.until}: ${esc(item.why)}`);

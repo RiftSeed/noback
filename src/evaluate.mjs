@@ -11,7 +11,7 @@ import { checkValue, difference, movedCounts, normalizeValue, worsening } from '
 export function evaluateRatchet(root, name, def, lockRaw) {
   if (lockRaw === undefined) fail(`ratchet "${name}": no lock entry (run noback tighten)`);
   const lock = normalizeValue(def.type, lockRaw, `ratchet "${name}": lock entry`);
-  const { value: measured, notSearched } = measureDetailed(name, def, root);
+  const { value: measured, notSearched, linkedDirectories } = measureDetailed(name, def, root);
   const fileKeys = hasFileKeys(def);
   const gone = goneKeys(fileKeys, lock, root);
   const worse = worsening(def.type, def.better, measured, lock, gone);
@@ -29,6 +29,7 @@ export function evaluateRatchet(root, name, def, lockRaw) {
     moved: fileKeys ? movedCounts(def.better, measured, lock, gone) : null,
     expired: [],
     not_searched: notSearched,
+    linkedDirectories,
     difference: changed,
     verdict: worse.length > 0 ? 'slipped' : changed !== null ? 'improved' : 'pass',
   };

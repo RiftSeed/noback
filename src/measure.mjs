@@ -32,12 +32,12 @@ function runCommand(name, ratchet, root) {
   return result.stdout;
 }
 
-// The value, and the submodules a `match` did not search (NB-07).
+// The value, and what a `match` reached and did not search: submodules (NB-07) and links to directories (NB-31).
 export function measureDetailed(name, ratchet, root) {
   if (ratchet.match) return matchFiles(name, ratchet, root);
   const stdout = runCommand(name, ratchet, root);
   try {
-    return { value: parseValue(ratchet.type, stdout), notSearched: [] };
+    return { value: parseValue(ratchet.type, stdout), notSearched: [], linkedDirectories: [] };
   } catch (error) {
     throw new NobackError(`ratchet "${name}": ${error.message}`, { cause: error });
   }

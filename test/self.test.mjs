@@ -218,9 +218,25 @@ test('NB-30 self: the test list may only grow', () => {
   assert.match(stdout, /- NB-02 added {3}in the lock, missing now/);
 });
 
+// The lock lists every test and is made on Linux, where every one of them runs. On another system
+// the tests marked for a platform are skipped, and to Noback a skipped test is a missing test:
+// there the check must name exactly those tests, and nothing else.
+function skippedOnThisPlatform() {
+  const marks = [...(process.platform === 'linux' ? [] : ['anyByteNames']), ...(process.platform === 'win32' ? ['posixOnly'] : [])];
+  if (marks.length === 0) return [];
+  const marked = new RegExp(`^test\\('(.*)', (?:${marks.join('|')}), `, 'gm');
+  const files = readdirSync(join(ROOT, 'test')).filter((name) => name.endsWith('.test.mjs'));
+  return files.flatMap((name) => [...read(`test/${name}`).matchAll(marked)].map((found) => found[1])).sort();
+}
+
 test('NB-30 self: check passes on this repository', () => {
-  const { status, stdout } = cli(ROOT, ['check']);
-  assert.equal(status, 0, stdout);
+  const { stdout } = cli(ROOT, ['check', '--json']);
+  const report = JSON.parse(stdout);
+  const skipped = skippedOnThisPlatform();
+  const others = Object.entries(report.ratchets).filter(([name]) => name !== 'tests');
+  assert.deepEqual(others.filter(([, ratchet]) => ratchet.verdict === 'slipped').map(([name]) => name), []);
+  assert.deepEqual(report.ratchets.tests.difference?.removed ?? [], skipped);
+  assert.equal(report.exit, skipped.length === 0 ? 0 : 1);
 });
 
 test('NB-37 action: a composite action that runs check from its own copy with the base and an optional report', () => {
