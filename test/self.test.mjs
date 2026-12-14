@@ -237,11 +237,32 @@ test('NB-37 action: a composite action that runs check from its own copy with th
   assert.doesNotMatch(action.slice(action.indexOf('run: |')), /inputs\./, 'inputs reach the shell through env, not by interpolation');
 });
 
+const listUnder = (text, heading) => {
+  const section = text.slice(text.indexOf(`## ${heading}`)).split('\n## ')[0];
+  return section.split('\n').filter((line) => line.startsWith('- '));
+};
+
+test('docs: the README lists what Noback cannot guarantee as SPEC.md does, in the same order and words', () => {
+  const heading = 'What Noback cannot guarantee';
+  const spec = listUnder(read('SPEC.md'), heading);
+  assert.ok(spec.length >= 10);
+  assert.deepEqual(listUnder(read('README.md'), heading), spec);
+});
+
+test('docs: the README states the line to remember, what a record binds, and the lint of NB-28', () => {
+  const readme = read('README.md');
+  assert.match(readme, /The line to remember: a `match` ratchet runs no code of the change, so the change cannot lie to it\. A `run` ratchet is as honest as the command it runs\./);
+  assert.match(readme, /A record states what it replaced and what it accepted, both by digest, and the repository it was written for\./);
+  assert.match(readme, /a lint against network modules and code built at run time/);
+  assert.match(readme, /# before any step that runs code of the change\n- uses: RiftSeed\/noback@v0\.1\.0/);
+  assert.match(read('action.yml'), /meant for pull requests and protected branches/);
+});
+
 test('style: no em-dash in sources, tests, scripts or output', () => {
   const dash = String.fromCharCode(0x2014);
   const files = ['src', 'bin', 'test', 'scripts/measure'].flatMap((dir) =>
     readdirSync(join(ROOT, dir)).map((name) => `${dir}/${name}`));
-  for (const file of [...files, 'action.yml', 'noback.json']) {
+  for (const file of [...files, 'action.yml', 'noback.json', 'README.md']) {
     assert.ok(!read(file).includes(dash), `${file} contains an em-dash`);
   }
   const repo = makeRepo({ 'v.txt': '9\n' });

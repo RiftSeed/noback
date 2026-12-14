@@ -100,6 +100,7 @@ In CI, a run with no base fails instead of passing quietly. On GitHub the action
   with: { fetch-depth: 0 }
 - uses: actions/setup-node@v4
   with: { node-version: 22 }
+# before any step that runs code of the change
 - uses: RiftSeed/noback@v0.1.0
   with: { report: noback-report.json }
 ```
@@ -114,7 +115,7 @@ npx noback deviate page-weight-kb --why "Offline maps ship in this release" --un
 
 This writes a small record (who, when, from, to, why) next to the code and moves the lock. With `--until`, the old lock comes back on that date: the debt is tracked instead of forgotten.
 
-A record is bound by a digest to the exact value it accepted, so it cannot be copied to cover something else, and it covers nothing once that value changes again. Records are append-only: a change that edits or deletes one fails.
+A record states what it replaced and what it accepted, both by digest, and the repository it was written for. It cannot be copied to another value, another moment or another repository, and it covers nothing once either side changes. Records are append-only: a change that edits or deletes one fails.
 
 For a stronger guarantee, set approval to `signed`. A deviation then counts only if it carries an SSH signature from a key you listed. Keep that key behind a passphrase or on a hardware token, and no agent can approve its own loosening.
 
@@ -128,14 +129,20 @@ A measure that exits with an error, a typo in the configuration, a missing lock 
 
 ## What Noback cannot guarantee
 
-- It must run from a copy the change cannot edit: a released version, or the base commit. A tool run from the tree under review can be rewritten by that tree.
+The line to remember: a `match` ratchet runs no code of the change, so the change cannot lie to it. A `run` ratchet is as honest as the command it runs.
+
+- It must be run from a copy the change cannot edit: a released version, or the base commit. A tool run from the tree under review can be rewritten by that tree.
 - It measures only what the globs and commands cover. Code moved outside a glob is no longer measured; prefer broad globs.
-- It cannot tell a real test from an empty one. That is what review is for.
+- A `match` ratchet runs no code of the change. A `run` ratchet does: it is as honest as the command it runs and the files that command reads. List those files under `judge`, so that editing one is a loosening.
+- A step that executes code of the change before the check (a build, the tests) can alter what the check will measure. Run the check first, or in a job of its own.
+- It cannot tell a real test from an empty one, and its own list of tests comes from loading the test files of the change. A change written to lie to that loader is a matter for review.
+- The action judges a push by the commit before it. On a branch anyone can push to, a loosening rejected in one push is the base of the next. Use it on pull requests and on protected branches.
+- A record signed for one repository is valid in another that shares its first commit (a fork) and lists the same signer.
+- GitHub reports the base of a pull request as it was when the pull request was last updated. A lock tightened on the base branch after that moment judges the next update, not this one.
 - It cannot stop someone who can edit the CI workflow from removing the check. Protect workflows with branch rules and required checks.
-- In the default approval mode it cannot tell a person from an agent using that person's credentials. Use `signed` when that matters.
+- In mode `record` it cannot tell a person from an agent using that person's credentials. Mode `signed` moves the decision to a key; keep that key where an agent cannot use it (a passphrase, a hardware key).
 - It does not judge whether a measure is meaningful. A ratchet is only as good as its command.
-- A measure that varies between runs will raise false alarms. Ratchet what is deterministic.
-- A `run` measure executes code from the change under review. List measure scripts under `judge`, so that editing one is a loosening.
+- A measure that varies between runs will produce false alarms. Ratchet only what is deterministic.
 
 Noback is not a certified tool and does not make software safe. It keeps the things you chose from getting worse, and it records who decided otherwise.
 
@@ -154,7 +161,7 @@ Software for aircraft, cars and industrial machines is built under rules that ma
 
 ## Held to its own rules
 
-Noback's own repository runs under Noback: zero runtime dependencies, no network access, no code built at run time, a test list that may only grow, and a specification of numbered requirements where every one is named by a test. Its CI runs the copy of the tool from the base commit, never the copy under review. See [SPEC.md](SPEC.md) and [noback.json](noback.json).
+Noback's own repository runs under Noback: zero runtime dependencies, a lint against network modules and code built at run time, a test list that may only grow, and a specification of numbered requirements where every one is named by a test. Its CI runs the copy of the tool from the base commit, never the copy under review. See [SPEC.md](SPEC.md) and [noback.json](noback.json).
 
 ## Related work
 
