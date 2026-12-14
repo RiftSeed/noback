@@ -114,7 +114,7 @@ one test, and Noback checks that on its own repository.
 - **NB-28** No network and no code built at run time. This is a lint against accidents, not a sandbox: the files under `src/` and `bin/` contain no module specifier `http`, `https`, `http2`, `net`, `dgram`, `tls` or `dns` in any quote style, no module specifier `vm`, and none of the words `fetch`, `eval`, `Function`, `globalThis`, `require`, `getBuiltinModule`, `binding`, `Reflect`, nor `import` followed by `(`.
 - **NB-29** Traceability: every `NB-nn` identifier in this file starts the title of at least one test. The titles are those the test files register when they are loaded: a test that is commented out, skipped or marked todo does not count. One title is one line: a line break inside a title is escaped.
 - **NB-30** Noback holds its own repository to NB-27, NB-28 and NB-29 with ratchets in its own `noback.json`. Its test list and the list of requirement identifiers in this file may only grow. The entry file of its tests is part of its judge. Its CI runs the copy of the tool taken from the base commit, and runs it before any step that executes code of the change. Only the first push of a branch, which has no base, runs the copy under review.
-- **NB-37** The repository is a composite GitHub Action (`action.yml`): it runs `check` from the action's own copy of the tool, with the base commit of the pull request or the commit before the push as `--base`, and an optional report path.
+- **NB-37** The repository is a composite GitHub Action (`action.yml`): it runs `check` from the action's own copy of the tool, with the base commit of the pull request or the commit before the push as `--base`, and an optional report path. A push that creates a branch has no commit before it: the action then runs `check --no-base` and says so in a notice.
 
 ## What Noback cannot guarantee
 
@@ -124,7 +124,7 @@ one test, and Noback checks that on its own repository.
 - A `match` ratchet runs no code of the change. A `run` ratchet does: it is as honest as the command it runs and the files that command reads. List those files under `judge`, so that editing one is a loosening.
 - A step that executes code of the change before the check (a build, the tests) can alter what the check will measure. Run the check first, or in a job of its own.
 - It cannot tell a real test from an empty one, and its own list of tests comes from loading the test files of the change. A change written to lie to that loader is a matter for review.
-- The action judges a push by the commit before it. On a branch anyone can push to, a loosening rejected in one push is the base of the next. Use it on pull requests and on protected branches.
+- The action judges a push by the commit before it. On a branch anyone can push to, a loosening rejected in one push is the base of the next, and the first push of a new branch is judged by its own tree. Use it on pull requests and on protected branches.
 - A record signed for one repository is valid in another that shares its first commit (a fork) and lists the same signer.
 - GitHub reports the base of a pull request as it was when the pull request was last updated. A lock tightened on the base branch after that moment judges the next update, not this one.
 - It cannot stop someone who can edit the CI workflow from removing the check. Protect workflows with branch rules and required checks.

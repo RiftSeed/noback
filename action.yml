@@ -19,6 +19,12 @@ runs:
         NB_REPORT: ${{ inputs.report }}
       run: |
         args=()
-        if [ -n "$NB_BASE" ]; then args+=(--base "$NB_BASE"); fi
+        if [ "$NB_BASE" = "0000000000000000000000000000000000000000" ]; then
+          # The first push of a branch: no commit before it exists to judge from.
+          echo "::notice title=Noback::This push created the branch, so no earlier commit can judge it: it is judged by its own tree. A pull request is judged by its base."
+          args+=(--no-base)
+        elif [ -n "$NB_BASE" ]; then
+          args+=(--base "$NB_BASE")
+        fi
         if [ -n "$NB_REPORT" ]; then args+=(--report "$NB_REPORT"); fi
-        node ${{ github.action_path }}/bin/noback.mjs check "${args[@]}"
+        node "$GITHUB_ACTION_PATH/bin/noback.mjs" check "${args[@]}"

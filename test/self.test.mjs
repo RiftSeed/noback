@@ -243,11 +243,14 @@ test('NB-37 action: a composite action that runs check from its own copy with th
   const action = read('action.yml');
   assert.match(action, /using: composite/);
   // The tool is the action's own copy, never the checkout under review.
-  assert.match(action, /node \$\{\{ github\.action_path \}\}\/bin\/noback\.mjs check/);
+  // The path is quoted: on a Windows runner it holds backslashes that an unquoted word would lose.
+  assert.match(action, /node "\$GITHUB_ACTION_PATH\/bin\/noback\.mjs" check/);
   // The base: the pull request's base commit, or the commit before the push.
   assert.match(action, /^inputs:\n  base:/m);
   assert.ok(action.includes('default: ${{ github.event.pull_request.base.sha || github.event.before }}'));
   assert.match(action, /args\+=\(--base "\$NB_BASE"\)/);
+  // A push that creates a branch has no commit before it: judged by its own tree, and said aloud.
+  assert.match(action, /if \[ "\$NB_BASE" = "0{40}" \]; then\n.*\n\s+echo "::notice title=Noback::.*\n\s+args\+=\(--no-base\)/);
   // The report: optional, and only passed when a path is given.
   assert.match(action, /^  report:\n(?:    .*\n)*?    default: ''/m);
   assert.match(action, /if \[ -n "\$NB_REPORT" \]; then args\+=\(--report "\$NB_REPORT"\)/);

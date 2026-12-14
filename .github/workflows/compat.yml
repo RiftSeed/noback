@@ -1,5 +1,5 @@
 name: compat
-# The tests on Windows and macOS. Not on every push: started by hand, or by pushing a branch named compat/<anything>.
+# The tests on Windows and macOS, and the action on all three systems. Not on every push: started by hand, or by pushing a branch named compat/<anything>.
 on:
   workflow_dispatch:
   push:
@@ -23,3 +23,61 @@ jobs:
         with:
           node-version: 22
       - run: npm test
+  # The action as another repository would use it: a small repository in the workspace,
+  # and the tool in a directory of its own.
+  action:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v7
+        with:
+          path: tool
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: A small repository that adopts Noback, then a harmless change
+        shell: bash
+        run: |
+          git init -q -b main
+          git config user.name "Example" && git config user.email "example@example.invalid"
+          printf 'export const a = 1;\n' > a.ts
+          git add a.ts && git commit -q -m "one file"
+          node tool/bin/noback.mjs init
+          git add noback.json noback.lock.json && git commit -q -m "adopt noback"
+          printf 'export const b = 2;\n' > b.ts
+          git add b.ts && git commit -q -m "a harmless change"
+      - name: The harmless change passes
+        uses: ./tool
+        with:
+          base: HEAD~1
+          report: report.json
+      - name: The report was written
+        shell: bash
+        run: node -e "const r = JSON.parse(require('fs').readFileSync('report.json', 'utf8')); if (r.exit !== 0 || r.judge === 'working-tree') process.exit(1); console.log(r.schema, r.judge, r.exit)"
+      - name: A change that silences a warning
+        shell: bash
+        run: |
+          printf '// @ts-ignore\nexport const c: number = "3";\n' > c.ts
+          git add c.ts && git commit -q -m "silence a warning"
+      - name: The silencing change is stopped
+        id: stopped
+        continue-on-error: true
+        uses: ./tool
+        with:
+          base: HEAD~1
+      - name: It was stopped, not passed
+        shell: bash
+        run: test "${{ steps.stopped.outcome }}" = "failure"
+      - name: The first push of a branch is judged by its own tree, and still stopped
+        id: first
+        continue-on-error: true
+        uses: ./tool
+        with:
+          base: '0000000000000000000000000000000000000000'
+      - name: It was stopped there too
+        shell: bash
+        run: test "${{ steps.first.outcome }}" = "failure"
