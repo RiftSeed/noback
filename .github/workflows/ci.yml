@@ -17,8 +17,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm test
-      # The judge is the base commit, never the copy under review (NB-30).
+      # The judge is the base commit, never the copy under review, and it runs before any step
+      # that executes code of the change (NB-30).
       - name: Noback, judged by the base
         run: |
           if [ "$BASE" = "0000000000000000000000000000000000000000" ]; then
@@ -34,3 +34,4 @@ jobs:
           name: noback-report
           path: noback-report.json
           if-no-files-found: ignore
+      - run: npm test

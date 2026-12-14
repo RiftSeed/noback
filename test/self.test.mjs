@@ -181,6 +181,16 @@ test('NB-30 self: the workflow runs the copy of the tool from the base commit', 
   assert.match(workflow, /upload-artifact/);
 });
 
+test('NB-30 self: the workflow runs Noback before any step that executes code of the change', () => {
+  const steps = read('.github/workflows/ci.yml').split(/\n {6}- /).slice(1);
+  const at = (needle) => steps.findIndex((step) => step.includes(needle));
+  assert.ok(at('noback.mjs check') >= 0 && at('npm test') >= 0);
+  assert.ok(at('noback.mjs check') < at('npm test'), 'the check comes before npm test');
+  // Only the checkout and the node setup may come first: neither runs code of the change.
+  const before = steps.slice(0, at('noback.mjs check')).map((step) => step.split('\n')[0]);
+  assert.deepEqual(before, ['uses: actions/checkout@v4', 'uses: actions/setup-node@v4']);
+});
+
 test('NB-30 self: the lock holds zero dependencies, no network import and no untraced requirement', () => {
   const lock = readJson('noback.lock.json').ratchets;
   assert.equal(lock['runtime-dependencies'], 0);
