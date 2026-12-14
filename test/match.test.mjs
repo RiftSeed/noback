@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { cli, commitAll, config, matchRepo, matchRatchet, write } from './helpers.mjs';
 
 const againstMain = (repo, args = []) => cli(repo, ['check', '--base', 'main', ...args]);
@@ -38,3 +40,46 @@ test('NB-07 timeout: timeout is valid on a match ratchet and changing it is a lo
   assert.match(stdout, /ratchet-changed:t/);
 });
 
+
+const utf16le = (text, bom) => Buffer.from(`${bom ? '﻿' : ''}${text}`, 'utf16le');
+const utf16be = (text, bom) => utf16le(text, bom).swap16();
+
+// The files are written as bytes: helpers.write only takes text.
+function encodedRepo(name, bytes, pattern = '@ts-ignore') {
+  const repo = matchRepo({ 'src/ok.ts': 'x\n' }, pattern, ['src/**'], 0);
+  writeFileSync(join(repo, name), bytes);
+  commitAll(repo, 'encoded');
+  return repo;
+}
+
+test('NB-07 encoding: a UTF-16LE file with a BOM is searched', () => {
+  const repo = encodedRepo('src/a.ts', utf16le('// @ts-ignore\n// @ts-ignore\n', true));
+  assert.equal(againstMain(repo).status, 1);
+  assert.equal(measured(repo), 2);
+});
+
+test('NB-07 encoding: a UTF-16BE file with a BOM is searched', () => {
+  const repo = encodedRepo('src/a.ts', utf16be('// @ts-ignore\n', true));
+  assert.equal(againstMain(repo).status, 1);
+  assert.equal(measured(repo), 1);
+});
+
+test('NB-07 encoding: a UTF-16LE file without a BOM is searched', () => {
+  const repo = encodedRepo('src/a.ts', utf16le('// @ts-ignore\n', false));
+  assert.equal(measured(repo), 1);
+});
+
+test('NB-07 encoding: a UTF-16BE file without a BOM is searched', () => {
+  const repo = encodedRepo('src/a.ts', utf16be('// @ts-ignore\n', false));
+  assert.equal(measured(repo), 1);
+});
+
+test('NB-07 encoding: a non-ASCII pattern matches UTF-8 text', () => {
+  const repo = encodedRepo('src/a.ts', 'café über café\n', 'café');
+  assert.equal(measured(repo), 2);
+});
+
+test('NB-07 encoding: invalid UTF-8 is searched without an error', () => {
+  const repo = encodedRepo('src/a.ts', Buffer.concat([Buffer.from([0xff, 0xfe, 0x80]), Buffer.from('@ts-ignore\n')]));
+  assert.equal(measured(repo), 1);
+});
