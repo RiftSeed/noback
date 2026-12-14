@@ -80,6 +80,9 @@ test('NB-07 bytes: the text of a path keeps valid UTF-8, escapes each invalid by
     [Buffer.from([0xc0, 0xaf]), '\\xc0\\xaf'],
     [Buffer.from([0xed, 0xa0, 0x80]), '\\xed\\xa0\\x80'],
     [Buffer.from([0xc3, 0xa9, 0xff]), '\u00e9\\xff'],
+    // A valid name that spells an escape keeps its backslash apart, so no two names share a text.
+    [Buffer.from('a\\xff'), 'a\\x5cxff'],
+    [Buffer.from('a\\xzz\\'), 'a\\xzz\\'],
   ];
   for (const [bytes, text] of cases) {
     assert.equal(pathText(bytes), text);

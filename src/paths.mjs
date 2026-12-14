@@ -13,22 +13,29 @@ function announced(lead) {
   return 0;
 }
 
+// A backslash that would read as one of our own escapes is written \x5c, so the text names one path only.
+const guard = (text) => text.replace(/\\(?=x[0-9a-f]{2})/g, '\\x5c');
+
 // Valid UTF-8 decodes as it is; every byte that is not part of a valid sequence is written \xNN.
 export function pathText(bytes) {
-  if (isUtf8(bytes)) return bytes.toString('utf8');
+  if (isUtf8(bytes)) return guard(bytes.toString('utf8'));
   const parts = [];
   let at = 0;
+  let valid = at;
+  const flush = () => { if (at > valid) parts.push(guard(bytes.subarray(valid, at).toString('utf8'))); };
   while (at < bytes.length) {
     const size = announced(bytes[at]);
     const chunk = size > 0 ? bytes.subarray(at, at + size) : null;
     if (chunk !== null && chunk.length === size && isUtf8(chunk)) {
-      parts.push(chunk.toString('utf8'));
       at += size;
     } else {
+      flush();
       parts.push(hex(bytes[at]));
       at += 1;
+      valid = at;
     }
   }
+  flush();
   return parts.join('');
 }
 

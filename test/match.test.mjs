@@ -12,8 +12,8 @@ test('NB-07 NUL: a NUL byte in the first bytes cannot hide extra matches', () =>
   write(repo, 'src/a.ts', '\u0000TODO\nTODO\nTODO\n');
   commitAll(repo, 'head');
   assert.equal(againstMain(repo).status, 1);
-  // Read as UTF-8 (3) and again with the NUL removed (3): the matches add up.
-  assert.equal(measured(repo), 6);
+  // Read as UTF-8 and again with the NUL removed: the highest reading is the count.
+  assert.equal(measured(repo), 3);
 });
 
 test('NB-07 NUL: a file with NUL bytes in the middle and at the end is searched too', () => {
@@ -53,28 +53,28 @@ function encodedRepo(name, bytes, pattern = '@ts-ignore') {
   return repo;
 }
 
-// ASCII text in UTF-16 is read twice, as UTF-16 and with its NUL bytes removed, and the matches
-// add up: the count may be too high, never too low (NB-07).
+// ASCII text in UTF-16 is read as UTF-16 and again with its NUL bytes removed: the count is the
+// highest reading, so a file counts what it holds whatever its encoding (NB-07).
 test('NB-07 encoding: a UTF-16LE file with a BOM is searched', () => {
   const repo = encodedRepo('src/a.ts', utf16le('// @ts-ignore\n// @ts-ignore\n', true));
   assert.equal(againstMain(repo).status, 1);
-  assert.equal(measured(repo), 4);
+  assert.equal(measured(repo), 2);
 });
 
 test('NB-07 encoding: a UTF-16BE file with a BOM is searched', () => {
   const repo = encodedRepo('src/a.ts', utf16be('// @ts-ignore\n', true));
   assert.equal(againstMain(repo).status, 1);
-  assert.equal(measured(repo), 2);
+  assert.equal(measured(repo), 1);
 });
 
 test('NB-07 encoding: a UTF-16LE file without a BOM is searched', () => {
   const repo = encodedRepo('src/a.ts', utf16le('// @ts-ignore\n', false));
-  assert.equal(measured(repo), 2);
+  assert.equal(measured(repo), 1);
 });
 
 test('NB-07 encoding: a UTF-16BE file without a BOM is searched', () => {
   const repo = encodedRepo('src/a.ts', utf16be('// @ts-ignore\n', false));
-  assert.equal(measured(repo), 2);
+  assert.equal(measured(repo), 1);
 });
 
 const utf32le = (text) => Buffer.concat([...text].map((char) => {

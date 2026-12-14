@@ -163,6 +163,8 @@ Software for aircraft, cars and industrial machines is built under rules that ma
 
 Noback's own repository runs under Noback: zero runtime dependencies, a lint against network modules and code built at run time, a test list that may only grow, and a specification of numbered requirements where every one is named by a test. Its CI runs the copy of the tool from the base commit, never the copy under review. See [SPEC.md](SPEC.md) and [noback.json](noback.json).
 
+Before its first release it went through three hostile reviews. Every way in that was found is listed in [ATTACKS.md](ATTACKS.md), with the requirement that now closes it.
+
 ## Related work
 
 The idea of a value that may only improve is not new. [betterer](https://github.com/phenomnomnominal/betterer) snapshots test and lint results, ESLint's bulk suppressions freeze existing lint errors, and [imbue-ai/ratchets](https://github.com/imbue-ai/ratchets) applies lint budgets to human and AI developers. Noback is narrower in one way and wider in another: it knows nothing about any language, and it adds the judge that comes from the base, sets and per-key counts beside plain numbers, deviations with an owner and an expiry, optional signatures, and a report kept as evidence.
