@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { main } from '../src/cli.mjs';
+import { escapeText } from '../src/escape.mjs';
 
 const io = {
   cwd: process.cwd(),
@@ -10,7 +11,7 @@ const io = {
 };
 
 process.on('uncaughtException', (error) => {
-  process.stderr.write(`noback: error: ${String(error?.message ?? error).split('\n')[0]}\n`);
+  process.stderr.write(`noback: error: ${escapeText(String(error?.message ?? error).split('\n')[0])}\n`);
   process.exit(2);
 });
 

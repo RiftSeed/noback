@@ -2,6 +2,7 @@ import { rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { digestOfItem, digestValue } from './cover.mjs';
 import { createRecord, isDateText, MIN_WHY, signRecord, writeRecord } from './deviations.mjs';
+import { escapeText as esc } from './escape.mjs';
 import { fail } from './errors.mjs';
 import { identity, repoRoot } from './git.mjs';
 import { detectLoosenings, loadBaseState, loadWorkingState, resolveBaseRef } from './judge.mjs';
@@ -50,7 +51,7 @@ function deviateRatchet(io, root, name, options) {
   });
   const rel = persist(io, root, record, options);
   writeLock(root, { ...state.lock.ratchets, [name]: to });
-  io.out(`deviation ${record.id} written to ${rel}, lock of ${name} set to the measured value\n`);
+  io.out(`deviation ${esc(record.id)} written to ${esc(rel)}, lock of ${esc(name)} set to the measured value\n`);
   return 0;
 }
 
@@ -68,7 +69,7 @@ function deviateJudge(io, root, options) {
   if (covers.length === 0) fail('no loosening of the judge to cover');
   const record = createRecord({ ...common, covers, ratchet: null, from: null, to: null });
   const rel = persist(io, root, record, options);
-  io.out(`deviation ${record.id} written to ${rel}, covering ${covers.map((entry) => entry.item).join(', ')}\n`);
+  io.out(`deviation ${esc(record.id)} written to ${esc(rel)}, covering ${esc(covers.map((entry) => entry.item).join(', '))}\n`);
   return 0;
 }
 

@@ -59,11 +59,11 @@ test('NB-10 strict: signed mode needs signers and record mode forbids them', () 
 });
 
 const named = (name) => ({ ...base(), ratchets: { [name]: base().ratchets.w } });
-const BAD_CONTROLS = ['\u0000', '\n', '\r', '\t', '\u001b', '\u007f', '\u0085', '\u009f', ' ', ' '];
+const BAD_CONTROLS = ['\u0000', '\n', '\r', '\t', '\u001b', '\u007f', '\u0085', '\u009f', '\u2028', '\u2029'];
 
 test('NB-10 names: a ratchet name has 1 to 64 characters from A-Z a-z 0-9 . _ -', () => {
   for (const good of ['a', 'A-b_c.9', 'x'.repeat(64), '__init__']) assert.ok(validateConfig(named(good)), good);
-  for (const bad of ['', 'x'.repeat(65), 'a b', 'a/b', 'café', 'a\nb', 'a|b', 'a:b', 'a b', '::warning::x']) {
+  for (const bad of ['', 'x'.repeat(65), 'a b', 'a/b', 'café', 'a\nb', 'a|b', 'a:b', 'a\u2028b', '::warning::x']) {
     assert.throws(() => validateConfig(named(bad)), /name/, JSON.stringify(bad));
   }
   assert.throws(() => validateConfig(named('__proto__')), /not allowed/);

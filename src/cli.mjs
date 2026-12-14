@@ -1,6 +1,7 @@
 import { parseArgs } from 'node:util';
 import { runCheck, runInit, runTighten } from './commands.mjs';
 import { runDeviate } from './deviate.mjs';
+import { escapeText } from './escape.mjs';
 import { fail } from './errors.mjs';
 import { VERSION } from './version.mjs';
 
@@ -82,7 +83,7 @@ export function main(argv, io) {
     return code === 0 || code === 1 ? code : 2;
   } catch (error) {
     const message = String(error?.message ?? error).split('\n')[0];
-    io.err(`noback: error: ${message}\n`);
+    io.err(`noback: error: ${escapeText(message)}\n`);
     return 2;
   }
 }

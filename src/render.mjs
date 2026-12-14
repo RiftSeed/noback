@@ -1,4 +1,7 @@
 // The human report (NB-05, NB-11): summary, slipped ratchets, loosenings, passing ratchets.
+// Whatever comes from the repository is escaped before it is printed (NB-36).
+import { escapeText as esc } from './escape.mjs';
+
 export const MAX_LISTED = 20;
 
 const paint = (color, code, text) => (color ? `\u001b[${code}m${text}\u001b[0m` : text);
@@ -10,12 +13,12 @@ export const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'
 
 function entryLines(ratchet) {
   const shown = ratchet.worse.slice(0, MAX_LISTED);
-  const width = Math.max(0, ...shown.filter((e) => e.kind === 'count').map((e) => e.key.length));
+  const width = Math.max(0, ...shown.filter((e) => e.kind === 'count').map((e) => esc(e.key).length));
   const lines = shown.map((entry) => {
     if (entry.kind === 'number') return `    ${entry.lock} → ${entry.value}`;
-    if (entry.kind === 'count') return `    ${entry.key.padEnd(width)}${GAP}${entry.lock} → ${entry.value}`;
-    if (entry.change === 'added') return `    + ${entry.item}${GAP}not in the lock`;
-    return `    - ${entry.item}${GAP}in the lock, missing now`;
+    if (entry.kind === 'count') return `    ${esc(entry.key).padEnd(width)}${GAP}${entry.lock} → ${entry.value}`;
+    if (entry.change === 'added') return `    + ${esc(entry.item)}${GAP}not in the lock`;
+    return `    - ${esc(entry.item)}${GAP}in the lock, missing now`;
   });
   const hidden = ratchet.worse.length - shown.length;
   if (hidden > 0) lines.push(`    ... and ${hidden} more`);
@@ -24,14 +27,14 @@ function entryLines(ratchet) {
 }
 
 const expiredLines = (ratchet) => ratchet.expired.map(
-  (item) => `    deviation ${item.id} expired on ${item.until}: bring the value back to ${JSON.stringify(item.from)}`,
+  (item) => `    deviation ${esc(item.id)} expired on ${item.until}: bring the value back to ${esc(JSON.stringify(item.from))}`,
 );
 
-const deviateCommand = (target) => `noback deviate ${target} --why "..."`;
+const deviateCommand = (target) => `noback deviate ${esc(target)} --why "..."`;
 
 function slippedBlock(ratchet, color) {
-  const lines = [`${bad(color)} ${ratchet.name}`, ...entryLines(ratchet), ...expiredLines(ratchet), `  why   ${ratchet.why}`];
-  if (ratchet.refs.length > 0) lines.push(`  refs  ${ratchet.refs.join(', ')}`);
+  const lines = [`${bad(color)} ${esc(ratchet.name)}`, ...entryLines(ratchet), ...expiredLines(ratchet), `  why   ${esc(ratchet.why)}`];
+  if (ratchet.refs.length > 0) lines.push(`  refs  ${esc(ratchet.refs.join(', '))}`);
   lines.push(`  fix   Undo it, or record a decision: ${deviateCommand(ratchet.name)}`);
   return lines.join('\n');
 }
@@ -43,12 +46,12 @@ function looseningFix(loosening) {
 }
 
 const uncoveredBlock = (loosening, color) => [
-  `${bad(color)} loosening not covered: ${loosening.key}`,
-  `  ${loosening.message}`,
+  `${bad(color)} loosening not covered: ${esc(loosening.key)}`,
+  `  ${esc(loosening.message)}`,
   `  fix   ${looseningFix(loosening)}`,
 ].join('\n');
 
-const invalidLine = (entry) => `! deviation record ${entry.path} is invalid and covers nothing: ${entry.reason}`;
+const invalidLine = (entry) => `! deviation record ${esc(entry.path)} is invalid and covers nothing: ${esc(entry.reason)}`;
 const IMPROVED = `${GAP}improved: run noback tighten`;
 
 function passDetail(ratchet) {
@@ -80,14 +83,14 @@ export function renderHuman(result, { color }) {
   const slipped = result.ratchets.filter((ratchet) => ratchet.verdict === 'slipped');
   const passing = result.ratchets.filter((ratchet) => ratchet.verdict !== 'slipped');
   const uncovered = result.loosenings.filter((l) => !l.covered);
-  const width = Math.max(0, ...passing.map((ratchet) => ratchet.name.length));
+  const width = Math.max(0, ...passing.map((ratchet) => esc(ratchet.name).length));
   const holding = [
     ...result.loosenings.filter((l) => l.covered)
-      .map((l) => `${good(color)} loosening ${l.key} covered by ${l.covered_by}`),
-    ...passing.map((ratchet) => `${good(color)} ${ratchet.name.padEnd(width)}${GAP}${passDetail(ratchet)}`),
+      .map((l) => `${good(color)} loosening ${esc(l.key)} covered by ${esc(l.covered_by)}`),
+    ...passing.map((ratchet) => `${good(color)} ${esc(ratchet.name).padEnd(width)}${GAP}${passDetail(ratchet)}`),
   ];
   const notes = result.ratchets.flatMap((ratchet) => ratchet.not_searched
-    .map((path) => `note  ${ratchet.name}: submodule not searched: ${path}`));
+    .map((path) => `note  ${esc(ratchet.name)}: submodule not searched: ${esc(path)}`));
   const sections = [
     summaryLine(result, slipped, uncovered),
     ...slipped.map((ratchet) => slippedBlock(ratchet, color)),

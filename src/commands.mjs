@@ -1,6 +1,7 @@
 import { appendFileSync, existsSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { CONFIG_FILE, LOCK_FILE } from './config.mjs';
+import { escapeText as esc } from './escape.mjs';
 import { evaluate } from './evaluate.mjs';
 import { fail } from './errors.mjs';
 import { headCommit, repoRoot } from './git.mjs';
@@ -50,12 +51,12 @@ export function runCheck(io, options) {
 }
 
 function tightenOne(name, def, lockRaw, measured) {
-  if (lockRaw === undefined) return { kept: measured, line: `locked ${name} at its measured value`, worse: false };
+  if (lockRaw === undefined) return { kept: measured, line: `locked ${esc(name)} at its measured value`, worse: false };
   const lock = normalizeValue(def.type, lockRaw, `ratchet "${name}": lock entry`);
   if (worsening(def.type, def.better, measured, lock).length > 0) {
-    return { kept: lockRaw, line: `worse ${name}: left untouched, loosening is a decision for a person`, worse: true };
+    return { kept: lockRaw, line: `worse ${esc(name)}: left untouched, loosening is a decision for a person`, worse: true };
   }
-  return { kept: measured, line: `tightened ${name}`, worse: false };
+  return { kept: measured, line: `tightened ${esc(name)}`, worse: false };
 }
 
 // NB-12: measure everything first so a measure error writes nothing.

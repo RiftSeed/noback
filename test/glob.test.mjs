@@ -28,8 +28,9 @@ test('NB-07 glob: a judge file with a line separator in its path is reported as 
   commitAll(repo, 'sneak');
   const { status, stdout } = againstMain(repo);
   assert.equal(status, 1, stdout);
-  assert.ok(stdout.includes(`judge:scripts/measure/q ${LS}/e.mjs`), stdout);
-  assert.ok(stdout.includes('judge:scripts/measure/new\nline.mjs'), stdout);
+  // Printed escaped (NB-36): the raw separator would let a path start a new output line.
+  assert.ok(stdout.includes('judge:scripts/measure/q \\u2028/e.mjs'), stdout);
+  assert.ok(stdout.includes('judge:scripts/measure/new\\nline.mjs'), stdout);
 });
 
 
