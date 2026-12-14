@@ -69,10 +69,24 @@ export function headCommit(root) {
 
 export const isDirty = (root) => git(root, ['status', '--porcelain']).trim() !== '';
 
+const refExists = (root, full) => gitOrNull(root, ['show-ref', '--verify', '--quiet', full]) !== null;
+const NAMESPACES = ['refs/heads/', 'refs/remotes/', 'refs/tags/'];
+
+// NB-15: a name that is a branch, a remote branch or a tag names that ref; more than one is
+// ambiguous (git would quietly pick one); anything else is a revision such as HEAD~1 or a SHA.
+function refOf(root, name) {
+  const found = NAMESPACES.map((space) => `${space}${name}`).filter((full) => refExists(root, full));
+  if (found.length > 1) fail(`the base "${name}" is ambiguous: it is ${found.join(' and ')}; name one of them in full`);
+  return found[0] ?? name;
+}
+
 // NB-15: the commit a ref names. The judge is read from this commit, never from a merge base.
-export function resolveCommit(root, ref) {
+// With `exact` the ref is a full ref name and nothing else may answer to it.
+export function resolveCommit(root, ref, { exact = false } = {}) {
   if (ref.startsWith('-')) fail(`invalid base ref "${ref}"`);
-  return git(root, ['rev-parse', '--verify', '--end-of-options', `${ref}^{commit}`]).trim();
+  if (exact && !refExists(root, ref)) fail(`the base ref ${ref} does not exist`);
+  const target = exact ? ref : refOf(root, ref);
+  return git(root, ['rev-parse', '--verify', '--end-of-options', `${target}^{commit}`]).trim();
 }
 
 // `merge-base --is-ancestor` answers with its exit status: 0 yes, 1 no, anything else is a failure.

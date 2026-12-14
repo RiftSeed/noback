@@ -16,8 +16,9 @@ export function loadWorkingState(root) {
 
 // NB-15: configuration, lock and deviations come from the commit the ref names, which must be
 // an ancestor of HEAD: judging from a merge base would let a branch that is behind be judged by old rules.
-export function loadBaseState(root, ref) {
-  const commit = resolveCommit(root, ref);
+export function loadBaseState(root, base) {
+  const { ref, exact } = base;
+  const commit = resolveCommit(root, ref, { exact });
   if (!isAncestorOfHead(root, commit)) {
     fail(`the base "${ref}" is not an ancestor of HEAD: the branch is behind its base, merge the base first`);
   }
@@ -45,13 +46,15 @@ export function assertJudgeReaches(root, base, working) {
   }
 }
 
+// NB-15: `--base <name>`, or under GitHub Actions exactly the remote branch of GITHUB_BASE_REF.
+// Returns { ref, exact }, or null when the working tree judges.
 export function resolveBaseRef(option, env) {
   if (option !== undefined) {
     if (option === '') fail('--base needs a ref');
-    return option;
+    return { ref: option, exact: false };
   }
   const fromActions = env.GITHUB_BASE_REF;
-  return fromActions ? `origin/${fromActions}` : null;
+  return fromActions ? { ref: `refs/remotes/origin/${fromActions}`, exact: true } : null;
 }
 
 const loosening = (key, message, coverable = true) => ({ key, message, coverable });

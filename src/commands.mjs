@@ -30,7 +30,7 @@ function chooseBase(root, options, env) {
     return null;
   }
   const base = loadBaseState(root, ref);
-  if (inCi && base.commit === headCommit(root)) fail(`CI is set and the base "${ref}" is the HEAD commit: a change may not judge itself`);
+  if (inCi && base.commit === headCommit(root)) fail(`CI is set and the base "${ref.ref}" is the HEAD commit: a change may not judge itself`);
   return base;
 }
 

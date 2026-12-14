@@ -250,3 +250,55 @@ test('NB-17 judge globs: every glob that reaches a tracked file is accepted', ()
   assert.equal(cli(repo, ['check']).status, 0);
   assert.equal(againstMain(repo).status, 0);
 });
+
+test('NB-15 names: GITHUB_BASE_REF means the remote branch, never a tag of the same name', () => {
+  const repo = repoWith({ n: num() }, { n: 3 });
+  git(repo, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+  git(repo, 'checkout', '-q', '-b', 'feature');
+  write(repo, 'value.txt', '5\n');
+  write(repo, 'noback.lock.json', lockOf({ n: 99 }));
+  commitAll(repo, 'weaken the lock');
+  git(repo, 'tag', 'origin/main');
+  write(repo, 'other.txt', 'trivial\n');
+  commitAll(repo, 'trivial');
+  const { status, stdout } = cli(repo, ['check'], { env: { CI: 'true', GITHUB_BASE_REF: 'main' } });
+  assert.equal(status, 1, stdout);
+  assert.match(stdout, /lock:n/);
+});
+
+test('NB-15 names: a base ref that is missing from the remote refs is an error, never a tag or a branch', () => {
+  const repo = repoWith({ n: num() }, { n: 3 });
+  git(repo, 'tag', 'origin/main');
+  const { status, stderr } = cli(repo, ['check'], { env: { GITHUB_BASE_REF: 'main' } });
+  assert.equal(status, 2, stderr);
+  assert.match(stderr, /refs\/remotes\/origin\/main/);
+});
+
+test('NB-15 names: a name that is a branch and a tag is ambiguous', () => {
+  const repo = repoWith({ n: num() }, { n: 3 });
+  git(repo, 'branch', 'dup');
+  git(repo, 'tag', 'dup');
+  const { status, stderr } = cli(repo, ['check', '--base', 'dup']);
+  assert.equal(status, 2);
+  assert.match(stderr, /ambiguous/);
+  git(repo, 'update-ref', 'refs/remotes/rem', 'HEAD');
+  git(repo, 'tag', 'rem');
+  assert.match(cli(repo, ['check', '--base', 'rem']).stderr, /ambiguous/);
+  git(repo, 'branch', 'mix');
+  git(repo, 'update-ref', 'refs/remotes/mix', 'HEAD');
+  assert.match(cli(repo, ['check', '--base', 'mix']).stderr, /ambiguous/);
+});
+
+test('NB-15 names: a name that is exactly one ref is used as that ref, and any other name is a revision', () => {
+  const repo = repoWith({ n: num() }, { n: 3 });
+  const first = git(repo, 'rev-parse', 'HEAD');
+  git(repo, 'tag', 'v1');
+  git(repo, 'update-ref', 'refs/remotes/upstream/main', 'HEAD');
+  git(repo, 'checkout', '-q', '-b', 'feature');
+  write(repo, 'other.txt', 'x\n');
+  commitAll(repo, 'work');
+  for (const name of ['v1', 'upstream/main', 'main', 'HEAD~1', first]) {
+    const report = JSON.parse(cli(repo, ['check', '--base', name, '--json']).stdout);
+    assert.equal(report.base, first, name);
+  }
+});
