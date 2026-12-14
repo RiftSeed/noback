@@ -105,7 +105,7 @@ test('NB-28 network: the dynamic-code ratchet is locked at zero and catches what
 test('NB-29 traceability: every NB identifier of SPEC.md appears in a test title', async () => {
   const { specIds, testTitles } = await import('../scripts/measure/titles.mjs');
   const ids = specIds(ROOT);
-  assert.equal(ids.length, 40);
+  assert.equal(ids.length, 41);
   const titles = testTitles(ROOT);
   for (const id of ids) {
     assert.ok(titles.some((title) => title.startsWith(`${id} `)), `no test title starts with ${id}`);
@@ -247,7 +247,7 @@ test('NB-37 action: a composite action that runs check from its own copy with th
   assert.match(action, /node "\$GITHUB_ACTION_PATH\/bin\/noback\.mjs" check/);
   // The base: the pull request's base commit, or the commit before the push.
   assert.match(action, /^inputs:\n  base:/m);
-  assert.ok(action.includes('default: ${{ github.event.pull_request.base.sha || github.event.before }}'));
+  assert.ok(action.includes('default: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}'));
   assert.match(action, /args\+=\(--base "\$NB_BASE"\)/);
   // A push that creates a branch has no commit before it: judged by its own tree, and said aloud.
   assert.match(action, /if \[ "\$NB_BASE" = "0{40}" \]; then\n.*\n\s+echo "::notice title=Noback::.*\n\s+args\+=\(--no-base\)/);

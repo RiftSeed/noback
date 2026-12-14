@@ -32,6 +32,8 @@ export function buildReport({ root, base, result, today, now = new Date() }) {
     invalid_records: result.invalid,
     loosenings: result.loosenings,
     deviations: result.deviations,
+    decisions: result.decisions,
+    behind: result.behind,
     today: { date: today.date, source: today.source },
     exit: result.exit,
   };

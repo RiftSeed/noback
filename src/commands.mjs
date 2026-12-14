@@ -43,7 +43,7 @@ export function runCheck(io, options) {
   const before = trackedState(root);
   if (isCi(io.env)) assertCleanStart(before);
   const today = todayOf(io.env);
-  const result = evaluate({ root, working, base, today: today.date, before });
+  const result = evaluate({ root, working, base, today: today.date, before, tight: Boolean(options.tight) });
   const report = buildReport({ root, base, result, today });
   if (options.report) writeFileSync(resolve(io.cwd, options.report), stringify(report));
   if (io.env.GITHUB_STEP_SUMMARY) appendFileSync(io.env.GITHUB_STEP_SUMMARY, renderSummary(result));
@@ -92,6 +92,30 @@ export function runTighten(io) {
   return worse > 0 ? 1 : 0;
 }
 
+// What the starter leaves out: code that is not the project's own, generated files, lock files,
+// prose that may name the patterns, and the configuration itself.
+const NOT_SOURCE = [
+  '!**/node_modules/**', '!**/vendor/**', '!**/third_party/**',
+  '!**/*.min.*', '!**/*.map', '!**/*.lock', '!**/package-lock.json', '!**/pnpm-lock.yaml',
+  '!**/*.md', '!**/*.mdx', '!**/*.rst', '!**/*.txt',
+];
+const SOURCE = ['**', ...NOT_SOURCE];
+
+const SUPPRESSIONS = [
+  'eslint-disable', '@ts-ignore', '@ts-expect-error', '@ts-nocheck', 'biome-ignore',
+  '#\\s*noqa', '#\\s*type:\\s*ignore', '#\\s*pylint:\\s*disable', '#\\s*pyright:\\s*ignore',
+  '//\\s*nolint', '#!?\\[allow\\(', '@SuppressWarnings', 'rubocop:disable',
+].join('|');
+const SKIPPED = [
+  '\\b(?:it|test|describe)\\.(?:skip|todo)\\b', '\\bx(?:it|test|describe)\\(',
+  '@pytest\\.mark\\.skip\\b', '@unittest\\.skip', '\\bt\\.Skip(?:f|Now)?\\(',
+  '#\\[ignore', '@Disabled\\b', '@Ignore\\b',
+].join('|');
+// Anchored at the start of a line: a test that is commented out no longer counts.
+const TESTS = [
+  '^\\s*(?:it|test)\\(', '^\\s*(?:async\\s+)?def test_', '^func Test', '^\\s*#\\[(?:\\w+::)?test\\]', '^\\s*@Test\\b',
+].join('|');
+
 // Written as is, so the keys keep this human order (NB-14).
 const STARTER = {
   version: 1,
@@ -101,20 +125,29 @@ const STARTER = {
     suppressions: {
       type: 'counts',
       better: 'lower',
-      // The bracket keeps the committed configuration from matching its own pattern.
-      match: { pattern: 'eslint-disabl[e]|@ts-ignor[e]|@ts-expect-erro[r]|@ts-nochec[k]|# noq[a]|type: ignor[e]', in: ['**'] },
+      match: { pattern: SUPPRESSIONS, in: SOURCE },
       why: 'A suppression hides a problem instead of fixing it.',
     },
     'skipped-tests': {
       type: 'counts',
       better: 'lower',
-      match: { pattern: '\\.skip\\(|\\bxit\\(|\\bxdescribe\\(|@pytest\\.mark\\.skip|\\bt\\.Skip\\(', in: ['**'] },
+      match: { pattern: SKIPPED, in: SOURCE },
       why: 'A skipped test checks nothing.',
+    },
+    tests: {
+      type: 'number',
+      better: 'higher',
+      match: { pattern: TESTS, in: SOURCE },
+      why: 'A test may be added or moved, never removed without a decision.',
     },
   },
 };
 
-const INIT_NEXT = 'next: commit both files, then run "noback check --base <your main branch>" on every change';
+const INIT_NEXT = [
+  'These three stop a silenced warning, a test switched off and a test removed.',
+  'They are text searches: adjust the patterns and the "in" globs to your project.',
+  'next: commit both files, then run "noback check --base <your main branch>" on every change',
+].join('\n');
 
 // NB-14
 export function runInit(io) {

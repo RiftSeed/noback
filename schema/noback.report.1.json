@@ -1,0 +1,153 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/RiftSeed/noback/blob/main/schema/noback.report.1.json",
+  "title": "noback.report/1",
+  "description": "What `noback check --report <file>` and `noback check --json` write. Fields may be added within /1; none is removed or changes meaning.",
+  "type": "object",
+  "required": ["schema", "tool", "timestamp", "head", "base", "judge", "dirty", "ratchets", "loosenings", "invalid_records", "deviations", "decisions", "behind", "today", "exit"],
+  "properties": {
+    "schema": { "const": "noback.report/1" },
+    "tool": {
+      "type": "object",
+      "required": ["name", "version"],
+      "properties": { "name": { "const": "noback" }, "version": { "type": "string" } }
+    },
+    "timestamp": { "type": "string", "description": "When the check ran, ISO 8601, UTC." },
+    "head": { "type": "string", "description": "The commit that was checked out." },
+    "base": { "type": ["string", "null"], "description": "The full SHA of the base commit, or null without a base." },
+    "judge": { "type": "string", "description": "The commit the configuration, the lock and the records were read from, or the text working-tree." },
+    "dirty": { "type": "boolean", "description": "True when `git status --porcelain` printed anything: a tracked file differs from head, or an untracked file that is not ignored exists." },
+    "exit": { "enum": [0, 1], "description": "The exit status of the check. An error (status 2) writes no report." },
+    "today": {
+      "type": "object",
+      "required": ["date", "source"],
+      "properties": { "date": { "type": "string" }, "source": { "enum": ["clock", "NOBACK_TODAY"] } }
+    },
+    "ratchets": {
+      "type": "object",
+      "description": "One entry per ratchet, by name.",
+      "additionalProperties": { "$ref": "#/$defs/ratchet" }
+    },
+    "loosenings": {
+      "type": "array",
+      "description": "What the change weakened in the judge, covered by a record or not.",
+      "items": {
+        "type": "object",
+        "required": ["key", "message", "coverable", "covered", "covered_by", "records", "refused"],
+        "properties": {
+          "key": { "type": "string", "description": "lock:<ratchet>, judge:<path>, ratchet-removed:<ratchet>, ratchet-changed:<ratchet>, approval, judge, or deviation-altered:<path>." },
+          "message": { "type": "string" },
+          "coverable": { "type": "boolean", "description": "False for a record of the base that was changed or deleted: nothing covers that." },
+          "covered": { "type": "boolean" },
+          "covered_by": { "type": ["string", "null"], "description": "The id of the record that covers it: the last one, when several decisions led there." },
+          "records": { "type": "array", "description": "The ids of the records that cover it, in the order of the decisions. One, unless a decision was taken more than once in the change.", "items": { "type": "string" } },
+          "refused": {
+            "type": "array",
+            "description": "New records that name this loosening and cover nothing, each with the reason.",
+            "items": { "type": "object", "required": ["id", "reason"], "properties": { "id": { "type": "string" }, "reason": { "type": "string" } } }
+          }
+        }
+      }
+    },
+    "invalid_records": {
+      "type": "array",
+      "description": "New record files that cover nothing: a reused id, another repository, a missing or invalid signature.",
+      "items": {
+        "type": "object",
+        "required": ["path", "id", "reason"],
+        "properties": { "path": { "type": "string" }, "id": {}, "reason": { "type": "string" } }
+      }
+    },
+    "deviations": {
+      "type": "array",
+      "description": "Records in force: those of the base and the new ones that passed every check, without the lapsed ones.",
+      "items": {
+        "type": "object",
+        "required": ["id", "ratchet", "covers", "until", "why"],
+        "properties": {
+          "id": { "type": "string" },
+          "ratchet": { "type": ["string", "null"], "description": "Null for a record on the judge." },
+          "covers": { "type": "array", "items": { "type": "string" } },
+          "until": { "type": ["string", "null"] },
+          "why": { "type": "string" }
+        }
+      }
+    },
+    "decisions": {
+      "type": "array",
+      "description": "The new records of this change that cover one of its loosenings: what a reviewer is asked to read.",
+      "items": {
+        "type": "object",
+        "required": ["id", "ratchet", "by", "why", "until"],
+        "properties": {
+          "id": { "type": "string" },
+          "ratchet": { "type": ["string", "null"] },
+          "by": { "type": "string" },
+          "why": { "type": "string" },
+          "until": { "type": ["string", "null"] }
+        }
+      }
+    },
+    "behind": {
+      "type": "array",
+      "description": "With --tight, the ratchets whose lock does not state what is measured. Empty without --tight.",
+      "items": { "type": "string" }
+    }
+  },
+  "$defs": {
+    "value": {
+      "description": "A number, a sorted list of items (set), or an object of counts by key.",
+      "type": ["number", "array", "object"]
+    },
+    "worse": {
+      "type": "object",
+      "required": ["kind"],
+      "properties": {
+        "kind": { "enum": ["number", "count", "item"] },
+        "key": { "type": "string" },
+        "item": { "type": "string" },
+        "change": { "enum": ["added", "removed"] },
+        "lock": { "type": "number" },
+        "value": { "type": "number" }
+      }
+    },
+    "ratchet": {
+      "type": "object",
+      "required": ["type", "better", "why", "refs", "verdict", "lock", "measured", "difference", "expired", "not_searched"],
+      "properties": {
+        "type": { "enum": ["number", "counts", "set"] },
+        "better": { "enum": ["lower", "higher"] },
+        "why": { "type": "string" },
+        "refs": { "type": "array", "items": { "type": "string" } },
+        "verdict": { "enum": ["pass", "improved", "slipped"], "description": "improved: better than the lock, so `noback tighten` would move it." },
+        "lock": { "$ref": "#/$defs/value" },
+        "measured": { "$ref": "#/$defs/value" },
+        "difference": {
+          "description": "Null when the value equals the lock. A number (measured minus lock), { added, removed } for a set, or { key: { lock, measured } } for counts.",
+          "type": ["number", "object", "null"]
+        },
+        "moved": {
+          "type": "object",
+          "description": "Present only where counts moved out of deleted files: what those files held, and what the other files rose by.",
+          "required": ["freed", "taken"],
+          "properties": { "freed": { "type": "number" }, "taken": { "type": "number" } }
+        },
+        "expired": {
+          "type": "array",
+          "description": "Lapsed deviations this ratchet is still worse than.",
+          "items": {
+            "type": "object",
+            "required": ["id", "until", "from", "worse"],
+            "properties": {
+              "id": { "type": "string" },
+              "until": { "type": "string" },
+              "from": { "$ref": "#/$defs/value" },
+              "worse": { "type": "array", "items": { "$ref": "#/$defs/worse" } }
+            }
+          }
+        },
+        "not_searched": { "type": "array", "description": "Paths the globs reached and `match` did not search: submodules and links to directories.", "items": { "type": "string" } }
+      }
+    }
+  }
+}

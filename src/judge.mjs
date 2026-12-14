@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs';
+import { posix } from 'node:path';
 import { CONFIG_FILE, LOCK_FILE, emptyLock, parseConfig, parseLock } from './config.mjs';
 import { loadBaseDeviations, loadWorkingDeviations } from './deviations.mjs';
 import { fail } from './errors.mjs';
@@ -22,7 +23,7 @@ export function loadBaseState(root, base) {
   const commit = resolveCommit(root, ref, { exact });
   if (!isAncestorOfHead(root, commit)) {
     const shallow = isShallow(root) ? ' (this clone is shallow, so the history that would tell is missing: clone the full history)' : '';
-    fail(`the base "${ref}" is not an ancestor of HEAD: the branch is behind its base, merge the base first${shallow}`);
+    fail(`the base "${ref}" is not an ancestor of HEAD: the branch is behind its base (merge the base first), or its history was rewritten (pass the commit the branch now starts from)${shallow}`);
   }
   const configFile = showAt(root, commit, CONFIG_FILE);
   const lockFile = showAt(root, commit, LOCK_FILE);
@@ -45,6 +46,22 @@ export function assertJudgeReaches(root, base, working) {
   for (const glob of globs) {
     const matcher = compileGlob(glob);
     if (!paths.some((path) => matcher.test(path))) fail(`judge glob "${glob}" reaches no tracked file: a typo cannot switch the judge off`);
+  }
+  if (base?.config) assertNextJudge(root, base, working);
+}
+
+// What the change sets for the checks that come after it is held to the same rule now, in its own
+// tree: a new glob that reaches nothing, or a list of signers that is not there, would stop every later check.
+function assertNextJudge(root, base, working) {
+  const paths = trackedPaths(root);
+  const added = working.config.judge.filter((glob) => !base.config.judge.includes(glob));
+  for (const glob of added) {
+    const matcher = compileGlob(glob);
+    if (!paths.some((path) => matcher.test(path))) fail(`judge glob "${glob}", added by this change, reaches no tracked file: a typo cannot switch the judge off`);
+  }
+  const { mode, signers } = working.config.approval;
+  if (mode === 'signed' && !deepEqual(base.config.approval, working.config.approval) && !paths.includes(posix.normalize(signers))) {
+    fail(`approval.signers "${signers}", set by this change, is not a tracked file`);
   }
 }
 
@@ -91,15 +108,28 @@ function ratchetLoosenings(root, base, working) {
   return found;
 }
 
+// What makes the judge stricter is no loosening: a glob added to `judge` protects more files, and
+// from mode `record`, where anyone who commits can write a record, a list of signers only narrows who can.
 function settingLoosenings(base, working) {
   const found = [];
-  if (!deepEqual(base.config.approval, working.config.approval)) found.push(loosening('approval', 'the approval setting changed'));
-  if (!deepEqual(base.config.judge, working.config.judge)) found.push(loosening('judge', 'the judge globs changed'));
+  const before = base.config.approval;
+  const stricter = before.mode === 'record' && working.config.approval.mode === 'signed';
+  if (!deepEqual(before, working.config.approval) && !stricter) found.push(loosening('approval', 'the approval setting changed'));
+  const gone = base.config.judge.filter((glob) => !working.config.judge.includes(glob));
+  if (gone.length > 0) found.push(loosening('judge', `removed from the judge globs: ${gone.join(', ')}`));
   return found;
 }
 
+// The list of who may sign is part of the judge without being listed: a change that adds a key
+// to it would otherwise pass, and that key could sign the next loosening.
+function signersMatcher(config) {
+  if (config.approval.mode !== 'signed') return [];
+  const path = posix.normalize(config.approval.signers);
+  return [{ test: (candidate) => candidate === path }];
+}
+
 function judgeFileLoosenings(root, base) {
-  const regexes = base.config.judge.map(compileGlob);
+  const regexes = [...base.config.judge.map(compileGlob), ...signersMatcher(base.config)];
   if (regexes.length === 0) return [];
   const changed = changedSince(root, base.commit).filter((entry) => matchesAny(entry.path, regexes));
   if (changed.length === 0) return [];

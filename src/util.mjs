@@ -20,7 +20,8 @@ export const deepEqual = (a, b) => JSON.stringify(canonical(a)) === JSON.stringi
 
 export function parseJson(text, label) {
   try {
-    return JSON.parse(text);
+    // Some editors on Windows put a byte order mark in front: it is not part of the JSON.
+    return JSON.parse(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text);
   } catch (error) {
     throw new Error(`${label}: invalid JSON (${error.message})`, { cause: error });
   }

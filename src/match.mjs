@@ -69,11 +69,24 @@ function countAll(name, ratchet, root, paths) {
 // NB-07: matches in tracked files, no shell, no file skipped for its content.
 // A submodule is a gitlink, not a file, and a link to a directory is not a file either:
 // both are named, not searched, and not counted as files.
+// Noback's own files are never searched: a reason written in a record, or a pattern written in
+// the configuration, names the very thing a ratchet counts.
+const OWN_FILES = ['noback.json', 'noback.lock.json', '.noback/**'].map(compileGlob);
+
 export function matchFiles(name, ratchet, root) {
-  const globs = ratchet.match.in.map(compileGlob);
+  // A glob that starts with `!` leaves out what it matches, wherever it stands in the list.
+  const asked = ratchet.match.in.filter((glob) => !glob.startsWith('!'));
+  const wanted = asked.map(compileGlob);
+  const leftOut = ratchet.match.in.filter((glob) => glob.startsWith('!')).map((glob) => compileGlob(glob.slice(1)));
   const realRoot = realpathSync.native(root, { encoding: 'buffer' });
-  const reached = listTrackedEntries(root)
-    .filter((entry) => matchesAny(entry.path, globs))
+  const tracked = listTrackedEntries(root);
+  // Each glob on its own: one typo among several globs must not read as "nothing to find there".
+  const idle = asked.filter((glob, index) => !tracked.some((entry) => wanted[index].test(entry.path)));
+  if (idle.length > 0 && idle.length < asked.length) {
+    fail(`ratchet "${name}": the glob "${idle[0]}" reaches no tracked file (a glob takes **, * and ?, with no braces and no leading ./): fix it, or remove it from "in"`);
+  }
+  const reached = tracked
+    .filter((entry) => matchesAny(entry.path, wanted) && !matchesAny(entry.path, leftOut) && !matchesAny(entry.path, OWN_FILES))
     .map((entry) => ({ rel: entry.path, real: entry.mode === GITLINK_MODE ? null : resolveFile(name, root, realRoot, entry), isSubmodule: entry.mode === GITLINK_MODE }));
   const notSearched = reached.filter((file) => file.isSubmodule || file.real === LINKED_DIRECTORY).map((file) => file.rel);
   const linkedDirectories = reached.filter((file) => file.real === LINKED_DIRECTORY).map((file) => file.rel);

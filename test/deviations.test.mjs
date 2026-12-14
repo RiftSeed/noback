@@ -17,7 +17,8 @@ test('NB-19 deviate: writes a complete record and sets the lock to the measured 
   const { status } = cli(repo, ['deviate', 'n', '--why', REASON, '--until', '2099-01-01', '--refs', 'REQ-1,REQ-2']);
   assert.equal(status, 0);
   const [record] = records(repo);
-  assert.deepEqual(Object.keys(record).sort(), ['at', 'by', 'covers', 'from', 'id', 'ratchet', 'refs', 'repo', 'to', 'until', 'why']);
+  assert.deepEqual(Object.keys(record).sort(), ['at', 'by', 'covers', 'from', 'id', 'ratchet', 'refs', 'repo', 'to', 'until', 'version', 'why']);
+  assert.equal(record.version, 1);
   assert.equal(record.ratchet, 'n');
   assert.equal(record.from, 3);
   assert.equal(record.to, 5);
@@ -63,13 +64,13 @@ const removedRatchetRepo = () => {
         n: ratchet({ type: 'number', better: 'lower', run: 'cat value.txt' }),
         t: ratchet({ type: 'number', better: 'lower', run: 'echo 1' }),
       },
-      { judge: ['scripts/measure/**'] },
+      { judge: ['scripts/measure/**', 'value.txt'] },
     ),
     'noback.lock.json': lockOf({ n: 3, t: 1 }),
   });
   write(repo, 'noback.json', config(
     { n: ratchet({ type: 'number', better: 'lower', run: 'cat value.txt', timeout: 9 }) },
-    { judge: ['scripts/measure/**'], approval: { mode: 'signed', signers: 'allowed_signers' } },
+    { judge: ['scripts/measure/**'] },
   ));
   write(repo, 'scripts/measure/x.mjs', 'two\n');
   return repo;
@@ -84,7 +85,7 @@ test('NB-20 deviate --judge: one record covers every loosening that is not a loc
   assert.equal(all.length, 1);
   assert.deepEqual(
     all[0].covers.map((entry) => entry.item),
-    ['approval', 'judge:scripts/measure/x.mjs', 'ratchet-changed:n', 'ratchet-removed:t'],
+    ['judge', 'judge:scripts/measure/x.mjs', 'ratchet-changed:n', 'ratchet-removed:t'],
   );
   assert.equal(all[0].ratchet, null);
   assert.equal(all[0].why, 'restructure of the measures');
@@ -147,7 +148,7 @@ test('NB-21 covered: a record that already exists in the base covers nothing new
 
 test('NB-22 expiry: a lapsed deviation whose ratchet is still worse breaks it and names the record', () => {
   const repo = numberRepo({ value: 5, lock: 3 });
-  cli(repo, ['deviate', 'n', '--why', REASON, '--until', '2026-01-01']);
+  cli(repo, ['deviate', 'n', '--why', REASON, '--until', '2026-01-01'], { env: { NOBACK_TODAY: '2025-12-01' } });
   const [record] = records(repo);
   const early = cli(repo, ['check'], { env: { NOBACK_TODAY: '2026-01-01' } });
   assert.equal(early.status, 0, 'the last day still counts');

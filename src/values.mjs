@@ -116,13 +116,15 @@ function worseCounts(better, value, lock, gone) {
   return moved && moved.taken >= moved.freed ? falls.filter((e) => !gone.has(e.key)) : falls;
 }
 
+// One lookup table per comparison: a list of fifty thousand test titles must not cost a scan per item.
+const notIn = (items, other) => {
+  const known = new Set(other);
+  return items.filter((item) => !known.has(item));
+};
+
 function worseSet(better, value, lock) {
-  if (better === 'lower') {
-    const added = value.filter((item) => !lock.includes(item));
-    return added.map((item) => ({ kind: 'item', item, change: 'added' }));
-  }
-  const removed = lock.filter((item) => !value.includes(item));
-  return removed.map((item) => ({ kind: 'item', item, change: 'removed' }));
+  if (better === 'lower') return notIn(value, lock).map((item) => ({ kind: 'item', item, change: 'added' }));
+  return notIn(lock, value).map((item) => ({ kind: 'item', item, change: 'removed' }));
 }
 
 // NB-04, NB-05: what got worse, empty when the ratchet holds.
@@ -142,10 +144,19 @@ export function difference(type, value, lock) {
   if (isSame(value, lock)) return null;
   if (type === 'number') return value - lock;
   if (type === 'set') {
-    const added = value.filter((item) => !lock.includes(item));
-    return { added, removed: lock.filter((item) => !value.includes(item)) };
+    return { added: notIn(value, lock), removed: notIn(lock, value) };
   }
   const keys = sortedUnique([...Object.keys(value), ...Object.keys(lock)]);
   const changed = keys.filter((key) => own(value, key) !== own(lock, key));
   return Object.fromEntries(changed.map((key) => [key, { lock: own(lock, key), measured: own(value, key) }]));
+}
+
+// For a record without an end date: only what the decision changed. The whole values of a long
+// list would make every record as long as the list, and nothing reads them back.
+export function onlyChanged(type, from, to) {
+  if (type === 'number' || from === null) return { from, to };
+  if (type === 'set') return { from: notIn(from, to), to: notIn(to, from) };
+  const keys = sortedUnique([...Object.keys(from), ...Object.keys(to)]).filter((key) => own(from, key) !== own(to, key));
+  const pick = (counts) => Object.fromEntries(keys.filter((key) => own(counts, key) > 0).map((key) => [key, counts[key]]));
+  return { from: pick(from), to: pick(to) };
 }

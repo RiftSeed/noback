@@ -1,8 +1,8 @@
 # Attacks
 
-Before its first release Noback went through three hostile reviews, a re-attack of the last fixes, and a last independent review after a field test on real projects. Each reviewer played a coding agent that wants CI green without doing the work, and controlled the whole commit under review. This file lists every way in that was found, and the requirement and tests that now close it. It also lists what was tried and held, and what is still open by design.
+Before its first release Noback went through three hostile reviews, a re-attack of the last fixes, an independent review after a field test on real projects, and a release board of four reviewers (architecture, quality, release management, and a sceptic of the whole idea). Each reviewer played a coding agent that wants CI green without doing the work, and controlled the whole commit under review. This file lists every way in that was found, and the requirement and tests that now close it. It also lists what was tried and held, and what is still open by design.
 
-A new way in is the most useful report this project can receive. Open an issue with the commands that reproduce it.
+A new way in is the most useful report this project can receive. Report it in private, as [SECURITY.md](SECURITY.md) says, with the commands that reproduce it.
 
 ## Found and closed
 
@@ -23,6 +23,14 @@ A new way in is the most useful report this project can receive. Open an issue w
 | A record made against an older lock | The record did not state what it replaced | NB-33 |
 | A record brought from another repository | Same signers, same content, different project | NB-35 |
 | History of another repository merged in | The repository identity came from the change | NB-35 |
+| A key added to the list of signers | The change passed, and the new key could sign the next loosening | NB-23 |
+| A record written by the agent that was told to make the check pass | In mode `record` the check passed with nothing to tell a reviewer | NB-21, and the first limit on who decides |
+| A test deleted or commented out | The starter ratchets counted only tests switched off | NB-14 |
+| A test added and never locked, removed later | A value better than the lock was not held | NB-41 |
+| The tool installed by the change judging the change | The documented CI recipe ran the copy in `node_modules` | README, "In CI" |
+| A decision whose reason names a suppression | The record itself was counted, and the fix it printed led nowhere | NB-07 |
+| A typo in one glob among several | The ratchet measured less than it said, in silence | NB-07 |
+| A checkout that converts line endings | Every record looked altered, and a record on the judge covered nothing elsewhere | NB-18 |
 | No base, an empty base, the change as its own base | The change judged itself | NB-32 |
 | A branch behind its base | The change was judged by old rules | NB-15 |
 | A tag named like the base branch | The tag was read instead of the branch | NB-15 |

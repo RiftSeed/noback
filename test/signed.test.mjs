@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { cli, commitAll, config, git, lockOf, makeRepo, tmp, write, ratchet } from './helpers.mjs';
 
@@ -33,6 +33,17 @@ function signedRepo(key, principal = 'dev@example.com', files = {}) {
 }
 
 const records = (repo) => readdirSync(join(repo, '.noback/deviations'));
+
+// `deviate` refuses to write an unsigned record in mode signed. One still reaches a check when it
+// is written by hand or under an older configuration: this writes it under mode record.
+function deviateUnsigned(repo, name) {
+  const path = join(repo, 'noback.json');
+  const text = readFileSync(path, 'utf8');
+  write(repo, 'noback.json', { ...JSON.parse(text), approval: { mode: 'record' } });
+  const made = cli(repo, ['deviate', name, '--why', REASON]);
+  write(repo, 'noback.json', JSON.parse(text));
+  return made;
+}
 const verdict = (repo) => cli(repo, ['check', '--base', 'main']);
 
 test('NB-23 signed: a record with a valid signature covers the loosening', () => {
@@ -49,10 +60,15 @@ test('NB-23 signed: a record with a valid signature covers the loosening', () =>
 test('NB-23 signed: a record without a signature does not cover the loosening', () => {
   const key = makeKey(tmp(), 'key');
   const repo = signedRepo(key);
-  assert.equal(cli(repo, ['deviate', 'n', '--why', REASON]).status, 0);
+  const refused = cli(repo, ['deviate', 'n', '--why', REASON]);
+  assert.equal(refused.status, 2);
+  assert.match(refused.stderr, /accepts only signed records .*: add --sign --key <your SSH private key>, listed in allowed_signers/);
+  assert.equal(existsSync(join(repo, '.noback/deviations')), false, 'a refused deviate writes nothing');
+  assert.equal(deviateUnsigned(repo, 'n').status, 0);
   const { status, stdout } = verdict(repo);
   assert.equal(status, 1);
   assert.match(stdout, /loosening not covered: lock:n/);
+  assert.match(stdout, /! deviation record \S+ is invalid and covers nothing: it has no valid signature by a key listed in allowed_signers at the base \(sign it: ssh-keygen -Y sign -f <key> -n noback \S+\)/);
 });
 
 test('NB-23 signed: a signature from a key that is not a signer is refused', () => {
@@ -107,7 +123,7 @@ test('NB-23 signed: a signers file missing from the base is an error', () => {
     'noback.lock.json': lockOf({ n: 3 }),
   });
   write(orphan, 'value.txt', '5\n');
-  cli(orphan, ['deviate', 'n', '--why', REASON]);
+  deviateUnsigned(orphan, 'n');
   assert.equal(verdict(orphan).status, 2);
 });
 
@@ -164,7 +180,7 @@ test('NB-23 signers path: a path with a .. segment or an absolute path is refuse
       'noback.lock.json': lockOf({ n: 3 }),
     });
     write(repo, 'value.txt', '5\n');
-    cli(repo, ['deviate', 'n', '--why', REASON]);
+    deviateUnsigned(repo, 'n');
     const { status, stderr } = verdict(repo);
     assert.equal(status, 2, signers);
     assert.match(stderr, /inside the repository/);
@@ -206,4 +222,57 @@ test('NB-35 signed: a record and its signature copied to another repository cove
   assert.equal(status, 1, stdout);
   assert.match(stdout, /loosening not covered: lock:n/);
   assert.match(stdout, /is invalid and covers nothing: .*repository/);
+});
+
+// A base in mode signed with nothing slipping: only the list of signers changes.
+function addsASigner(dir) {
+  const trusted = makeKey(dir, 'trusted');
+  const added = makeKey(dir, 'added');
+  const repo = signedRepo(trusted);
+  write(repo, 'value.txt', '3\n');
+  write(repo, 'allowed_signers', signerLine('dev@example.com', trusted) + signerLine('dev@example.com', added));
+  return { repo, trusted, added };
+}
+
+test('NB-23 signers: a change that adds a key to the list of signers is a loosening', () => {
+  const { repo } = addsASigner(tmp());
+  const { status, stdout } = verdict(repo);
+  assert.equal(status, 1);
+  assert.match(stdout, /loosening not covered: judge:allowed_signers/);
+  assert.match(stdout, /judge file changed: allowed_signers/);
+});
+
+test('NB-23 signers: the new key cannot accept its own arrival, a key of the base can', () => {
+  const { repo, trusted, added } = addsASigner(tmp());
+  const why = 'a second maintainer may sign from now on';
+  const byNewKey = cli(repo, ['deviate', '--judge', '--base', 'main', '--why', why, '--sign', '--key', added.path]);
+  assert.equal(byNewKey.status, 0, byNewKey.stderr);
+  assert.equal(verdict(repo).status, 1);
+  for (const name of records(repo)) rmSync(join(repo, '.noback/deviations', name));
+  const byTrusted = cli(repo, ['deviate', '--judge', '--base', 'main', '--why', why, '--sign', '--key', trusted.path]);
+  assert.equal(byTrusted.status, 0, byTrusted.stderr);
+  const { status, stdout } = verdict(repo);
+  assert.equal(status, 0, stdout);
+  assert.match(stdout, /loosening judge:allowed_signers covered by/);
+});
+
+test('NB-23 signers: deviate asks for a signature when the judge accepts only signed records', () => {
+  const { repo } = addsASigner(tmp());
+  const { status, stderr } = cli(repo, ['deviate', '--judge', '--base', 'main', '--why', 'a second maintainer may sign']);
+  assert.equal(status, 2);
+  assert.match(stderr, /add --sign --key <your SSH private key>/);
+  assert.equal(existsSync(join(repo, '.noback/deviations')), false);
+});
+
+test('NB-20 deviate --judge: leaving mode signed is a loosening that a signed record covers', () => {
+  const key = makeKey(tmp(), 'key');
+  const repo = signedRepo(key);
+  write(repo, 'value.txt', '3\n');
+  write(repo, 'noback.json', config({ n: ratchet({ type: 'number', better: 'lower', run: 'cat value.txt' }) }, { approval: { mode: 'record' } }));
+  assert.match(verdict(repo).stdout, /loosening not covered: approval/);
+  const made = cli(repo, ['deviate', '--judge', '--base', 'main', '--why', 'signatures are dropped here', '--sign', '--key', key.path]);
+  assert.equal(made.status, 0, made.stderr);
+  const record = JSON.parse(readFileSync(join(repo, '.noback/deviations', records(repo).find((name) => name.endsWith('.json'))), 'utf8'));
+  assert.deepEqual(record.covers.map((entry) => entry.item), ['approval']);
+  assert.equal(verdict(repo).status, 0);
 });

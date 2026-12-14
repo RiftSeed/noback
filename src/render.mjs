@@ -50,29 +50,34 @@ const expiredLines = (ratchet) => ratchet.expired.flatMap((item) => {
 });
 
 const deviateCommand = (target) => `noback deviate ${esc(target)} --why "..."`;
+// Mode `record` cannot stop an agent from writing the record. It can say whose decision this is.
+const ASK_FIRST = '        (an AI agent asks the person first: this is not its decision to take)';
 
 function slippedBlock(ratchet, color) {
   const lines = [`${bad(color)} ${esc(ratchet.name)}`, ...entryLines(ratchet), ...expiredLines(ratchet), `  why   ${esc(ratchet.why)}`];
   if (ratchet.refs.length > 0) lines.push(`  refs  ${esc(ratchet.refs.join(', '))}`);
-  lines.push(`  fix   Undo it, or record a decision: ${deviateCommand(ratchet.name)}`);
+  lines.push(`  fix   Undo it. Or a person accepts it, on record: ${deviateCommand(ratchet.name)}`, ASK_FIRST);
   return lines.join('\n');
 }
 
 function looseningFix(loosening) {
   if (!loosening.coverable) return 'Restore the file as it is in the base: deviation records are append-only';
   const target = loosening.key.startsWith('lock:') ? loosening.key.slice(5) : '--judge --base <ref>';
-  return `Restore it, or record a decision: ${deviateCommand(target)}`;
+  return `Restore it. Or a person accepts it, on record: ${deviateCommand(target)}\n${ASK_FIRST}`;
 }
 
 const uncoveredBlock = (loosening, color) => [
   `${bad(color)} loosening not covered: ${esc(loosening.key)}`,
   `  ${esc(loosening.message)}`,
-  ...loosening.refused.map((entry) => `  record ${esc(entry.id)} covers nothing: ${entry.reason}`),
+  ...loosening.refused.map((entry) => `  record ${esc(entry.id)} covers nothing: ${entry.reason}; delete it and record the decision again`),
   `  fix   ${looseningFix(loosening)}`,
 ].join('\n');
 
 const invalidLine = (entry) => `! deviation record ${esc(entry.path)} is invalid and covers nothing: ${esc(entry.reason)}`;
 const IMPROVED = `${GAP}improved: run noback tighten`;
+// The total is the same and it sits under other keys: nothing improved, and the lock names what moved.
+const RESTATE = `${GAP}same total, elsewhere: run noback tighten`;
+
 
 // One line for a value: a number, the size of a set, or a total and where it sits.
 // Only a `match` ratchet is known to have files for keys (NB-39).
@@ -97,11 +102,15 @@ function passDetail(ratchet) {
   }
   const amount = movedAmount(ratchet.moved);
   const moved = amount > 0 ? `, ${amount} moved from deleted files` : '';
-  return `${brief('counts', ratchet.measured, ratchet.fileKeys)}${moved}${improved ? IMPROVED : ''}`;
+  const next = improved ? IMPROVED : ratchet.difference !== null ? RESTATE : '';
+  return `${brief('counts', ratchet.measured, ratchet.fileKeys)}${moved}${next}`;
 }
 
 function summaryLine(result, slipped, uncovered) {
   const count = result.ratchets.length;
+  if (slipped.length === 0 && uncovered.length === 0 && result.behind.length > 0) {
+    return `noback: no ratchet slipped, and the lock is behind on ${result.behind.length} of ${plural(count, 'ratchet')}`;
+  }
   if (slipped.length === 0 && uncovered.length === 0) {
     return `noback: all ${plural(count, 'ratchet')} ${count === 1 ? 'holds' : 'hold'}`;
   }
@@ -128,6 +137,13 @@ function notSearchedNotes(ratchets) {
   return [...lines].map(([text, names]) => `note  ${names.join(', ')}: ${text}`);
 }
 
+// A command that breaks without a failing exit status prints nothing, and nothing is the best
+// value a `lower` ratchet can have. It passes; it must not pass unseen.
+function emptiedNotes(ratchets) {
+  const emptied = ratchets.filter((ratchet) => ratchet.emptied);
+  return emptied.map((ratchet) => `note  ${esc(ratchet.name)}: the command printed nothing, and the lock holds ${brief(ratchet.type, ratchet.lock, false)}: check that it still measures`);
+}
+
 export function renderHuman(result, { color }) {
   const slipped = result.ratchets.filter((ratchet) => ratchet.verdict === 'slipped');
   const passing = result.ratchets.filter((ratchet) => ratchet.verdict !== 'slipped');
@@ -135,10 +151,18 @@ export function renderHuman(result, { color }) {
   const width = Math.max(0, ...passing.map((ratchet) => esc(ratchet.name).length));
   const holding = [
     ...result.loosenings.filter((l) => l.covered)
-      .map((l) => `${good(color)} loosening ${esc(l.key)} covered by ${esc(l.covered_by)}`),
+      .map((l) => `${good(color)} loosening ${esc(l.key)} covered by ${l.records.map(esc).join(', then ')}`),
     ...passing.map((ratchet) => `${good(color)} ${esc(ratchet.name).padEnd(width)}${GAP}${passDetail(ratchet)}`),
   ];
-  const notes = notSearchedNotes(result.ratchets);
+  const notes = [...notSearchedNotes(result.ratchets), ...emptiedNotes(result.ratchets)];
+  // NB-41
+  const behind = result.behind.map((name) => [
+    `${bad(color)} ${esc(name)}`,
+    '    the lock does not state what is measured now',
+    '  fix   run noback tighten and commit noback.lock.json (asked by --tight)',
+  ].join('\n'));
+  // A decision that arrives with the change is shown to whoever reviews it, never only counted as a pass.
+  const decisions = result.decisions.map((item) => `decision in this change: ${esc(item.id)} on ${item.ratchet ? esc(item.ratchet) : 'the judge'}, by ${esc(item.by)}${item.until ? `, until ${item.until}` : ''}: ${esc(item.why)}`);
   // NB-40: a deviation with an end date is a deadline, so it is shown until it lapses.
   const dated = result.deviations.filter((item) => item.until !== null && item.until !== undefined)
     .map((item) => `note  deviation ${esc(item.id)} on ${item.ratchet ? esc(item.ratchet) : 'the judge'} ends on ${item.until}: ${esc(item.why)}`);
@@ -147,7 +171,9 @@ export function renderHuman(result, { color }) {
     summaryLine(result, slipped, uncovered),
     ...slipped.map((ratchet) => slippedBlock(ratchet, color)),
     ...uncovered.map((l) => uncoveredBlock(l, color)),
+    ...behind,
     ...result.invalid.map(invalidLine),
+    ...(decisions.length > 0 ? [decisions.join('\n')] : []),
     ...(holding.length > 0 ? [holding.join('\n')] : []),
     ...(notes.length > 0 ? [notes.join('\n')] : []),
   ];

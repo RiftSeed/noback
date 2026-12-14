@@ -2,7 +2,7 @@
 
 **What got better does not go back.**
 
-The screw that moves an aircraft's flaps carries a no-back: a brake that lets the motor drive the surface and stops the air from pushing it back. Noback is the same part for a codebase. Work moves it forward; pressure cannot move it back.
+The screw that moves an aircraft's flaps carries a no-back: a brake that lets the motor drive the surface and stops the air from pushing it back. Noback is that brake for a codebase. Work moves it forward; pressure does not move it back without a decision that everyone can see.
 
 ## The problem
 
@@ -14,118 +14,95 @@ Noback turns the things you do not want to get worse into **ratchets**. A ratche
 
 ## Sixty seconds
 
+Noback needs Node 22 or later and git. Nothing else: no service, no account, no dependencies.
+
 ```
-npx noback init      # writes noback.json with two starter ratchets, and locks them
-npx noback check     # run it in CI on every change
+npx noback init
 ```
 
-`init` measures the repository as it is today and tells you what it found:
+`init` measures the repository as it is today, writes two files and tells you what it found:
 
 ```
 wrote noback.json and noback.lock.json
 
-  skipped-tests   3 in 2 files
-  suppressions    12 in 5 files
+  skipped-tests   1 in 1 file
+  suppressions    2 in 1 file
+  tests           2
 
+These three stop a silenced warning, a test switched off and a test removed.
+They are text searches: adjust the patterns and the "in" globs to your project.
 next: commit both files, then run "noback check --base <your main branch>" on every change
 ```
 
-From that moment a change that adds one more is stopped, and says where:
+Commit the two files. From that moment a change that silences one more warning and deletes a test is stopped, and the check says where:
 
 ```
-noback: 1 of 3 ratchets slipped
+$ npx noback check --base main
+noback: 2 of 3 ratchets slipped
 
 ✖ suppressions
-    src/cart/total.ts   0 → 1
+    src/total.ts   0 → 1
   why   A suppression hides a problem instead of fixing it.
-  refs  REQ-7
-  fix   Undo it, or record a decision: noback deviate suppressions --why "..."
+  fix   Undo it. Or a person accepts it, on record: noback deviate suppressions --why "..."
+        (an AI agent asks the person first: this is not its decision to take)
 
-✔ page-weight-kb   487 ≤ 500   improved: run noback tighten
-✔ tests            4 items, 1 added
+✖ tests
+    2 → 1
+  why   A test may be added or moved, never removed without a decision.
+  fix   Undo it. Or a person accepts it, on record: noback deviate tests --why "..."
+        (an AI agent asks the person first: this is not its decision to take)
+
+✔ skipped-tests   1 in 1 file
 ```
 
-No service, no account, no dependencies. Two files in your repository.
+Exit status: 0 when everything holds, 1 when something went back, 2 for any error.
 
-## Install
+## Who can take a step back
 
-Noback needs Node 22 or later and git. It has no dependencies, and it is tested on Linux, macOS and Windows.
+Sometimes a number has to get worse. Noback makes sure that step is never silent. Who may take it is your choice, at three levels.
 
-```
-npm install --save-dev noback    # or use npx, as above, without installing
-```
-
-In any CI system, clone the full history (many systems clone only the last commit unless told otherwise), fetch the main branch, and run the check before any step that runs code of the change:
-
-```
-git fetch origin main
-npx noback check --base origin/main
-```
-
-A `run` measure is started by the system shell (`sh`, or `cmd.exe` on Windows). Write it as `node scripts/measure/x.mjs` and it runs the same on every machine.
-
-On GitHub there is an action that does this: see [A change cannot edit its own judge](#a-change-cannot-edit-its-own-judge).
-
-## Three shapes, one rule
-
-A measurement is any command that prints a value, or a built-in pattern match that needs no shell. A value has one of three shapes.
-
-| Shape | Example | "One direction" means |
+| Level | Who can accept a step back | What it takes |
 |---|---|---|
-| `number` | page weight, build time budget, open TODOs | never above (or never below) the lock |
-| `counts` | suppressions per file, lint errors per rule | never above the lock for any key, so a problem cannot be moved to another file; a file that is renamed, merged into another, or split into new ones is not a slip |
-| `set` | the list of tests, the list of skipped tests | items may only be added (or only removed) |
+| `record`, the default | Anyone who can commit, an AI agent included | Nothing. The decision is a file in the change. The check names it with its author and its reason, and on GitHub it puts a warning on that file in the pull request. |
+| Review | The people you name | One line of `CODEOWNERS` and a branch rule that requires their review. |
+| `signed` | The holders of the keys you list | A record counts only with an SSH signature from a listed key. |
+
+In the default mode an agent told to make the check pass can write the record itself. What it cannot do is hide it: nothing gets worse without a file that says who accepted it and why. To make sure a person decides, use one of the other two levels.
+
+**Review.** Every step back needs a file under `.noback/`, so one line puts a person on all of them. On GitHub:
+
+```
+# .github/CODEOWNERS
+/.noback/   @your-name
+/.github/   @your-name
+```
+
+Then require a review from code owners in the rules of your main branch.
+
+**Signed.** List who may sign, in the format of an OpenSSH `allowed_signers` file, and say so in `noback.json`:
+
+```
+# .noback/allowed_signers
+you@example.com namespaces="noback" ssh-ed25519 AAAAC3...
+```
 
 ```json
-{
-  "version": 1,
-  "ratchets": {
-    "suppressions": {
-      "type": "counts",
-      "better": "lower",
-      "match": { "pattern": "eslint-disable|@ts-ignore", "in": ["src/**"] },
-      "why": "A suppression hides a problem instead of fixing it.",
-      "refs": ["REQ-7"]
-    },
-    "tests": {
-      "type": "set",
-      "better": "higher",
-      "run": "node scripts/measure/list-tests.mjs",
-      "why": "A test may be added, never silently removed."
-    },
-    "page-weight-kb": {
-      "type": "number",
-      "better": "lower",
-      "run": "node scripts/measure/page-weight.mjs",
-      "why": "Heavier pages load slowly on phones."
-    }
-  }
-}
+"approval": { "mode": "signed", "signers": ".noback/allowed_signers" }
 ```
 
-Every ratchet must say `why`. A rule nobody can explain is the first one to be switched off.
-
-The locked values live in `noback.lock.json`, written by `noback tighten`. It only ever moves a lock in the better direction.
-
-## A change cannot edit its own judge
-
-The obvious way around a check is to change the check. So in CI Noback reads its configuration, its lock and its deviation records **from the base branch**, not from the change under review.
+A step back is then accepted with a key:
 
 ```
-npx noback check --base origin/main
+npx noback deviate suppressions --why "The type of the price list is fixed in the next change" --sign --key ~/.ssh/id_ed25519
 ```
 
-The change is still measured. But if it removes a ratchet, rewrites a measure, weakens a lock or touches a file you listed as part of the judge, that is reported as a **loosening**, and the check fails until a person has accepted it. The base must be an ancestor of the change: a branch that is behind its base is asked to merge the base first.
+The email in the signers file is the one of your git identity. Keep the key behind a passphrase or on a hardware token, and no agent can sign. Adding a key to the list later is itself a step back, which only a key already listed can accept.
 
-```
-noback: 2 of 3 ratchets slipped, 1 loosening not covered
+## In CI
 
-✖ loosening not covered: lock:suppressions
-  the lock entry is weaker than in the base
-  fix   Restore it, or record a decision: noback deviate suppressions --why "..."
-```
+The check must run from a copy of Noback the change cannot edit, and before any step that runs code of the change (an install, a build, the tests).
 
-In CI, a run with no base fails instead of passing quietly. On GitHub the action takes the base from the pull request, and runs a released copy of the tool that the change cannot touch:
+On GitHub, the action does both:
 
 ```yaml
 - uses: actions/checkout@v7
@@ -137,23 +114,161 @@ In CI, a run with no base fails instead of passing quietly. On GitHub the action
   with: { report: noback-report.json }
 ```
 
-## Loosening is a decision, and it leaves a record
-
-Sometimes a number has to get worse: a feature that is worth its weight, a test that tested the wrong thing. Safety-critical standards call this a *deviation*: allowed, as long as someone answers for it.
+In any other CI system, clone the full history, fetch the main branch by its full name, and install a released copy outside the checkout:
 
 ```
-npx noback deviate page-weight-kb --why "Offline maps ship in this release" --until 2027-03-01
+git fetch origin +refs/heads/main:refs/remotes/origin/main
+npm install --global noback@0.1.0
+noback check --base origin/main
 ```
 
-This writes a small record (who, when, from, to, why) next to the code and moves the lock. With `--until`, the old lock comes back on that date: the debt is tracked instead of forgotten.
+Do not run the copy in the project's `node_modules` in CI: the change installs it, from files the change can edit. A global install does not read the project's `.npmrc`. `npx noback` and a dev dependency (`npm install --save-dev noback`) are for your own machine.
+
+In CI a check with no base fails instead of passing quietly.
+
+## Three shapes, one rule
+
+A measurement is a built-in text search that needs no shell (`match`), or any command that prints a value (`run`). A value has one of three shapes.
+
+| Shape | Example | "One direction" means |
+|---|---|---|
+| `number` | the count of tests, a page weight, a coverage percentage | never above (or never below) the lock |
+| `counts` | suppressions per file, lint errors per rule | never above the lock for any key, so a problem cannot be moved to another file; a file that is renamed, merged into another, or split into new ones is not a slip |
+| `set` | the list of dependencies, the list of tests by name | items may only be removed (or only added) |
+
+Every ratchet must say `why`. A rule nobody can explain is the first one to be switched off.
+
+The locked values live in `noback.lock.json`, written by `noback tighten`. It only ever moves a lock in the better direction.
+
+A `match` ratchet reads the files git tracks: `git add` a new file before the check. Its `in` globs take `**`, `*` and `?` (no braces), every one of them must reach a file, and a glob that starts with `!` leaves files out:
+
+```json
+"match": { "pattern": "TODO", "in": ["src/**", "!src/generated/**"] }
+```
+
+## Your own ratchet
+
+Anything a command can print can be held. Here the list of dependencies may only shrink, so a new one is a decision. The measure prints one name per line:
+
+```js
+// scripts/measure/dependencies.mjs
+import { readFileSync } from 'node:fs';
+
+const { dependencies = {} } = JSON.parse(readFileSync('package.json', 'utf8'));
+for (const name of Object.keys(dependencies)) console.log(name);
+```
+
+Add the ratchet to `noback.json`, and list the script under `judge`, so that editing the measure is itself a step back:
+
+```json
+"judge": ["scripts/measure/**"],
+"ratchets": {
+  "dependencies": {
+    "type": "set",
+    "better": "lower",
+    "run": "node scripts/measure/dependencies.mjs",
+    "why": "A new dependency is code nobody here has read."
+  }
+}
+```
+
+Lock it at what it measures today, and commit:
+
+```
+git add scripts/measure/dependencies.mjs noback.json
+npx noback tighten
+git add noback.lock.json
+git commit -m "Hold the list of dependencies"
+```
+
+A change that adds a dependency now stops with `+ left-pad   not in the lock`.
+
+A `run` command is started by the system shell (`sh`, or `cmd.exe` on Windows). Write it as `node scripts/measure/x.mjs` and it runs the same on every machine. It must print the same value every time it runs on the same code.
+
+## What the starter stops, and what it does not
+
+| Shortcut | Stopped by |
+|---|---|
+| A comment that silences a linter, a type checker or a compiler warning | `suppressions` |
+| A test switched off or marked todo | `skipped-tests` |
+| A test deleted or commented out | `tests` |
+| A lint rule switched off, or a threshold lowered, in a configuration file | Not by the starter. List the file under `judge`: `"judge": ["eslint.config.js", "vitest.config.ts"]` |
+| A test emptied, or switched off in a way the patterns do not spell | Not by a text search |
+
+The three patterns know the common spellings in JavaScript, TypeScript, Python, Go, Rust, Java and Ruby. They leave out vendored code, minified files, lock files of package managers and prose. Noback's own files are never searched, so a reason that names a suppression is not counted as one. Open `noback.json` and adjust them: it is your file.
+
+`tests` counts test declarations, so it sees a test that goes away, not which one. To hold the tests by name, replace it with a `set` fed by your test runner:
+
+| Runner | `run` |
+|---|---|
+| Vitest | `npx vitest list` |
+| pytest | `python -m pytest --collect-only -q \| grep "::"` |
+| Go | `go test -list ".*" ./... \| grep "^Test"` |
+
+```json
+"tests": { "type": "set", "better": "higher", "run": "npx vitest list", "why": "A test may be added, never removed without a decision." }
+```
+
+With names, a renamed test is one test removed and one added: it needs a record. A test runner loads the test files of the change, so this measure runs code of the change (see the limits below).
+
+## A change cannot edit its own judge
+
+The obvious way around a check is to change the check. So with `--base` Noback reads its configuration, its lock and its records **from the base branch**, not from the change under review.
+
+The change is still measured. But if it removes a ratchet, rewrites a measure, weakens a lock or touches a file you listed under `judge`, that is reported as a **loosening**, and the check fails until it is accepted on record:
+
+```
+✖ loosening not covered: lock:suppressions
+  the lock entry is weaker than in the base
+  fix   Restore it. Or a person accepts it, on record: noback deviate suppressions --why "..."
+        (an AI agent asks the person first: this is not its decision to take)
+```
+
+Any edit to a file under `judge` counts, a stricter one included: Noback cannot tell a better measure from a weaker one. What only adds protection needs no record: a new ratchet, a glob added to `judge`, a tighter lock, the move from `record` to `signed`.
+
+The base must be an ancestor of the change: a branch that is behind its base is asked to merge the base first.
+
+## A step back leaves a record
+
+Safety-critical standards call an accepted exception a *deviation*: allowed, as long as someone answers for it.
+
+```
+npx noback deviate suppressions --why "The type of the price list is fixed in the next change" --until 2027-03-01
+```
+
+This writes a record (who, when, from, to, why) next to the code and moves the lock. Commit both with the change. With `--until`, the old value is due again the day after that date: the debt is tracked instead of forgotten. If more time is needed, the same command on that day writes a renewal, which is a decision like the first.
+
+The next check passes, and it shows the decision to whoever reviews the change:
+
+```
+decision in this change: 20261214-suppressions-6d97a20f on suppressions, by Dev <dev@example.com>, until 2027-03-01: The type of the price list is fixed in the next change
+```
 
 A record states what it replaced and what it accepted, both by digest, and the repository it was written for. It cannot be copied to another value, another moment or another repository, and it covers nothing once either side changes. Records are append-only: a change that edits or deletes one fails.
 
-For a stronger guarantee, set approval to `signed`. A deviation then counts only if it carries an SSH signature from a key you listed. Keep that key behind a passphrase or on a hardware token, and no agent can approve its own loosening.
+A change to the judge itself (a ratchet removed, a measure rewritten) is accepted with `noback deviate --judge --base main --why "..."`.
+
+## Keeping the lock exact
+
+A value better than the lock passes, and until the lock moves that improvement is not held: a test added today could be removed tomorrow without a stop. `noback tighten` moves the lock. To make that a rule, add `--tight` in CI:
+
+```
+noback check --base origin/main --tight
+```
+
+The check then also fails when the lock does not state exactly what is measured, and says to run `noback tighten` and commit the lock. The price is one more file in most changes.
+
+Two branches that both moved the lock meet in a merge conflict. Take the lock of the branch you merge into, then let Noback restate it:
+
+```
+git checkout origin/main -- noback.lock.json
+npx noback tighten
+git add noback.lock.json
+```
 
 ## Evidence
 
-`noback check --report run.json` writes what was measured, against which lock, at which commit, with which deviations in force. Keep it as a build artifact and you can show later what was checked and who accepted each exception.
+`noback check --report run.json` writes what was measured, against which lock, at which commit, with which records in force and which decisions the change brings. Keep it as a build artifact and you can show later what was checked and who accepted each exception. `--json` prints the same to stdout. The format is described by a JSON Schema, [schema/noback.report.1.json](schema/noback.report.1.json).
 
 ## It fails closed
 
@@ -173,7 +288,11 @@ The line to remember: a `match` ratchet runs no code of the change, so the chang
 - A record signed for one repository is valid in another that shares its first commit (a fork) and lists the same signer.
 - GitHub reports the base of a pull request as it was when the pull request was last updated. A lock tightened on the base branch after that moment judges the next update, not this one.
 - It cannot stop someone who can edit the CI workflow from removing the check. Protect workflows with branch rules and required checks.
-- In mode `record` it cannot tell a person from an agent using that person's credentials. Mode `signed` moves the decision to a key; keep that key where an agent cannot use it (a passphrase, a hardware key).
+- In mode `record`, the default, anyone who can commit can write a record, an AI agent included: the tool prints the command. What that mode guarantees is that a loosening cannot be silent: it is a file in the change, named in the output and in an annotation. That a person decides is guaranteed only by a rule outside the record: a required review on `.noback/` and `noback.lock.json` (code owners), or mode `signed` with a key an agent cannot use (a passphrase, a hardware key).
+- Without `--tight`, whatever is better than the lock is not held yet. A test added and never locked can be removed without a stop.
+- A `set` knows items by name. A test that is renamed is one item removed and one added: it needs a record, or the rename and the lock go in the same reviewed change.
+- The starter ratchets are text searches. They see a spelling, not what the code does: a test body emptied, an option object that skips a test, a lint rule switched off in a configuration file or a threshold lowered there are not seen. List such files under `judge`, and measure with `run` what a search cannot see.
+- A file git does not track is not measured: `git add` comes before the check.
 - It does not judge whether a measure is meaningful. A ratchet is only as good as its command.
 - A measure that varies between runs will produce false alarms. Ratchet only what is deterministic.
 
@@ -188,7 +307,7 @@ Software for aircraft, cars and industrial machines is built under rules that ma
 | Configuration baseline | The lock file, versioned with the code |
 | Traceability | Every ratchet carries its reason and its references |
 | Independence of verification | The judge comes from the base, not from the change |
-| Change control by an authority | A loosening needs a deviation, optionally signed |
+| Change control by an authority | A loosening needs a record, signed if you ask for it |
 | Deviation records | Who, when, from, to, why, and until when |
 | Verification evidence | A report for every run |
 
@@ -196,11 +315,23 @@ Software for aircraft, cars and industrial machines is built under rules that ma
 
 Noback's own repository runs under Noback: zero runtime dependencies, a lint against network modules and code built at run time, a test list that may only grow, and a specification of numbered requirements where every one is named by a test. Its CI runs the copy of the tool from the base commit, not the copy under review, before any step that runs code of the change. See [SPEC.md](SPEC.md) and [noback.json](https://github.com/RiftSeed/noback/blob/main/noback.json).
 
-Before its first release it went through three hostile reviews. Every way in that was found is listed in [ATTACKS.md](ATTACKS.md), with the requirement that now closes it.
+Before its first release it went through hostile reviews, where a reviewer played an agent that wants the check green without doing the work, and a release board of four reviewers. Every way in that was found is listed in [ATTACKS.md](ATTACKS.md), with the requirement that now closes it.
 
-## Related work
 
-The idea of a value that may only improve is not new. [betterer](https://github.com/phenomnomnominal/betterer) snapshots test and lint results, ESLint's bulk suppressions freeze existing lint errors, and [imbue-ai/ratchets](https://github.com/imbue-ai/ratchets) applies lint budgets to human and AI developers. Noback is narrower in one way and wider in another: it knows nothing about any language, and it adds the judge that comes from the base, sets and per-key counts beside plain numbers, deviations with an owner and an expiry, optional signatures, and a report kept as evidence.
+## How it compares
+
+The idea of a value that may only improve is not new. [betterer](https://github.com/phenomnomnominal/betterer) snapshots test and lint results, ESLint's bulk suppressions freeze existing lint errors, and [imbue-ai/ratchets](https://github.com/imbue-ai/ratchets) applies lint budgets to human and AI developers. A required review on chosen files (`CODEOWNERS`) puts a person on a change.
+
+What Noback adds is narrow: a ratchet for any language, whose rules, locked values and exception records are read from the base commit, so a change that weakens them fails the check itself instead of relying on a reviewer to notice. An exception is a file bound to the exact values before and after, with an expiry date and an optional SSH signature.
+
+## Status and support
+
+- **Version 0.1.0**, the first public release. The formats are stable and a later release reads them: `noback.json` and the lock (`version: 1`), the records (`version: 1`) and the report (`noback.report/1`). The wording of messages may change: a script should read the exit status and `--json`.
+- Tested on Linux, macOS and Windows, with Node 22, 24 and the current release.
+- It never touches the network and collects nothing.
+- Questions and bugs: [issues](https://github.com/RiftSeed/noback/issues). A way around the check is a security report: see [SECURITY.md](SECURITY.md).
+- Open an issue before a pull request. A change of behaviour starts from a numbered requirement in [SPEC.md](SPEC.md) and a test that names it.
+- What changed in each release: [CHANGELOG.md](CHANGELOG.md).
 
 Noback comes from [RiftSeed](https://riftseed.com), where AI agents write the code and a person signs every release.
 

@@ -98,7 +98,11 @@ function refOf(root, name) {
   }
   const found = NAMESPACES.map((space) => `${space}${name}`).filter((full) => refExists(root, full));
   if (found.length > 1) fail(`the base "${name}" is ambiguous: it is ${found.join(' and ')}; name one of them in full`);
-  if (found.length === 1 && HEX.test(name)) fail(`the base "${name}" is ambiguous: it is ${found[0]} and may be a commit; pass the full SHA or the full ref name`);
+  // Refused even when no commit starts with these characters today: in a shallow clone the commit
+  // a short SHA names can be missing, and a tag pushed under that name would then answer for it.
+  if (found.length === 1 && HEX.test(name)) {
+    fail(`the base "${name}" is ambiguous: it is ${found[0]}, and a name of hexadecimal characters could also be a short commit id; pass ${found[0]} or the full SHA`);
+  }
   return found[0] ?? name;
 }
 
@@ -170,7 +174,10 @@ export function repoRoots(root, commit) {
 }
 
 // What `deviate` writes as `repo`: the lowest first commit of HEAD.
-export const repoIdentifier = (root) => repoRoots(root, 'HEAD')[0];
+export function repoIdentifier(root) {
+  if (gitOrNull(root, ['rev-parse', '--verify', '--quiet', 'HEAD']) === null) fail('this repository has no commit yet: commit first, then record the decision');
+  return repoRoots(root, 'HEAD')[0];
+}
 
 export function identity(root) {
   const email = (gitOrNull(root, ['config', 'user.email']) ?? '').trim();

@@ -139,13 +139,39 @@ test('NB-17 loosening: a changed, added or deleted file matched by the base judg
   assert.doesNotMatch(stdout, /judge:elsewhere/);
 });
 
+const SIGNED = { mode: 'signed', signers: 'allowed_signers' };
+const SIGNER = 'dev@example.com namespaces="noback" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPlaceholderOfAKeyThatSignsNothing0000000000000\n';
+
 test('NB-17 loosening: a change to approval or judge', () => {
-  const repo = repoWith({ n: num() }, { n: 3 }, { 'scripts/a.mjs': 'x\n' }, { judge: ['scripts/**'] });
-  write(repo, 'noback.json', config({ n: num() }, { judge: [], approval: { mode: 'signed', signers: 'allowed_signers' } }));
+  const files = { 'scripts/a.mjs': 'x\n', allowed_signers: SIGNER, 'other-signers': SIGNER };
+  const repo = repoWith({ n: num() }, { n: 3 }, files, { judge: ['scripts/**', 'value.txt'], approval: SIGNED });
+  write(repo, 'noback.json', config({ n: num() }, { judge: ['value.txt'], approval: { mode: 'record' } }));
   const { status, stdout } = againstMain(repo);
   assert.equal(status, 1);
-  assert.match(stdout, /loosening not covered: approval/);
-  assert.match(stdout, /loosening not covered: judge\n/);
+  assert.match(stdout, /loosening not covered: approval\n {2}the approval setting changed/);
+  assert.match(stdout, /loosening not covered: judge\n {2}removed from the judge globs: scripts\/\*\*/);
+  write(repo, 'noback.json', config({ n: num() }, { judge: ['scripts/**', 'value.txt'], approval: { mode: 'signed', signers: 'other-signers' } }));
+  assert.match(againstMain(repo).stdout, /loosening not covered: approval/, 'another list of signers is another set of people');
+});
+
+test('NB-17 loosening: what makes the judge stricter needs no record', () => {
+  const repo = repoWith({ n: num() }, { n: 3 }, { 'scripts/a.mjs': 'x\n', allowed_signers: SIGNER }, { judge: ['scripts/**'] });
+  write(repo, 'noback.json', config({ n: num() }, { judge: ['value.txt', 'scripts/**'], approval: SIGNED }));
+  const { status, stdout } = againstMain(repo);
+  assert.equal(status, 0, stdout);
+  assert.doesNotMatch(stdout, /loosening/);
+});
+
+test('NB-17 loosening: a glob or a list of signers the change adds must reach a tracked file', () => {
+  const repo = repoWith({ n: num() }, { n: 3 }, { 'scripts/a.mjs': 'x\n' }, { judge: ['scripts/**'] });
+  write(repo, 'noback.json', config({ n: num() }, { judge: ['scripts/**', 'scirpts/measure/**'] }));
+  const typo = againstMain(repo);
+  assert.equal(typo.status, 2);
+  assert.match(typo.stderr, /judge glob "scirpts\/measure\/\*\*", added by this change, reaches no tracked file/);
+  write(repo, 'noback.json', config({ n: num() }, { judge: ['scripts/**'], approval: SIGNED }));
+  const missing = againstMain(repo);
+  assert.equal(missing.status, 2);
+  assert.match(missing.stderr, /approval\.signers "allowed_signers", set by this change, is not a tracked file/);
 });
 
 test('NB-17 loosening: every uncovered loosening is printed and a clean tree exits 0', () => {

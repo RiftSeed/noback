@@ -50,13 +50,26 @@ export function renderSummary(result) {
   // NB-07, NB-31: what the globs reached and was not searched is named here too, every path of it.
   const left = result.ratchets.filter((ratchet) => ratchet.not_searched.length > 0)
     .map((ratchet) => `- ${escapeSummary(ratchet.name)}: not searched (a submodule, or a link to a directory): ${ratchet.not_searched.map(escapeSummary).join(', ')}`);
-  return `${[...parts, ...loose, ...moved, ...left].join('\n')}\n`;
+  const decisions = result.decisions.map((item) => `- decision in this change: ${escapeSummary(item.id)} on ${item.ratchet ? escapeSummary(item.ratchet) : 'the judge'}, by ${escapeSummary(item.by)}${item.until ? `, until ${item.until}` : ''}: ${escapeSummary(item.why)}`);
+  const behind = result.behind.map((name) => `- ${escapeSummary(name)}: the lock is behind what is measured (--tight)`);
+  return `${[...parts, ...loose, ...moved, ...left, ...behind, ...decisions].join('\n')}\n`;
 }
+
+const PLAIN_ID = /^[A-Za-z0-9._-]+$/;
 
 export function renderAnnotations(result) {
   const slipped = result.ratchets.filter((ratchet) => ratchet.verdict === 'slipped');
-  return slipped.map((ratchet) => {
+  const errors = slipped.map((ratchet) => {
     const first = ratchet.worse[0] ? entryText(ratchet.worse[0]) : expiredText(ratchet)[0];
     return `::error title=noback::${escapeAnnotation(`ratchet "${ratchet.name}" got worse: ${first}`)}\n`;
-  }).join('');
+  });
+  // A covered loosening passes the check. The person who reviews the change must still see it.
+  const decisions = result.decisions.map((item) => {
+    const text = `this change accepts a worse value on ${item.ratchet ? `"${item.ratchet}"` : 'the judge'}, by ${item.by}: ${item.why}`;
+    // The warning sits on the record, so it shows in the diff of the pull request. An id made of
+    // anything but plain characters names no file here: a property of a workflow command is not escaped text.
+    const where = PLAIN_ID.test(item.id) ? `file=.noback/deviations/${item.id}.json,line=1,` : '';
+    return `::warning ${where}title=noback decision to review::${escapeAnnotation(text)}\n`;
+  });
+  return [...errors, ...decisions].join('');
 }

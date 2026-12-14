@@ -145,7 +145,7 @@ test('NB-11 output: slipped ratchets come first with why, refs and a fix line', 
   assert.ok(slippedAt >= 0 && passAt > slippedAt, stdout);
   assert.match(stdout, /^ {2}why {3}Keep it small\.$/m);
   assert.match(stdout, /^ {2}refs {2}REQ-7, REQ-8$/m);
-  assert.match(stdout, /^ {2}fix {3}Undo it, or record a decision: noback deviate z --why "\.\.\."$/m);
+  assert.match(stdout, /^ {2}fix {3}Undo it\. Or a person accepts it, on record: noback deviate z --why "\.\.\."\n {8}\(an AI agent asks the person first: this is not its decision to take\)$/m);
 });
 
 test('NB-11 output: no colour codes when stdout is not a TTY or NO_COLOR is set', () => {
@@ -170,11 +170,13 @@ const EXACT = `noback: 1 of 3 ratchets slipped, 1 loosening not covered
     src/cart/total.ts   0 → 1
   why   A suppression hides a problem instead of fixing it.
   refs  REQ-7
-  fix   Undo it, or record a decision: noback deviate suppressions --why "..."
+  fix   Undo it. Or a person accepts it, on record: noback deviate suppressions --why "..."
+        (an AI agent asks the person first: this is not its decision to take)
 
 ✖ loosening not covered: lock:suppressions
   the lock entry is weaker than in the base
-  fix   Restore it, or record a decision: noback deviate suppressions --why "..."
+  fix   Restore it. Or a person accepts it, on record: noback deviate suppressions --why "..."
+        (an AI agent asks the person first: this is not its decision to take)
 
 ✔ page-weight-kb   487 ≤ 500   improved: run noback tighten
 ✔ tests            5 items, 3 added

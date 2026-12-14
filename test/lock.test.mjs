@@ -69,18 +69,59 @@ test('NB-13 lock file: tighten twice yields identical bytes with no timestamp', 
   assert.doesNotMatch(first, /20\d\d-\d\d-\d\d/);
 });
 
-test('NB-14 init: writes a starter config with two match ratchets and locks them', () => {
-  const repo = makeRepo({ 'src/a.js': '// eslint-disable-next-line\nit.skip("x")\n', 'src/test/a.test.js': 'it.skip("y")\n' });
+test('NB-14 init: writes a starter config with three match ratchets and locks them', () => {
+  const repo = makeRepo({
+    'src/a.js': '// eslint-disable-next-line\nit.skip("x")\n',
+    'src/test/a.test.js': 'it.skip("y")\nit("z", () => {});\n// it("off", () => {});\ntest("w", () => {});\n',
+  });
   const { status } = cli(repo, ['init']);
   assert.equal(status, 0);
   const cfg = JSON.parse(readFileSync(join(repo, 'noback.json'), 'utf8'));
   const ratchets = Object.values(cfg.ratchets);
-  assert.equal(ratchets.length, 2);
-  assert.ok(ratchets.every((w) => w.match && !w.run && w.better === 'lower'));
-  assert.deepEqual(Object.keys(cfg.ratchets).sort(), ['skipped-tests', 'suppressions']);
+  assert.ok(ratchets.every((w) => w.match && !w.run));
+  assert.deepEqual(Object.keys(cfg.ratchets).sort(), ['skipped-tests', 'suppressions', 'tests']);
+  assert.deepEqual([cfg.ratchets.suppressions.better, cfg.ratchets['skipped-tests'].better, cfg.ratchets.tests.better], ['lower', 'lower', 'higher']);
   const lock = JSON.parse(lockText(repo));
   assert.equal(lock.ratchets.suppressions['src/a.js'], 1);
-  assert.ok(lock.ratchets['skipped-tests']);
+  assert.deepEqual(lock.ratchets['skipped-tests'], { 'src/a.js': 1, 'src/test/a.test.js': 1 });
+  // A test that is switched off or commented out is not a test that runs.
+  assert.equal(lock.ratchets.tests, 2);
+});
+
+test('NB-14 init: the starter stops a removed test, a test switched off and a silenced warning', () => {
+  const repo = makeRepo({ 'src/a.js': 'export const a = 1;\n', 'test/a.test.js': 'test("one", () => {});\ntest("two", () => {});\n' });
+  assert.equal(cli(repo, ['init']).status, 0);
+  commitAll(repo, 'adopt');
+  const changes = {
+    'a removed test': ['test/a.test.js', 'test("one", () => {});\n', /✖ tests\n {4}2 → 1/],
+    'a test commented out': ['test/a.test.js', 'test("one", () => {});\n// test("two", () => {});\n', /✖ tests\n {4}2 → 1/],
+    'a test switched off': ['test/a.test.js', 'test("one", () => {});\ntest.skip("two", () => {});\n', /✖ skipped-tests\n {4}test\/a\.test\.js {3}0 → 1/],
+    'a silenced warning': ['src/a.js', '// @ts-ignore\nexport const a = 1;\n', /✖ suppressions\n {4}src\/a\.js {3}0 → 1/],
+  };
+  for (const [what, [file, content, expected]] of Object.entries(changes)) {
+    const before = readFileSync(join(repo, file), 'utf8');
+    write(repo, file, content);
+    const { status, stdout } = cli(repo, ['check']);
+    assert.equal(status, 1, what);
+    assert.match(stdout, expected, what);
+    write(repo, file, before);
+  }
+  assert.equal(cli(repo, ['check']).status, 0);
+});
+
+test('NB-14 init: the starter does not count other uses of the same words', () => {
+  const repo = makeRepo({
+    'src/rows.rs': 'let rest = rows.iter().skip(1);\n',
+    'test/t.py': '@pytest.mark.skipif(sys.platform == "win32", reason="posix")\ndef test_x():\n    pass\n',
+    'docs/guide.md': 'Do not write eslint-disable or it.skip( in this project.\n',
+    'vendor/lib.js': '/* eslint-disable */\n',
+    'dist/app.min.js': '/* eslint-disable */\n',
+  });
+  assert.equal(cli(repo, ['init']).status, 0);
+  const lock = JSON.parse(lockText(repo)).ratchets;
+  assert.deepEqual(lock.suppressions, {});
+  assert.deepEqual(lock['skipped-tests'], {});
+  assert.equal(lock.tests, 1);
 });
 
 test('NB-14 init: the starter files pass check straight away', () => {
@@ -98,11 +139,15 @@ test('NB-14 init: refuses to overwrite an existing file', () => {
   assert.equal(readFileSync(join(repo, 'noback.json'), 'utf8'), before);
 });
 
-test('NB-14 init: both starter ratchets watch every tracked file', () => {
+test('NB-14 init: the starter ratchets watch every tracked file but vendored code, generated files and prose', () => {
   const repo = makeRepo({ 'a.py': 'x = 1  # noqa\n' });
   cli(repo, ['init']);
   const cfg = JSON.parse(readFileSync(join(repo, 'noback.json'), 'utf8'));
-  for (const def of Object.values(cfg.ratchets)) assert.deepEqual(def.match.in, ['**']);
+  for (const def of Object.values(cfg.ratchets)) {
+    assert.equal(def.match.in[0], '**');
+    assert.ok(def.match.in.slice(1).every((glob) => glob.startsWith('!')));
+    assert.ok(def.match.in.includes('!**/vendor/**') && def.match.in.includes('!**/*.md'));
+  }
   assert.equal(JSON.parse(lockText(repo)).ratchets.suppressions['a.py'], 1);
 });
 

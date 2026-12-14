@@ -11,7 +11,12 @@ const { pattern, files } = JSON.parse(readFileSync(0, 'utf8'));
 // m: `^` and `$` match at every line boundary, as the specification says.
 const regex = new RegExp(pattern, 'gm');
 const MARK = /^(?:\ufeff|\ufffe|\u00ef\u00bb\u00bf|\u00ff\u00fe|\u00fe\u00ff)/;
-const count = (text) => [...text.replace(MARK, '').matchAll(regex)].length;
+// Counted one by one: a list of every match of a large file would be built only to be measured.
+function count(text) {
+  let total = 0;
+  for (const _found of text.replace(MARK, '').matchAll(regex)) total += 1;
+  return total;
+}
 
 // swap16 needs an even length: a trailing odd byte is no UTF-16 unit anyway.
 const swapped = (bytes) => Buffer.from(bytes.subarray(0, bytes.length - (bytes.length % 2))).swap16();

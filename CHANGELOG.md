@@ -1,16 +1,21 @@
 # Changelog
 
+The date of a release is the date of its tag.
+
 ## 0.1.0
 
 The first release.
 
 - Ratchets of three shapes: `number`, `counts`, `set`, each with the one direction it may move.
-- Two kinds of measure: `match`, a built-in text search that runs no code of the change, and `run`, any command that prints a value.
-- `check --base <ref>` reads the rules, the lock and the deviation records from the base commit, so a change cannot edit its own judge.
-- `deviate` records a decision to accept a worse value: who, when, from, to, why, until when. Records are append-only and can require an SSH signature.
+- Two kinds of measure: `match`, a built-in text search that runs no code of the change, and `run`, any command that prints a value. Globs can leave files out with `!`.
+- `init` writes three starter ratchets: silenced warnings, tests switched off, and the count of tests.
+- `check --base <ref>` reads the rules, the lock and the deviation records from the base commit, so a change cannot edit its own judge. `--tight` also asks that the lock state exactly what is measured.
+- `deviate` records a decision to accept a worse value: who, when, from, to, why, until when. Records are append-only, bound to the exact values before and after, and can require an SSH signature. A lapsed deviation can be renewed.
+- A decision that arrives with a change is shown in the output, in the step summary and as a warning on the record in the pull request.
 - `tighten` moves the lock to what is measured now and never loosens it.
 - A file that is renamed, merged into another, or split into new ones is not a slip.
 - A tracked link to a directory and a submodule are named and not searched.
-- A JSON report of every check, a GitHub step summary and annotations, and a composite GitHub action.
+- A JSON report of every check, described by a JSON Schema, a GitHub step summary and annotations, and a composite GitHub action.
 - Fails closed: any error exits with status 2.
-- Forty numbered requirements in [SPEC.md](SPEC.md), each named by a test. The ways around it that reviews found are listed in [ATTACKS.md](ATTACKS.md).
+- Records and judge files are read as git stores them, so a checkout that converts line endings changes nothing.
+- Forty-one numbered requirements in [SPEC.md](SPEC.md), each named by a test. The ways around it that reviews found are listed in [ATTACKS.md](ATTACKS.md).

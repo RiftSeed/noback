@@ -54,13 +54,13 @@ function signersFile(root, base, directory) {
   return path;
 }
 
-function signedOnly(root, base, valid) {
+function signedOnly(root, base, valid, files) {
   if (valid.length === 0) return [];
   const directory = mkdtempSync(join(tmpdir(), 'noback-'));
   try {
     const signersPath = signersFile(root, base, directory);
     return valid.filter((entry) => verifyRecord({
-      recordPath: join(root, entry.path), signersPath, email: emailOf(entry.record.by),
+      record: files.get(entry.path), signature: files.get(`${entry.path}.sig`), signersPath, email: emailOf(entry.record.by), directory,
     }));
   } finally {
     rmSync(directory, { recursive: true, force: true });
@@ -72,10 +72,14 @@ export function approvedRecords(root, base, working) {
   const fresh = working.deviations.records.filter((entry) => !base.deviations.files.has(entry.path));
   const { valid, invalid } = splitValid(fresh, base, root);
   const mode = base.config?.approval.mode ?? 'record';
-  const ok = mode === 'record' ? valid : signedOnly(root, base, valid);
+  const ok = mode === 'record' ? valid : signedOnly(root, base, valid, working.deviations.files);
+  // NB-23: a record that fails the signature is named, with the way to sign it.
+  const unsigned = valid.filter((entry) => !ok.includes(entry)).map((entry) => ({
+    path: entry.path, id: entry.record.id, reason: `it has no valid signature by a key listed in ${base.config.approval.signers} at the base (sign it: ssh-keygen -Y sign -f <key> -n noback ${entry.path})`,
+  }));
   return {
     approved: ok.map((entry) => entry.record).sort((a, b) => cmp(a.id, b.id)),
-    invalid: invalid.sort((a, b) => cmp(a.path, b.path)),
+    invalid: [...invalid, ...unsigned].sort((a, b) => cmp(a.path, b.path)),
   };
 }
 
@@ -91,16 +95,36 @@ function standing(record, key, was, digest) {
   return { state: 'covers' };
 }
 
-// NB-21, NB-33: covered only by a record that lists the item with the `was` the base has now and
-// the `digest` the working tree has now. A record that lists it but is stale is named in `refused`.
+// The records that lead, one decision after the other, from what the base holds to what the
+// working tree holds: each one starts where the one before ended. Null when no such path exists.
+function chainOf(approved, key, was, digest) {
+  const steps = approved.flatMap((record) => record.covers.filter((entry) => entry.item === key).map((entry) => ({ id: record.id, ...entry })));
+  const reached = new Map([[was, []]]);
+  const queue = [was];
+  while (queue.length > 0) {
+    const at = queue.shift();
+    for (const step of steps.filter((candidate) => candidate.was === at && !reached.has(candidate.digest))) {
+      reached.set(step.digest, [...reached.get(at), step.id]);
+      queue.push(step.digest);
+    }
+  }
+  const path = reached.get(digest);
+  return path !== undefined && path.length > 0 ? path : null;
+}
+
+// NB-21, NB-33: covered by a record that lists the item with the `was` the base has now and the
+// `digest` the working tree has now, or by new records that lead from one to the other in steps
+// (a decision taken twice on one branch). A record that lists the item and is on no such path is
+// named in `refused`.
 export function coverLoosenings(loosenings, approved, working, root, base) {
   return loosenings.map((item) => {
-    if (!item.coverable) return { ...item, covered: false, covered_by: null, refused: [] };
+    if (!item.coverable) return { ...item, covered: false, covered_by: null, records: [], refused: [] };
     const digest = digestOfItem(item.key, working, root);
     const was = wasOfItem(item.key, base, root);
+    const chain = chainOf(approved, item.key, was, digest);
+    if (chain !== null) return { ...item, covered: true, covered_by: chain.at(-1), records: chain, refused: [] };
     const views = approved.map((record) => ({ id: record.id, ...standing(record, item.key, was, digest) }));
-    const covering = views.find((view) => view.state === 'covers');
-    const refused = covering ? [] : views.filter((view) => view.state === 'stale').map(({ id, reason }) => ({ id, reason }));
-    return { ...item, covered: covering !== undefined, covered_by: covering?.id ?? null, refused };
+    const refused = views.filter((view) => view.state === 'stale').map(({ id, reason }) => ({ id, reason }));
+    return { ...item, covered: false, covered_by: null, records: [], refused };
   });
 }

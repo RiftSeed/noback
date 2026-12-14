@@ -6,20 +6,31 @@ import { escapeText as esc } from './escape.mjs';
 import { fail } from './errors.mjs';
 import { identity, repoIdentifier, repoRoot } from './git.mjs';
 import { detectLoosenings, loadBaseState, loadWorkingState, resolveBaseRef } from './judge.mjs';
+import { lapsedOn } from './evaluate.mjs';
 import { measureRatchet } from './measure.mjs';
 import { lockEntry, writeLock } from './state.mjs';
-import { checkValue, normalizeValue } from './values.mjs';
+import { todayOf } from './today.mjs';
+import { checkValue, normalizeValue, onlyChanged } from './values.mjs';
 
 function commonFields(io, root, options) {
   const why = (options.why ?? '').trim();
   if (why.length < MIN_WHY) fail(`--why is mandatory and needs at least ${MIN_WHY} characters`);
   if (options.until !== undefined && !isDateText(options.until)) fail('--until must be a valid date, YYYY-MM-DD');
+  if (options.until !== undefined && options.until < todayOf(io.env).date) fail(`--until ${options.until} is in the past: the deviation would lapse at once`);
   if (Boolean(options.sign) !== (options.key !== undefined)) fail('--sign and --key go together');
   const refs = (options.refs ?? '').split(',').map((ref) => ref.trim()).filter((ref) => ref !== '');
   return { why, refs, until: options.until ?? null, by: identity(root), at: new Date().toISOString(), repo: repoIdentifier(root) };
 }
 
 // Writes the record, and its signature when asked; a failed signature leaves nothing behind.
+// A record without a signature covers nothing in mode `signed`: better to say so now than at the next check.
+// The mode is that of the judge when one is known (`--judge --base`), otherwise that of the working tree.
+function assertSignedWhenRequired(approval, options) {
+  if (approval.mode === 'signed' && !options.sign) {
+    fail(`this repository accepts only signed records (approval.mode is "signed"): add --sign --key <your SSH private key>, listed in ${approval.signers}`);
+  }
+}
+
 function persist(io, root, record, options) {
   const rel = writeRecord(root, record);
   if (options.sign) {
@@ -51,15 +62,30 @@ function deviateRatchet(io, root, name, options) {
   const state = loadWorkingState(root);
   const def = Object.hasOwn(state.config.ratchets, name) ? state.config.ratchets[name] : undefined;
   if (def === undefined) fail(`unknown ratchet "${name}" (ratchets: ${Object.keys(state.config.ratchets).join(', ')})`);
-  const to = measureRatchet(name, def, root);
+  assertSignedWhenRequired(state.config.approval, options);
+  const held = currentLock(def, name, state.lock);
+  const records = state.deviations.records.map((entry) => entry.record);
+  // With a lock to compare with, a record is written only for something to accept: a value worse
+  // than the lock, or a lapsed deviation that asks for the old value. The second is a renewal, and
+  // it starts from where the lapsed record started.
+  const now = held === null ? null : lapsedOn(root, name, def, lockEntry(state.lock, name), records, todayOf(io.env).date);
+  if (now !== null && now.ratchet.worse.length === 0 && now.expired.length === 0) {
+    fail(`"${name}" is not worse than its lock, and no lapsed deviation holds it back: there is nothing to accept`);
+  }
+  const to = now === null ? measureRatchet(name, def, root) : now.ratchet.measured;
+  const renewed = now !== null && now.ratchet.worse.length === 0 ? now.expired[0] : null;
+  // NB-19: with an end date the old value is due back, so both values are kept whole.
+  const start = renewed ? renewed.from : held;
+  const shown = common.until === null ? onlyChanged(def.type, start, to) : { from: start, to };
   const record = createRecord({
     ...common,
     covers: [{ item: `lock:${name}`, was: wasOfLock(state.lock, name), digest: digestValue(to) }],
-    ratchet: name, from: currentLock(def, name, state.lock), to,
+    ratchet: name, ...shown,
   });
   const rel = persist(io, root, record, options);
   writeLock(root, { ...state.lock.ratchets, [name]: to });
-  io.out(`deviation ${esc(record.id)} written to ${esc(rel)}, lock of ${esc(name)} set to the measured value\n${NEXT}`);
+  const what = renewed ? `it takes the place of the lapsed ${esc(renewed.id)}` : `lock of ${esc(name)} set to the measured value`;
+  io.out(`deviation ${esc(record.id)} written to ${esc(rel)}, ${what}\n${NEXT}`);
   return 0;
 }
 
@@ -71,6 +97,7 @@ function deviateJudge(io, root, options) {
   const common = commonFields(io, root, options);
   const working = loadWorkingState(root);
   const base = loadBaseState(root, ref);
+  assertSignedWhenRequired((base.config ?? working.config).approval, options);
   const covers = detectLoosenings(root, base, working)
     .filter((item) => item.coverable && !item.key.startsWith('lock:'))
     .map((item) => ({ item: item.key, was: wasOfItem(item.key, base, root), digest: digestOfItem(item.key, working, root) }));

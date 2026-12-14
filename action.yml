@@ -2,9 +2,9 @@ name: Noback
 description: Stop a change when a measured property of the repository gets worse.
 inputs:
   base:
-    description: Ref of the commit that holds the judge; it must be an ancestor of HEAD. Defaults to the base commit of the pull request, or to the commit before the push. The action is meant for pull requests and protected branches.
+    description: Ref of the commit that holds the judge; it must be an ancestor of HEAD. Defaults to the base commit of the pull request or of the merge group, or to the commit before the push. The action is meant for pull requests and protected branches.
     required: false
-    default: ${{ github.event.pull_request.base.sha || github.event.before }}
+    default: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
   report:
     description: Path of the JSON evidence report to write.
     required: false

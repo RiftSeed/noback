@@ -1,8 +1,9 @@
 // NB-38: the tracked state of the working tree, before and after the measures run.
 import { createHash } from 'node:crypto';
+import { lstatSync, readFileSync, readlinkSync } from 'node:fs';
 import { fail } from './errors.mjs';
-import { git, gitOrNull } from './git.mjs';
-import { pathText, splitNul } from './paths.mjs';
+import { git } from './git.mjs';
+import { pathText, splitNul, underRoot } from './paths.mjs';
 
 const MAX_SHOWN = 5;
 // Each part is length-prefixed, so two states cannot collide by moving bytes between parts.
@@ -11,14 +12,25 @@ const hashOf = (...parts) => createHash('sha256')
   .update(Buffer.concat(parts))
   .digest('hex');
 
+// What a tracked path holds in the working tree, in a few bytes: no diff is printed, so no
+// text-conversion program of the user runs and a large change cannot overflow a buffer.
+function contentOf(root, bytes) {
+  const abs = underRoot(root, bytes);
+  const stat = lstatSync(abs, { throwIfNoEntry: false });
+  if (!stat) return Buffer.from('absent');
+  if (stat.isSymbolicLink()) return Buffer.concat([Buffer.from('link:'), readlinkSync(abs, { encoding: 'buffer' })]);
+  if (!stat.isFile()) return Buffer.from('other');
+  const executable = (stat.mode & 0o111) !== 0 ? 'x:' : 'f:';
+  return Buffer.concat([Buffer.from(executable), createHash('sha256').update(readFileSync(abs)).digest()]);
+}
+
 // The status of tracked files only (untracked files cannot change what a measure reads from git),
-// and the content of every difference against HEAD. Without a HEAD the index and the tree are hashed.
+// the whole index, and the content of every tracked path that differs from HEAD.
 export function trackedState(root) {
   const status = git(root, ['status', '--porcelain', '--untracked-files=no', '--no-renames', '-z'], { buffer: true });
-  const diff = gitOrNull(root, ['diff', '--no-ext-diff', 'HEAD'], { buffer: true })
-    ?? Buffer.concat([git(root, ['diff', '--no-ext-diff'], { buffer: true }), git(root, ['diff', '--no-ext-diff', '--cached'], { buffer: true })]);
-  const paths = splitNul(status).map((entry) => pathText(entry.subarray(3)));
-  return { paths, hash: hashOf(status, diff) };
+  const index = git(root, ['ls-files', '-s', '-z'], { buffer: true });
+  const changed = splitNul(status).map((entry) => entry.subarray(3));
+  return { paths: changed.map(pathText), hash: hashOf(status, index, ...changed.map((bytes) => contentOf(root, bytes))) };
 }
 
 const listed = (paths) => `${paths.slice(0, MAX_SHOWN).join(', ')}${paths.length > MAX_SHOWN ? `, and ${paths.length - MAX_SHOWN} more` : ''}`;

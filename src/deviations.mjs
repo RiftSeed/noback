@@ -5,10 +5,13 @@ import { dirname, join } from 'node:path';
 import { DEVIATIONS_DIR, onlyKeys, requireObject } from './config.mjs';
 import { fail } from './errors.mjs';
 import { blobAt, listAt } from './git.mjs';
-import { pathText, underRoot } from './paths.mjs';
+import { pathText } from './paths.mjs';
+import { storedForms } from './stored.mjs';
 import { cmp, isPlainObject, parseJson, stringify } from './util.mjs';
 
 const FIELDS = ['id', 'repo', 'covers', 'ratchet', 'from', 'to', 'why', 'refs', 'by', 'at', 'until'];
+// The format of a record. A record without the field was written before the field existed and is format 1.
+export const RECORD_VERSION = 1;
 const NAMESPACE = 'noback';
 export const MIN_WHY = 10;
 
@@ -26,7 +29,10 @@ const isCover = (entry) => {
 
 export function validateRecord(raw, label) {
   requireObject(raw, label);
-  onlyKeys(raw, FIELDS, label);
+  onlyKeys(raw, [...FIELDS, 'version'], label);
+  if ('version' in raw && raw.version !== RECORD_VERSION) {
+    fail(`${label}: "version" is ${JSON.stringify(raw.version)}, and this noback reads version ${RECORD_VERSION}: use a newer noback`);
+  }
   for (const field of FIELDS) {
     if (!(field in raw)) fail(`${label}: missing field "${field}"`);
   }
@@ -51,7 +57,10 @@ export function loadWorkingDeviations(root) {
   if (!existsSync(dir)) return { files: new Map(), records: [] };
   // Names as bytes, like every other path (NB-07): a record file may have a name that is not UTF-8.
   const found = readdirSync(Buffer.from(dir), { withFileTypes: true, encoding: 'buffer' }).filter((e) => e.isFile()).map((e) => e.name);
-  const named = found.map((bytes) => [slash(pathText(bytes)), readFileSync(underRoot(dir, bytes))]);
+  // As git stores them (see stored.mjs): a checkout that converts line endings alters no record.
+  const prefix = Buffer.from(`${DEVIATIONS_DIR}/`);
+  const contents = storedForms(root, found.map((bytes) => Buffer.concat([prefix, bytes])));
+  const named = found.map((bytes, index) => [slash(pathText(bytes)), contents[index]]);
   const files = new Map(named.sort((a, b) => cmp(a[0], b[0])));
   const records = [...files]
     .filter(([path]) => path.endsWith('.json'))
@@ -71,7 +80,7 @@ const slugOf = (text) => text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(
 export function createRecord({ repo, covers, ratchet, from, to, why, refs, by, at, until }) {
   const digest = createHash('sha256').update(JSON.stringify([covers, ratchet, from, to, why, by, at])).digest('hex');
   const stamp = at.slice(0, 10).replaceAll('-', '');
-  return { id: `${stamp}-${slugOf(ratchet ?? 'judge')}-${digest.slice(0, 8)}`, repo, covers, ratchet, from, to, why, refs, by, at, until };
+  return { version: RECORD_VERSION, id: `${stamp}-${slugOf(ratchet ?? 'judge')}-${digest.slice(0, 8)}`, repo, covers, ratchet, from, to, why, refs, by, at, until };
 }
 
 // Returns the repository-relative path. Never overwrites a record.
@@ -96,9 +105,11 @@ export function signRecord(recordPath, keyPath) {
 
 export const emailOf = (by) => /<([^<>]+)>\s*$/.exec(by)?.[1] ?? by.trim();
 
-export function verifyRecord({ recordPath, signersPath, email }) {
-  const sigPath = `${recordPath}.sig`;
-  if (!existsSync(sigPath) || email === '') return false;
+// `record` and `signature` are the bytes git stores for the two files; `directory` is a scratch place.
+export function verifyRecord({ record, signature, signersPath, email, directory }) {
+  if (signature === undefined || email === '') return false;
+  const sigPath = join(directory, 'record.sig');
+  writeFileSync(sigPath, signature);
   const args = ['-Y', 'verify', '-f', signersPath, '-I', email, '-n', NAMESPACE, '-s', sigPath];
-  return keygen(args, readFileSync(recordPath)).status === 0;
+  return keygen(args, record).status === 0;
 }

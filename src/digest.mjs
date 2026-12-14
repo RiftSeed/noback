@@ -1,11 +1,12 @@
 // NB-33: what a covered item is made of, as the SHA-256 of its canonical form. `digest` is
 // taken from the working tree (what was accepted), `was` from the base (what it replaced).
 import { createHash } from 'node:crypto';
-import { lstatSync, readFileSync } from 'node:fs';
+import { lstatSync } from 'node:fs';
 import { ratchetFields } from './fields.mjs';
 import { blobAt, listAt } from './git.mjs';
 import { pathBytes, underRoot } from './paths.mjs';
 import { lockEntry } from './state.mjs';
+import { storedForm } from './stored.mjs';
 import { canonical } from './util.mjs';
 
 export const ABSENT = 'absent';
@@ -20,7 +21,8 @@ export const digestValue = (value) => sha256(JSON.stringify(canonical(value)));
 function fileDigest(root, path) {
   const abs = underRoot(root, pathBytes(path));
   if (lstatSync(abs, { throwIfNoEntry: false }) === undefined) return ABSENT;
-  return sha256(readFileSync(abs));
+  // As git stores it, so that the digest is the same on a machine that converts line endings.
+  return sha256(storedForm(root, pathBytes(path)));
 }
 
 const treeCache = new WeakMap();

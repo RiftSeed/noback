@@ -10,6 +10,7 @@ const OPTIONS = {
   'no-base': { type: 'boolean' },
   report: { type: 'string' },
   json: { type: 'boolean' },
+  tight: { type: 'boolean' },
   why: { type: 'string' },
   until: { type: 'string' },
   refs: { type: 'string' },
@@ -21,7 +22,7 @@ const OPTIONS = {
 };
 
 const ALLOWED = {
-  check: ['base', 'no-base', 'report', 'json'],
+  check: ['base', 'no-base', 'report', 'json', 'tight'],
   tighten: [],
   init: [],
   deviate: ['base', 'why', 'until', 'refs', 'sign', 'key', 'judge'],
@@ -36,12 +37,13 @@ A ratchet is a measurement and the one direction it may move.
 The rules are in noback.json, the values they are held to in noback.lock.json.
 
   noback init
-      write a starter noback.json with two ratchets, and lock them
-  noback check [--base <ref> | --no-base] [--report <file>] [--json]
+      write a starter noback.json with three ratchets, and lock them
+  noback check [--base <ref> | --no-base] [--tight] [--report <file>] [--json]
       measure every ratchet and compare it with the lock;
-      with --base, the rules and the lock are read from that commit (use it in CI)
+      with --base, the rules and the lock are read from that commit (use it in CI);
+      with --tight, a lock that is behind what is measured fails too
   noback tighten
-      lower the lock to what is measured now; it never loosens
+      move the lock to what is measured now, when that is better; it never loosens
   noback deviate <ratchet> --why <text> [--until YYYY-MM-DD] [--refs a,b]
       accept a worse value as the decision of a person, on record
   noback deviate --judge --base <ref> --why <text>

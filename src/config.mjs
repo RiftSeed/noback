@@ -38,13 +38,17 @@ function validateMatch(raw, where) {
   requireObject(raw, where);
   onlyKeys(raw, ['pattern', 'in'], where);
   if (typeof raw.pattern !== 'string' || raw.pattern === '') fail(`${where}: "pattern" must be a non-empty string`);
+  let regex;
   try {
-    new RegExp(raw.pattern, 'gm');
+    regex = new RegExp(raw.pattern, 'gm');
   } catch (error) {
     throw new Error(`${where}: "pattern" is not a valid regular expression (${error.message})`, { cause: error });
   }
+  // A pattern that matches the empty text matches between any two characters: it counts positions, not findings.
+  if (regex.test('')) fail(`${where}: "pattern" matches the empty text, so it would count every position of every file`);
   const globs = stringList(raw.in, `${where}.in`);
-  if (globs.length === 0) fail(`${where}: "in" needs at least one glob`);
+  if (globs.some((glob) => glob === '!')) fail(`${where}: "in" has a glob that is only "!"`);
+  if (!globs.some((glob) => !glob.startsWith('!'))) fail(`${where}: "in" needs at least one glob that does not start with "!"`);
   return { pattern: raw.pattern, in: globs };
 }
 
