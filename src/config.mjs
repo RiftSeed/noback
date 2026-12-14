@@ -23,6 +23,10 @@ export function requireObject(value, where) {
 
 const isText = (value) => typeof value === 'string' && value.trim() !== '';
 
+// NB-10: C0, DEL, C1, U+2028 and U+2029 can forge or hide a line of output.
+const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
+const NAME = /^[A-Za-z0-9._-]{1,64}$/;
+
 function stringList(value, where) {
   if (!Array.isArray(value) || !value.every(isText)) fail(`${where}: must be an array of non-empty strings`);
   return value;
@@ -49,11 +53,13 @@ function validateRatchet(name, raw) {
   if (!TYPES.includes(raw.type)) fail(`${where}: "type" must be one of ${TYPES.join(', ')}`);
   if (!DIRECTIONS.includes(raw.better)) fail(`${where}: "better" must be one of ${DIRECTIONS.join(', ')}`);
   if (!isText(raw.why)) fail(`${where}: "why" is required and must be a non-empty string`);
+  if (CONTROL.test(raw.why)) fail(`${where}: "why" must not contain a control character`);
   const hasRun = raw.run !== undefined;
   const hasMatch = raw.match !== undefined;
   if (hasRun === hasMatch) fail(`${where}: needs exactly one of run or match`);
   const ratchet = { type: raw.type, better: raw.better, why: raw.why, refs: [] };
   if (raw.refs !== undefined) ratchet.refs = stringList(raw.refs, `${where}.refs`);
+  if (ratchet.refs.some((ref) => CONTROL.test(ref))) fail(`${where}: "refs" must not contain a control character`);
   if (hasRun) {
     if (!isText(raw.run)) fail(`${where}: "run" must be a non-empty string`);
     ratchet.run = raw.run;
@@ -92,6 +98,7 @@ export function validateConfig(raw) {
   if (Object.keys(ratchets).length === 0) fail('ratchets: a configuration needs at least one ratchet');
   const entries = Object.keys(ratchets).map((name) => {
     if (name === '__proto__') fail('ratchet name "__proto__" is not allowed');
+    if (!NAME.test(name)) fail(`ratchet name ${JSON.stringify(name)} is invalid: use 1 to 64 characters from A-Z a-z 0-9 . _ -`);
     return [name, validateRatchet(name, ratchets[name])];
   });
   return {

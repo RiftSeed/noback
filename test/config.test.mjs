@@ -57,3 +57,23 @@ test('NB-10 strict: signed mode needs signers and record mode forbids them', () 
   assert.throws(() => validateConfig({ ...base(), approval: { mode: 'record', signers: 'x' } }), /signers/);
   assert.ok(validateConfig({ ...base(), approval: { mode: 'signed', signers: 'allowed_signers' } }));
 });
+
+const named = (name) => ({ ...base(), ratchets: { [name]: base().ratchets.w } });
+const BAD_CONTROLS = ['\u0000', '\n', '\r', '\t', '\u001b', '\u007f', '\u0085', '\u009f', ' ', ' '];
+
+test('NB-10 names: a ratchet name has 1 to 64 characters from A-Z a-z 0-9 . _ -', () => {
+  for (const good of ['a', 'A-b_c.9', 'x'.repeat(64), '__init__']) assert.ok(validateConfig(named(good)), good);
+  for (const bad of ['', 'x'.repeat(65), 'a b', 'a/b', 'café', 'a\nb', 'a|b', 'a:b', 'a b', '::warning::x']) {
+    assert.throws(() => validateConfig(named(bad)), /name/, JSON.stringify(bad));
+  }
+  assert.throws(() => validateConfig(named('__proto__')), /not allowed/);
+});
+
+test('NB-10 text: why and refs contain no control character', () => {
+  for (const control of BAD_CONTROLS) {
+    const where = JSON.stringify(control);
+    assert.throws(() => validateConfig(withRatchet({ why: `fine${control}not` })), /why/, where);
+    assert.throws(() => validateConfig(withRatchet({ refs: [`REQ-1${control}`] })), /refs/, where);
+  }
+  assert.ok(validateConfig(withRatchet({ why: 'café über, ok', refs: ['REQ-1'] })));
+});
