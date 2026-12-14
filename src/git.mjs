@@ -133,16 +133,19 @@ export function changedSince(root, commit) {
   return [...unique.values()].sort((a, b) => cmp(a.path, b.path));
 }
 
-// NB-35: the identifier of this repository, the lowest SHA among its root commits.
-// A shallow clone cuts the history, so its first commit is unknown: that is an error, never a guess.
-export function repoIdentifier(root) {
+// NB-35: the first commits of the history that ends at `commit`. A shallow clone cuts the history,
+// so its first commit is unknown: that is an error, never a guess.
+export function repoRoots(root, commit) {
   if (git(root, ['rev-parse', '--is-shallow-repository']).trim() === 'true') {
     fail('this is a shallow clone: the identifier of the repository is unknown (clone again without --depth)');
   }
-  const roots = git(root, ['rev-list', '--max-parents=0', 'HEAD']).split('\n').map((sha) => sha.trim()).filter((sha) => sha !== '');
+  const roots = git(root, ['rev-list', '--max-parents=0', commit]).split('\n').map((sha) => sha.trim()).filter((sha) => sha !== '');
   if (roots.length === 0) fail('the repository has no commit, so it has no identifier');
-  return roots.sort()[0];
+  return roots.sort();
 }
+
+// What `deviate` writes as `repo`: the lowest first commit of HEAD.
+export const repoIdentifier = (root) => repoRoots(root, 'HEAD')[0];
 
 export function identity(root) {
   const email = (gitOrNull(root, ['config', 'user.email']) ?? '').trim();

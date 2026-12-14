@@ -4,7 +4,7 @@ import { basename, join, posix } from 'node:path';
 import { emailOf, verifyRecord } from './deviations.mjs';
 import { fail } from './errors.mjs';
 import { digestOfItem, wasOfItem } from './digest.mjs';
-import { repoIdentifier, showAt } from './git.mjs';
+import { repoRoots, showAt } from './git.mjs';
 import { cmp, parseJson } from './util.mjs';
 
 function baseIds(base) {
@@ -22,10 +22,11 @@ function baseIds(base) {
   return ids;
 }
 
-// NB-34, NB-35: a record must be named by its id, its id must be new, and it must belong to this repository.
+// NB-34, NB-35: a record must be named by its id, its id must be new, and it must belong to this
+// repository: its `repo` is a first commit of the base, so history the change adds cannot vouch for it.
 function splitValid(fresh, base, root) {
   const known = baseIds(base);
-  const mine = fresh.length > 0 ? repoIdentifier(root) : null;
+  const mine = fresh.length > 0 ? repoRoots(root, base.commit) : [];
   const valid = [];
   const invalid = [];
   for (const entry of fresh) {
@@ -34,7 +35,7 @@ function splitValid(fresh, base, root) {
       invalid.push({ path: entry.path, id: entry.record.id, reason: `its id differs from its file name "${name}"` });
     } else if (known.has(entry.record.id)) {
       invalid.push({ path: entry.path, id: entry.record.id, reason: 'its id already exists in the base' });
-    } else if (entry.record.repo !== mine) {
+    } else if (!mine.includes(entry.record.repo)) {
       invalid.push({ path: entry.path, id: entry.record.id, reason: 'it was written for another repository' });
     } else {
       valid.push(entry);

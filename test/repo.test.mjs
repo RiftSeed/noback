@@ -110,3 +110,50 @@ test('NB-35 shallow: without a record to validate a shallow clone is checked as 
   const { status, stdout } = cli(clone, ['check', '--base', 'HEAD~1']);
   assert.equal(status, 0, stdout);
 });
+
+// Another repository whose first commit sorts below the one of `target`.
+function foreignRepo(target) {
+  const own = git(target, 'rev-list', '--max-parents=0', 'HEAD');
+  for (let attempt = 0; attempt < 200; attempt += 1) {
+    const other = numberRepo({ value: 3, lock: 3 });
+    write(other, 'who.txt', `${attempt} ${Math.random()}\n`);
+    commitAll(other, 'identity');
+    git(other, 'checkout', '-q', '--orphan', 'fresh');
+    commitAll(other, 'fresh root');
+    const root = git(other, 'rev-list', '--max-parents=0', 'HEAD');
+    if (root < own) return other;
+  }
+  throw new Error('no foreign repository with a lower root was found');
+}
+
+test('NB-35 repo: merging the history of another repository does not make its records valid', () => {
+  const repo = numberRepo({ value: 3, lock: 3 });
+  const foreign = foreignRepo(repo);
+  write(foreign, 'value.txt', '5\n');
+  assert.equal(cli(foreign, ['deviate', 'n', '--why', REASON]).status, 0);
+  const [{ name, record }] = records(foreign);
+  assert.ok(record.repo < git(repo, 'rev-list', '--max-parents=0', 'HEAD'), 'the foreign root sorts lower');
+  git(repo, 'checkout', '-q', '-b', 'attack');
+  git(repo, 'fetch', '-q', foreign, 'HEAD');
+  git(repo, 'merge', '-q', '--allow-unrelated-histories', '-s', 'ours', '--no-edit', 'FETCH_HEAD');
+  assert.equal(git(repo, 'rev-list', '--max-parents=0', 'HEAD').split('\n').sort()[0], record.repo, 'the merge lowers the lowest root');
+  write(repo, 'value.txt', '5\n');
+  write(repo, 'noback.lock.json', JSON.stringify({ version: 1, ratchets: { n: 5 } }));
+  write(repo, `${DIR}/${name}`, record);
+  const { status, stdout } = againstMain(repo);
+  assert.equal(status, 1, stdout);
+  assert.match(stdout, /loosening not covered: lock:n/);
+  assert.match(stdout, /is invalid and covers nothing: .*repository/);
+});
+
+test('NB-35 repo: a record written for any first commit of the base is accepted', () => {
+  const repo = twoRootsRepo();
+  git(repo, 'checkout', '-q', '-b', 'feature');
+  write(repo, 'value.txt', '5\n');
+  assert.equal(cli(repo, ['deviate', 'n', '--why', REASON]).status, 0);
+  const [{ name, record }] = records(repo);
+  const [lowest, highest] = rootCommits(repo);
+  assert.equal(record.repo, lowest);
+  write(repo, `${DIR}/${name}`, { ...record, repo: highest });
+  assert.equal(againstMain(repo).status, 0);
+});
