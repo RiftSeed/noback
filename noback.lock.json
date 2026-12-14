@@ -239,6 +239,7 @@
       "NB-31 symlink: a link to a directory of the repository is named, not searched, and its files count once",
       "NB-31 symlink: counts are reported under the link path",
       "NB-31 symlink: links to directories alone are not files, so a glob that reaches only them measured nothing",
+      "NB-31 symlink: ratchets that left out the same links share one note",
       "NB-32 adoption: a base without noback.json makes the working tree the judge, said on the first line",
       "NB-32 adoption: in CI a base without noback.json is allowed and still says so",
       "NB-32 adoption: the report field judge says the working tree, not the base commit",

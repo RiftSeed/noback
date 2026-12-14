@@ -106,6 +106,25 @@ function summaryLine(result, slipped, uncovered) {
   return `noback: ${slipped.length} of ${plural(count, 'ratchet')} slipped${tail}`;
 }
 
+const NAMED_PATHS = 5;
+const pathList = (paths) => [...paths.slice(0, NAMED_PATHS).map(esc), ...(paths.length > NAMED_PATHS ? [`and ${paths.length - NAMED_PATHS} more`] : [])].join(', ');
+
+// What the globs reached and `match` did not search. Ratchets that left out the same paths share one line:
+// a repository with a few links and many ratchets must not print a note for each pair.
+function notSearchedNotes(ratchets) {
+  const lines = new Map();
+  const add = (text, name) => lines.set(text, [...(lines.get(text) ?? []), esc(name)]);
+  for (const ratchet of ratchets) {
+    const links = ratchet.not_searched.filter((path) => ratchet.linkedDirectories.includes(path));
+    const submodules = ratchet.not_searched.filter((path) => !ratchet.linkedDirectories.includes(path));
+    if (submodules.length === 1) add(`submodule not searched: ${esc(submodules[0])}`, ratchet.name);
+    if (submodules.length > 1) add(`${submodules.length} submodules not searched: ${pathList(submodules)}`, ratchet.name);
+    if (links.length === 1) add(`link to a directory not searched: ${esc(links[0])} (its files count under their own paths)`, ratchet.name);
+    if (links.length > 1) add(`${links.length} links to directories not searched: ${pathList(links)} (their files count under their own paths)`, ratchet.name);
+  }
+  return [...lines].map(([text, names]) => `note  ${names.join(', ')}: ${text}`);
+}
+
 export function renderHuman(result, { color }) {
   const slipped = result.ratchets.filter((ratchet) => ratchet.verdict === 'slipped');
   const passing = result.ratchets.filter((ratchet) => ratchet.verdict !== 'slipped');
@@ -116,9 +135,7 @@ export function renderHuman(result, { color }) {
       .map((l) => `${good(color)} loosening ${esc(l.key)} covered by ${esc(l.covered_by)}`),
     ...passing.map((ratchet) => `${good(color)} ${esc(ratchet.name).padEnd(width)}${GAP}${passDetail(ratchet)}`),
   ];
-  const notes = result.ratchets.flatMap((ratchet) => ratchet.not_searched.map((path) => (ratchet.linkedDirectories.includes(path)
-    ? `note  ${esc(ratchet.name)}: link to a directory not searched: ${esc(path)} (its files count under their own paths)`
-    : `note  ${esc(ratchet.name)}: submodule not searched: ${esc(path)}`)));
+  const notes = notSearchedNotes(result.ratchets);
   // NB-40: a deviation with an end date is a deadline, so it is shown until it lapses.
   const dated = result.deviations.filter((item) => item.until !== null && item.until !== undefined)
     .map((item) => `note  deviation ${esc(item.id)} on ${item.ratchet ? esc(item.ratchet) : 'the judge'} ends on ${item.until}: ${esc(item.why)}`);

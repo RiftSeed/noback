@@ -65,3 +65,16 @@ test('NB-31 symlink: links to directories alone are not files, so a glob that re
   assert.equal(status, 2, stderr);
   assert.match(stderr, /no file/);
 });
+
+test('NB-31 symlink: ratchets that left out the same links share one note', () => {
+  const repo = matchRepo({ 'src/a.ts': 'TODO\n', 'other/b.ts': 'x\n', 'more/c.ts': 'x\n' }, 'TODO', ['src/**'], 1);
+  write(repo, 'noback.json', config({ t: matchRatchet('TODO', ['src/**']), u: matchRatchet('FIXME', ['src/**']) }));
+  write(repo, 'noback.lock.json', lockOf({ t: 1, u: 0 }));
+  symlinkSync('../other', join(repo, 'src/one'));
+  symlinkSync('../more', join(repo, 'src/two'));
+  commitAll(repo, 'two links, two ratchets');
+  const { status, stdout } = cli(repo, ['check']);
+  assert.equal(status, 0, stdout);
+  assert.equal(stdout.match(/^note /gm).length, 1, stdout);
+  assert.match(stdout, /\nnote {2}t, u: 2 links to directories not searched: src\/one, src\/two \(their files count under their own paths\)\n/);
+});
