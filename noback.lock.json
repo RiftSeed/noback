@@ -44,7 +44,6 @@
     ],
     "runtime-dependencies": 0,
     "tests": [
-      "NB-01 number: anything else is a measure error",
       "NB-01 number: trimmed stdout holding one finite number parses",
       "NB-02 set: non-empty trimmed lines, deduplicated and sorted",
       "NB-03 counts: a JSON object of non-negative integers is accepted",

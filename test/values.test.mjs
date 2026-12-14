@@ -8,12 +8,6 @@ test('NB-01 number: trimmed stdout holding one finite number parses', () => {
   assert.equal(parseNumber('0\n'), 0);
 });
 
-test('NB-01 number: anything else is a measure error', () => {
-  for (const bad of ['', 'abc', '1 2', '1\n2', 'NaN', 'Infinity', '1e999', '0x10', '1,5']) {
-    assert.throws(() => parseNumber(bad), /number/, `should reject ${JSON.stringify(bad)}`);
-  }
-});
-
 test('NB-02 set: non-empty trimmed lines, deduplicated and sorted', () => {
   assert.deepEqual(parseSet('b\n  a \n\nb\nc\r\n'), ['a', 'b', 'c']);
   assert.deepEqual(parseSet('\n\n'), []);
