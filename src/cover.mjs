@@ -6,6 +6,7 @@ import { emailOf, verifyRecord } from './deviations.mjs';
 import { fail } from './errors.mjs';
 import { ratchetFields } from './fields.mjs';
 import { repoIdentifier, showAt } from './git.mjs';
+import { pathBytes, underRoot } from './paths.mjs';
 import { lockEntry } from './state.mjs';
 import { canonical, cmp, parseJson } from './util.mjs';
 
@@ -15,8 +16,9 @@ const sha256 = (data) => createHash('sha256').update(data).digest('hex');
 // NB-33: the digest of a value is the SHA-256 of its canonical JSON (sorted keys, no whitespace).
 export const digestValue = (value) => sha256(JSON.stringify(canonical(value)));
 
+// The key of a judge item holds the escaped text of the path; the file is opened by its bytes.
 function fileDigest(root, path) {
-  const abs = join(root, path);
+  const abs = underRoot(root, pathBytes(path));
   if (lstatSync(abs, { throwIfNoEntry: false }) === undefined) return ABSENT;
   return sha256(readFileSync(abs));
 }

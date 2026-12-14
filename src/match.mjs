@@ -1,11 +1,11 @@
 import { spawnSync } from 'node:child_process';
 import { lstatSync, realpathSync, statSync } from 'node:fs';
-import { join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_TIMEOUT_S } from './config.mjs';
 import { NobackError, fail } from './errors.mjs';
 import { compileGlob, matchesAny } from './glob.mjs';
 import { listTrackedEntries } from './git.mjs';
+import { underRoot } from './paths.mjs';
 import { countsFromEntries } from './values.mjs';
 
 const WORKER = fileURLToPath(new URL('./match-worker.mjs', import.meta.url));
@@ -13,18 +13,20 @@ const MAX_BUFFER = 256 * 1024 * 1024;
 const LINK_MODE = '120000';
 const GITLINK_MODE = '160000';
 
-const isInside = (real, realRoot) => real === realRoot || real.startsWith(realRoot + sep);
+// Both are byte strings: a real path need not be UTF-8 (NB-07).
+const isInside = (real, realRoot) => real.equals(realRoot)
+  || (real.length > realRoot.length && real.subarray(0, realRoot.length).equals(realRoot) && real[realRoot.length] === 0x2f);
 
 // NB-31: the real file behind a tracked path, or null when the path is gone from the working tree.
 function resolveFile(name, root, realRoot, entry) {
-  const abs = join(root, entry.path);
+  const abs = underRoot(root, entry.bytes);
   const stat = lstatSync(abs, { throwIfNoEntry: false });
   if (!stat) return null;
   const isLink = entry.mode === LINK_MODE || stat.isSymbolicLink();
   if (!isLink && !stat.isFile()) return null;
   let real;
   try {
-    real = realpathSync(abs);
+    real = realpathSync.native(abs, { encoding: 'buffer' });
   } catch (error) {
     throw new NobackError(`ratchet "${name}": ${entry.path} is a broken link (${error.code})`, { cause: error });
   }
@@ -38,7 +40,8 @@ function countAll(name, ratchet, root, paths) {
   const seconds = ratchet.timeout ?? DEFAULT_TIMEOUT_S;
   const result = spawnSync(process.execPath, [WORKER], {
     cwd: root,
-    input: JSON.stringify({ pattern: ratchet.match.pattern, files: paths }),
+    // The paths travel as base64: they are bytes, and JSON text is not.
+    input: JSON.stringify({ pattern: ratchet.match.pattern, files: paths.map((path) => path.toString('base64')) }),
     encoding: 'utf8',
     timeout: seconds * 1000,
     killSignal: 'SIGKILL',
@@ -57,7 +60,7 @@ function countAll(name, ratchet, root, paths) {
 // A submodule is a gitlink, not a file: it is named, not searched, and not counted as a file.
 export function matchFiles(name, ratchet, root) {
   const globs = ratchet.match.in.map(compileGlob);
-  const realRoot = realpathSync(root);
+  const realRoot = realpathSync.native(root, { encoding: 'buffer' });
   const reached = listTrackedEntries(root).filter((entry) => matchesAny(entry.path, globs));
   const notSearched = reached.filter((entry) => entry.mode === GITLINK_MODE).map((entry) => entry.path);
   const found = reached

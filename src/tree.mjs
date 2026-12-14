@@ -2,6 +2,7 @@
 import { createHash } from 'node:crypto';
 import { fail } from './errors.mjs';
 import { git, gitOrNull } from './git.mjs';
+import { pathText, splitNul } from './paths.mjs';
 
 const MAX_SHOWN = 5;
 // Each part is length-prefixed, so two states cannot collide by moving bytes between parts.
@@ -13,10 +14,10 @@ const hashOf = (...parts) => createHash('sha256')
 // The status of tracked files only (untracked files cannot change what a measure reads from git),
 // and the content of every difference against HEAD. Without a HEAD the index and the tree are hashed.
 export function trackedState(root) {
-  const status = git(root, ['status', '--porcelain', '--untracked-files=no', '-z'], { buffer: true });
+  const status = git(root, ['status', '--porcelain', '--untracked-files=no', '--no-renames', '-z'], { buffer: true });
   const diff = gitOrNull(root, ['diff', '--no-ext-diff', 'HEAD'], { buffer: true })
     ?? Buffer.concat([git(root, ['diff', '--no-ext-diff'], { buffer: true }), git(root, ['diff', '--no-ext-diff', '--cached'], { buffer: true })]);
-  const paths = status.toString('utf8').split('\0').filter((entry) => entry !== '').map((entry) => entry.slice(3));
+  const paths = splitNul(status).map((entry) => pathText(entry.subarray(3)));
   return { paths, hash: hashOf(status, diff) };
 }
 

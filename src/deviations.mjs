@@ -4,7 +4,8 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { dirname, join } from 'node:path';
 import { DEVIATIONS_DIR, onlyKeys, requireObject } from './config.mjs';
 import { fail } from './errors.mjs';
-import { listAt, showAt } from './git.mjs';
+import { blobAt, listAt } from './git.mjs';
+import { pathText, underRoot } from './paths.mjs';
 import { cmp, isPlainObject, parseJson, stringify } from './util.mjs';
 
 const FIELDS = ['id', 'repo', 'covers', 'ratchet', 'from', 'to', 'why', 'refs', 'by', 'at', 'until'];
@@ -48,8 +49,10 @@ const slash = (name) => `${DEVIATIONS_DIR}/${name}`;
 export function loadWorkingDeviations(root) {
   const dir = join(root, DEVIATIONS_DIR);
   if (!existsSync(dir)) return { files: new Map(), records: [] };
-  const names = readdirSync(dir, { withFileTypes: true }).filter((e) => e.isFile()).map((e) => e.name).sort(cmp);
-  const files = new Map(names.map((name) => [slash(name), readFileSync(join(dir, name))]));
+  // Names as bytes, like every other path (NB-07): a record file may have a name that is not UTF-8.
+  const found = readdirSync(Buffer.from(dir), { withFileTypes: true, encoding: 'buffer' }).filter((e) => e.isFile()).map((e) => e.name);
+  const named = found.map((bytes) => [slash(pathText(bytes)), readFileSync(underRoot(dir, bytes))]);
+  const files = new Map(named.sort((a, b) => cmp(a[0], b[0])));
   const records = [...files]
     .filter(([path]) => path.endsWith('.json'))
     .map(([path, buffer]) => ({ path, record: validateRecord(parseJson(buffer.toString('utf8'), path), path) }));
@@ -57,8 +60,8 @@ export function loadWorkingDeviations(root) {
 }
 
 export function loadBaseDeviations(root, commit) {
-  const paths = listAt(root, commit, DEVIATIONS_DIR).sort(cmp);
-  return { files: new Map(paths.map((path) => [path, showAt(root, commit, path)])) };
+  const entries = listAt(root, commit, DEVIATIONS_DIR).sort((a, b) => cmp(a.path, b.path));
+  return { files: new Map(entries.map((entry) => [entry.path, blobAt(root, entry.sha)])) };
 }
 
 export const isExpired = (record, today) => record.until !== null && record.until < today;

@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { NobackError, fail } from './errors.mjs';
-import { sortedUnique } from './util.mjs';
+import { pathText, splitNul } from './paths.mjs';
+import { cmp } from './util.mjs';
 
 const MAX_BUFFER = 256 * 1024 * 1024;
 
@@ -42,13 +43,20 @@ const lines = (text) => text.split('\0').filter((entry) => entry !== '');
 
 export const repoRoot = (cwd) => git(cwd, ['rev-parse', '--show-toplevel']).trim();
 
-export const listTracked = (root) => lines(git(root, ['ls-files', '-z']));
+// A path from git: its bytes, and the text used for globs, keys and display (NB-07).
+const pathEntry = (bytes) => ({ bytes, path: pathText(bytes) });
 
-// Tracked entries with their index mode: `ls-files -s -z` gives "<mode> <sha> <stage>\t<path>".
+// "<mode> <sha> <stage>\t<path>" (ls-files -s) or "<mode> <type> <sha>\t<path>" (ls-tree): the fields, then the path as bytes.
+function splitRecord(record) {
+  const tab = record.indexOf(0x09);
+  return { fields: record.subarray(0, tab).toString('latin1').split(' '), ...pathEntry(record.subarray(tab + 1)) };
+}
+
+// Tracked entries with their index mode.
 export function listTrackedEntries(root) {
-  return lines(git(root, ['ls-files', '-s', '-z'])).map((entry) => {
-    const tab = entry.indexOf('\t');
-    return { mode: entry.slice(0, entry.indexOf(' ')), path: entry.slice(tab + 1) };
+  return splitNul(git(root, ['ls-files', '-s', '-z'], { buffer: true })).map((record) => {
+    const { fields, ...entry } = splitRecord(record);
+    return { mode: fields[0], ...entry };
   });
 }
 
@@ -90,14 +98,23 @@ export function showAt(root, commit, path) {
   return git(root, ['cat-file', 'blob', found.sha], { buffer: true });
 }
 
-export const listAt = (root, commit, dir) =>
-  lines(git(root, ['ls-tree', '-r', '-z', '--name-only', commit, '--', dir]));
+// The files (blobs) of a commit under `dir`, or of the whole tree when no dir is given.
+export function listAt(root, commit, dir) {
+  const where = dir === undefined ? [] : ['--', dir];
+  return splitNul(git(root, ['ls-tree', '-r', '-z', commit, ...where], { buffer: true }))
+    .map(splitRecord)
+    .filter(({ fields }) => fields[1] === 'blob')
+    .map(({ fields, ...entry }) => ({ sha: fields[2], ...entry }));
+}
 
-// Tracked changes against the commit plus untracked files, sorted.
+export const blobAt = (root, sha) => git(root, ['cat-file', 'blob', sha], { buffer: true });
+
+// Tracked changes against the commit plus untracked files, once each, sorted by name.
 export function changedSince(root, commit) {
-  const changed = lines(git(root, ['diff', '--name-only', '-z', '--no-renames', commit]));
-  const untracked = lines(git(root, ['ls-files', '--others', '--exclude-standard', '-z']));
-  return sortedUnique([...changed, ...untracked]);
+  const changed = splitNul(git(root, ['diff', '--name-only', '-z', '--no-renames', commit], { buffer: true }));
+  const untracked = splitNul(git(root, ['ls-files', '--others', '--exclude-standard', '-z'], { buffer: true }));
+  const unique = new Map([...changed, ...untracked].map((bytes) => [bytes.toString('latin1'), pathEntry(bytes)]));
+  return [...unique.values()].sort((a, b) => cmp(a.path, b.path));
 }
 
 // NB-35: the identifier of this repository, the lowest SHA among its root commits.

@@ -1,11 +1,11 @@
 import { existsSync } from 'node:fs';
-import { join } from 'node:path';
 import { CONFIG_FILE, LOCK_FILE, emptyLock, parseConfig, parseLock } from './config.mjs';
 import { loadBaseDeviations, loadWorkingDeviations } from './deviations.mjs';
 import { fail } from './errors.mjs';
 import { changedFields } from './fields.mjs';
 import { compileGlob, matchesAny } from './glob.mjs';
-import { changedSince, isAncestorOfHead, resolveCommit, showAt } from './git.mjs';
+import { changedSince, isAncestorOfHead, listAt, resolveCommit, showAt } from './git.mjs';
+import { underRoot } from './paths.mjs';
 import { loadConfig, loadLock, lockEntry } from './state.mjs';
 import { cmp, deepEqual, sortedUnique } from './util.mjs';
 import { checkValue, normalizeValue, worsening } from './values.mjs';
@@ -81,10 +81,13 @@ function settingLoosenings(base, working) {
 function judgeFileLoosenings(root, base) {
   const regexes = base.config.judge.map(compileGlob);
   if (regexes.length === 0) return [];
-  const paths = changedSince(root, base.commit).filter((path) => matchesAny(path, regexes));
-  return paths.map((path) => {
-    const inBase = showAt(root, base.commit, path) !== null;
-    const inTree = existsSync(join(root, path));
+  const changed = changedSince(root, base.commit).filter((entry) => matchesAny(entry.path, regexes));
+  if (changed.length === 0) return [];
+  // Paths are compared as bytes: two different byte names can share one escaped text.
+  const inBaseTree = new Set(listAt(root, base.commit).map((entry) => entry.bytes.toString('latin1')));
+  return changed.map(({ path, bytes }) => {
+    const inBase = inBaseTree.has(bytes.toString('latin1'));
+    const inTree = existsSync(underRoot(root, bytes));
     const what = !inBase ? 'added' : !inTree ? 'deleted' : 'changed';
     return loosening(`judge:${path}`, `judge file ${what}: ${path}`);
   });
