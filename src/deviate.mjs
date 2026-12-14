@@ -1,6 +1,6 @@
 import { rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { digestOfItem, digestValue } from './cover.mjs';
+import { digestOfItem, digestValue, wasOfItem, ABSENT } from './digest.mjs';
 import { createRecord, isDateText, MIN_WHY, signRecord, writeRecord } from './deviations.mjs';
 import { escapeText as esc } from './escape.mjs';
 import { fail } from './errors.mjs';
@@ -39,6 +39,9 @@ function currentLock(def, name, lock) {
   return normalizeValue(def.type, raw, name);
 }
 
+// NB-33: what the decision replaces is the lock entry the working tree holds before it is rewritten.
+const wasOfLock = (lock, name) => (lockEntry(lock, name) === undefined ? ABSENT : digestValue(lockEntry(lock, name)));
+
 // NB-19
 function deviateRatchet(io, root, name, options) {
   const common = commonFields(io, root, options);
@@ -47,7 +50,9 @@ function deviateRatchet(io, root, name, options) {
   if (def === undefined) fail(`unknown ratchet "${name}"`);
   const to = measureRatchet(name, def, root);
   const record = createRecord({
-    ...common, covers: [{ item: `lock:${name}`, digest: digestValue(to) }], ratchet: name, from: currentLock(def, name, state.lock), to,
+    ...common,
+    covers: [{ item: `lock:${name}`, was: wasOfLock(state.lock, name), digest: digestValue(to) }],
+    ratchet: name, from: currentLock(def, name, state.lock), to,
   });
   const rel = persist(io, root, record, options);
   writeLock(root, { ...state.lock.ratchets, [name]: to });
@@ -65,7 +70,7 @@ function deviateJudge(io, root, options) {
   const base = loadBaseState(root, ref);
   const covers = detectLoosenings(root, base, working)
     .filter((item) => item.coverable && !item.key.startsWith('lock:'))
-    .map((item) => ({ item: item.key, digest: digestOfItem(item.key, working, root) }));
+    .map((item) => ({ item: item.key, was: wasOfItem(item.key, base, root), digest: digestOfItem(item.key, working, root) }));
   if (covers.length === 0) fail('no loosening of the judge to cover');
   const record = createRecord({ ...common, covers, ratchet: null, from: null, to: null });
   const rel = persist(io, root, record, options);

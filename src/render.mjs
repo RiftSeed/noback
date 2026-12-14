@@ -48,6 +48,7 @@ function looseningFix(loosening) {
 const uncoveredBlock = (loosening, color) => [
   `${bad(color)} loosening not covered: ${esc(loosening.key)}`,
   `  ${esc(loosening.message)}`,
+  ...loosening.refused.map((entry) => `  record ${esc(entry.id)} covers nothing: ${entry.reason}`),
   `  fix   ${looseningFix(loosening)}`,
 ].join('\n');
 

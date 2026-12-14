@@ -62,7 +62,7 @@ function measureInOrder(root, base, picks) {
 export function evaluate({ root, working, base, today }) {
   const { approved, invalid } = base ? approvedRecords(root, base, working) : { approved: [], invalid: [] };
   const found = base ? detectLoosenings(root, base, working) : [];
-  const loosenings = coverLoosenings(found, approved, working, root);
+  const loosenings = coverLoosenings(found, approved, working, root, base);
   const measured = measureInOrder(root, base, judgedRatchets(working, base, loosenings));
   const records = working.deviations.records.map((entry) => entry.record);
   const ratchets = applyExpiry(measured, records, today);

@@ -97,7 +97,7 @@ test('NB-35 shallow: deviate in a shallow clone is an error and writes nothing',
 test('NB-35 shallow: a new record has to be validated, which is an error in a shallow clone', () => {
   const clone = shallowClone();
   write(clone, `${DIR}/x.json`, {
-    id: 'x', repo: 'a'.repeat(40), covers: [{ item: 'lock:n', digest: 'd' }], ratchet: 'n', from: 3, to: 5,
+    id: 'x', repo: 'a'.repeat(40), covers: [{ item: 'lock:n', was: 'w', digest: 'd' }], ratchet: 'n', from: 3, to: 5,
     why: REASON, refs: [], by: 'Test Dev <dev@example.com>', at: '2026-01-01T00:00:00.000Z', until: null,
   });
   const { status, stderr } = cli(clone, ['check', '--base', 'HEAD~1']);

@@ -1,47 +1,11 @@
-import { createHash } from 'node:crypto';
-import { existsSync, lstatSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join, posix } from 'node:path';
 import { emailOf, verifyRecord } from './deviations.mjs';
 import { fail } from './errors.mjs';
-import { ratchetFields } from './fields.mjs';
+import { digestOfItem, wasOfItem } from './digest.mjs';
 import { repoIdentifier, showAt } from './git.mjs';
-import { pathBytes, underRoot } from './paths.mjs';
-import { lockEntry } from './state.mjs';
-import { canonical, cmp, parseJson } from './util.mjs';
-
-export const ABSENT = 'absent';
-const sha256 = (data) => createHash('sha256').update(data).digest('hex');
-
-// NB-33: the digest of a value is the SHA-256 of its canonical JSON (sorted keys, no whitespace).
-export const digestValue = (value) => sha256(JSON.stringify(canonical(value)));
-
-// The key of a judge item holds the escaped text of the path; the file is opened by its bytes.
-function fileDigest(root, path) {
-  const abs = underRoot(root, pathBytes(path));
-  if (lstatSync(abs, { throwIfNoEntry: false }) === undefined) return ABSENT;
-  return sha256(readFileSync(abs));
-}
-
-const JUDGE_PREFIX = 'judge:';
-const own = (object, key) => (Object.hasOwn(object, key) ? object[key] : undefined);
-
-// NB-33: what the working tree holds for a covered item; null for items nothing can cover.
-export function digestOfItem(item, working, root) {
-  if (item === 'approval') return digestValue(working.config.approval);
-  if (item === 'judge') return digestValue(working.config.judge);
-  if (item.startsWith(JUDGE_PREFIX)) return fileDigest(root, item.slice(JUDGE_PREFIX.length));
-  if (item.startsWith('lock:')) {
-    const entry = lockEntry(working.lock, item.slice(5));
-    return entry === undefined ? ABSENT : digestValue(entry);
-  }
-  const ratchetName = item.slice(item.indexOf(':') + 1);
-  if (item.startsWith('ratchet-removed:') || item.startsWith('ratchet-changed:')) {
-    const ratchet = own(working.config.ratchets, ratchetName);
-    return ratchet === undefined ? ABSENT : digestValue(ratchetFields(ratchet));
-  }
-  return null;
-}
+import { cmp, parseJson } from './util.mjs';
 
 function baseIds(base) {
   const ids = new Set();
@@ -114,12 +78,28 @@ export function approvedRecords(root, base, working) {
   };
 }
 
-// NB-21, NB-33: covered only by a record that lists the item with the digest the working tree has now.
-export function coverLoosenings(loosenings, approved, working, root) {
+const STALE_WAS = 'the base no longer holds what this record replaced';
+const STALE_DIGEST = 'the working tree no longer holds what this record accepted';
+
+// What a record says about an item: it does not list it, it covers it, or it lists it and is stale.
+function standing(record, key, was, digest) {
+  const entry = record.covers.find((candidate) => candidate.item === key);
+  if (entry === undefined) return { state: 'unlisted' };
+  if (entry.was !== was) return { state: 'stale', reason: STALE_WAS };
+  if (entry.digest !== digest) return { state: 'stale', reason: STALE_DIGEST };
+  return { state: 'covers' };
+}
+
+// NB-21, NB-33: covered only by a record that lists the item with the `was` the base has now and
+// the `digest` the working tree has now. A record that lists it but is stale is named in `refused`.
+export function coverLoosenings(loosenings, approved, working, root, base) {
   return loosenings.map((item) => {
-    const digest = item.coverable ? digestOfItem(item.key, working, root) : null;
-    const hit = (record) => record.covers.some((entry) => entry.item === item.key && entry.digest === digest);
-    const record = digest === null ? undefined : approved.find(hit);
-    return { ...item, covered: record !== undefined, covered_by: record ? record.id : null };
+    if (!item.coverable) return { ...item, covered: false, covered_by: null, refused: [] };
+    const digest = digestOfItem(item.key, working, root);
+    const was = wasOfItem(item.key, base, root);
+    const views = approved.map((record) => ({ id: record.id, ...standing(record, item.key, was, digest) }));
+    const covering = views.find((view) => view.state === 'covers');
+    const refused = covering ? [] : views.filter((view) => view.state === 'stale').map(({ id, reason }) => ({ id, reason }));
+    return { ...item, covered: covering !== undefined, covered_by: covering?.id ?? null, refused };
   });
 }

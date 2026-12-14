@@ -20,8 +20,8 @@ export function isDateText(text) {
 
 const isText = (value) => typeof value === 'string' && value.trim() !== '';
 const isCover = (entry) => {
-  if (!isPlainObject(entry) || Object.keys(entry).sort().join() !== 'digest,item') return false;
-  return isText(entry.item) && isText(entry.digest);
+  if (!isPlainObject(entry) || Object.keys(entry).sort().join() !== 'digest,item,was') return false;
+  return isText(entry.item) && isText(entry.was) && isText(entry.digest);
 };
 
 export function validateRecord(raw, label) {
@@ -33,7 +33,7 @@ export function validateRecord(raw, label) {
   if (!isText(raw.id)) fail(`${label}: "id" must be a non-empty string`);
   if (!isText(raw.repo)) fail(`${label}: "repo" must be a non-empty string`);
   if (!Array.isArray(raw.covers) || !raw.covers.every(isCover)) {
-    fail(`${label}: "covers" must be an array of { item, digest } entries`);
+    fail(`${label}: "covers" must be an array of { item, was, digest } entries`);
   }
   if (raw.ratchet !== null && !isText(raw.ratchet)) fail(`${label}: "ratchet" must be a string or null`);
   if (!isText(raw.why) || raw.why.trim().length < MIN_WHY) fail(`${label}: "why" is too short`);

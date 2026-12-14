@@ -29,11 +29,11 @@ test('NB-33 digest: deviate writes covers as item and SHA-256 of the canonical l
   });
   assert.equal(cli(repo, ['deviate', 'c', '--why', REASON]).status, 0);
   const [{ record }] = records(repo);
-  assert.deepEqual(record.covers, [{ item: 'lock:c', digest: sha('{"a":1,"b":2}') }]);
+  assert.deepEqual(record.covers, [{ item: 'lock:c', was: sha('{"a":1,"b":1}'), digest: sha('{"a":1,"b":2}') }]);
   write(repo, 'value.txt', '5\n');
   assert.equal(cli(repo, ['deviate', 'n', '--why', REASON]).status, 0);
   const second = records(repo).find((r) => r.record.ratchet === 'n').record;
-  assert.deepEqual(second.covers, [{ item: 'lock:n', digest: sha('5') }]);
+  assert.deepEqual(second.covers, [{ item: 'lock:n', was: sha('3'), digest: sha('5') }]);
 });
 
 test('NB-33 digest: judge files are hashed over raw bytes and removed things are the literal absent', () => {
@@ -46,6 +46,12 @@ test('NB-33 digest: judge files are hashed over raw bytes and removed things are
   assert.equal(covers['judge:scripts/measure/n.mjs'], sha('two\n'));
   assert.equal(covers['judge:scripts/measure/new.mjs'], sha('brand new\n'));
   assert.equal(covers['ratchet-removed:t'], 'absent');
+  const was = Object.fromEntries(records(repo)[0].record.covers.map((c) => [c.item, c.was]));
+  assert.equal(was['judge:scripts/measure/n.mjs'], sha('one\n'));
+  assert.equal(was['judge:scripts/measure/new.mjs'], 'absent');
+  assert.equal(was['ratchet-removed:t'], sha('{"better":"lower","match":null,"run":"echo 1","timeout":300,"type":"number"}'));
+  assert.equal(was.judge, sha('["scripts/measure/**"]'));
+  assert.equal(was['ratchet-changed:n'], sha('{"better":"lower","match":null,"run":"cat value.txt","timeout":300,"type":"number"}'));
   assert.equal(covers.judge, sha('["scripts/**"]'));
   assert.equal(againstMain(repo).status, 0);
   rmSync(join(repo, 'scripts/measure/new.mjs'));
@@ -57,7 +63,7 @@ test('NB-33 digest: a deleted judge file is covered with absent and only while i
   rmSync(join(repo, 'scripts/measure/n.mjs'));
   cli(repo, ['deviate', '--judge', '--base', 'main', '--why', 'restructure of the measures']);
   const [{ record }] = records(repo);
-  assert.deepEqual(record.covers, [{ item: 'judge:scripts/measure/n.mjs', digest: 'absent' }]);
+  assert.deepEqual(record.covers, [{ item: 'judge:scripts/measure/n.mjs', was: sha('one\n'), digest: 'absent' }]);
   assert.equal(againstMain(repo).status, 0);
   write(repo, 'scripts/measure/n.mjs', 'it came back different\n');
   assert.equal(againstMain(repo).status, 1);
@@ -158,6 +164,8 @@ test('NB-34 reuse: a record whose id already exists in the base covers nothing',
 
 test('NB-34 reuse: a record that is new, named by its id and fresh still covers', () => {
   const repo = recordRepo();
+  // The decision replaces the lock of the base (3), so deviate runs from it.
+  write(repo, 'noback.lock.json', lockOf({ n: 3 }));
   assert.equal(cli(repo, ['deviate', 'n', '--why', 'a second and different decision']).status, 0);
   const { status, stdout } = againstMain(repo);
   assert.equal(status, 0, stdout);
@@ -169,4 +177,72 @@ test('NB-34 reuse: the report lists the invalid records', () => {
   copyFileSync(join(repo, DIR, name), join(repo, DIR, 'copied-record.json'));
   const report = JSON.parse(againstMain(repo, ['--json']).stdout);
   assert.deepEqual(report.invalid_records.map((r) => r.path), [`${DIR}/copied-record.json`]);
+});
+
+test('NB-33 was: a record made on a branch for 3 to 10 covers nothing once the base holds 1', () => {
+  const repo = makeRepo({
+    'value.txt': '3\n',
+    'noback.json': config({ n: num() }),
+    'noback.lock.json': lockOf({ n: 3 }),
+  });
+  git(repo, 'checkout', '-q', '-b', 'old');
+  write(repo, 'value.txt', '10\n');
+  assert.equal(cli(repo, ['deviate', 'n', '--why', REASON]).status, 0);
+  assert.equal(againstMain(repo).status, 0, 'against the base it was made for, it covers');
+  commitAll(repo, 'accept 3 to 10 on an unmerged branch');
+  git(repo, 'checkout', '-q', 'main');
+  write(repo, 'value.txt', '1\n');
+  write(repo, 'noback.lock.json', lockOf({ n: 1 }));
+  commitAll(repo, 'main is tightened to 1');
+  git(repo, 'checkout', '-q', '-b', 'attack');
+  git(repo, 'checkout', 'old', '--', DIR);
+  write(repo, 'value.txt', '10\n');
+  write(repo, 'noback.lock.json', lockOf({ n: 10 }));
+  const { status, stdout } = againstMain(repo);
+  assert.equal(status, 1, stdout);
+  assert.match(stdout, /loosening not covered: lock:n/);
+  assert.match(stdout, /covers nothing: the base no longer holds what this record replaced/);
+  const report = JSON.parse(againstMain(repo, ['--json']).stdout);
+  assert.equal(report.loosenings[0].refused[0].reason, 'the base no longer holds what this record replaced');
+});
+
+test('NB-33 was: an entry without was makes the record invalid', () => {
+  const repo = makeRepo({ 'value.txt': '5\n', 'noback.json': config({ n: num() }), 'noback.lock.json': lockOf({ n: 3 }) });
+  cli(repo, ['deviate', 'n', '--why', REASON]);
+  const [{ name, record }] = records(repo);
+  write(repo, `${DIR}/${name}`, { ...record, covers: record.covers.map(({ item, digest }) => ({ item, digest })) });
+  const { status, stderr } = againstMain(repo);
+  assert.equal(status, 2, stderr);
+  assert.match(stderr, /item, was, digest/);
+});
+
+test('NB-33 was: a record whose was or digest was changed names which of them no longer holds', () => {
+  const repo = makeRepo({ 'value.txt': '5\n', 'noback.json': config({ n: num() }), 'noback.lock.json': lockOf({ n: 3 }) });
+  cli(repo, ['deviate', 'n', '--why', REASON]);
+  const [{ name, record }] = records(repo);
+  const edit = (patch) => write(repo, `${DIR}/${name}`, { ...record, covers: [{ ...record.covers[0], ...patch }] });
+  edit({ was: sha('2') });
+  assert.match(againstMain(repo).stdout, /covers nothing: the base no longer holds what this record replaced/);
+  edit({ digest: sha('6') });
+  const { status, stdout } = againstMain(repo);
+  assert.equal(status, 1);
+  assert.match(stdout, /covers nothing: the working tree no longer holds what this record accepted/);
+});
+
+test('NB-33 was: a judge file edited again on the base, so that the record replaced something else, covers nothing', () => {
+  const repo = withJudge();
+  git(repo, 'checkout', '-q', '-b', 'branch');
+  write(repo, 'scripts/measure/n.mjs', 'accepted\n');
+  assert.equal(cli(repo, ['deviate', '--judge', '--base', 'main', '--why', 'restructure of the measures']).status, 0);
+  assert.equal(againstMain(repo).status, 0);
+  commitAll(repo, 'accept the new script');
+  git(repo, 'checkout', '-q', 'main');
+  write(repo, 'scripts/measure/n.mjs', 'main moved on\n');
+  commitAll(repo, 'main edits the script');
+  git(repo, 'checkout', '-q', '-b', 'attack');
+  git(repo, 'checkout', 'branch', '--', DIR);
+  write(repo, 'scripts/measure/n.mjs', 'accepted\n');
+  const { status, stdout } = againstMain(repo);
+  assert.equal(status, 1, stdout);
+  assert.match(stdout, /covers nothing: the base no longer holds what this record replaced/);
 });
