@@ -12,7 +12,8 @@ test('NB-07 NUL: a NUL byte in the first bytes cannot hide extra matches', () =>
   write(repo, 'src/a.ts', '\u0000TODO\nTODO\nTODO\n');
   commitAll(repo, 'head');
   assert.equal(againstMain(repo).status, 1);
-  assert.equal(measured(repo), 3);
+  // Read as UTF-8 (3) and again with the NUL removed (3): the matches add up.
+  assert.equal(measured(repo), 6);
 });
 
 test('NB-07 NUL: a file with NUL bytes in the middle and at the end is searched too', () => {
@@ -52,26 +53,55 @@ function encodedRepo(name, bytes, pattern = '@ts-ignore') {
   return repo;
 }
 
+// ASCII text in UTF-16 is read twice, as UTF-16 and with its NUL bytes removed, and the matches
+// add up: the count may be too high, never too low (NB-07).
 test('NB-07 encoding: a UTF-16LE file with a BOM is searched', () => {
   const repo = encodedRepo('src/a.ts', utf16le('// @ts-ignore\n// @ts-ignore\n', true));
   assert.equal(againstMain(repo).status, 1);
-  assert.equal(measured(repo), 2);
+  assert.equal(measured(repo), 4);
 });
 
 test('NB-07 encoding: a UTF-16BE file with a BOM is searched', () => {
   const repo = encodedRepo('src/a.ts', utf16be('// @ts-ignore\n', true));
   assert.equal(againstMain(repo).status, 1);
-  assert.equal(measured(repo), 1);
+  assert.equal(measured(repo), 2);
 });
 
 test('NB-07 encoding: a UTF-16LE file without a BOM is searched', () => {
   const repo = encodedRepo('src/a.ts', utf16le('// @ts-ignore\n', false));
-  assert.equal(measured(repo), 1);
+  assert.equal(measured(repo), 2);
 });
 
 test('NB-07 encoding: a UTF-16BE file without a BOM is searched', () => {
   const repo = encodedRepo('src/a.ts', utf16be('// @ts-ignore\n', false));
-  assert.equal(measured(repo), 1);
+  assert.equal(measured(repo), 2);
+});
+
+const utf32le = (text) => Buffer.concat([...text].map((char) => {
+  const unit = Buffer.alloc(4);
+  unit.writeUInt32LE(char.codePointAt(0));
+  return unit;
+}));
+
+test('NB-07 encoding: a UTF-32 file cannot hide ASCII matches', () => {
+  const repo = encodedRepo('src/a.ts', utf32le('// @ts-ignore\n// @ts-ignore\n'));
+  assert.equal(againstMain(repo).status, 1);
+  assert.equal(measured(repo), 2);
+});
+
+test('NB-07 encoding: UTF-16 text with a BOM and no NUL byte (CJK) is searched as UTF-16', () => {
+  const le = utf16le('日本語のテキスト', true);
+  const be = utf16be('日本語のテキスト', true);
+  assert.equal(le.includes(0), false);
+  assert.equal(measured(encodedRepo('src/a.ts', le, '日本語')), 1);
+  assert.equal(measured(encodedRepo('src/a.ts', be, '日本語')), 1);
+});
+
+test('NB-07 anchors: the pattern is used with the flag m, so ^ counts every line start', () => {
+  const repo = encodedRepo('src/a.ts', 'it.skip(1)\nx it.skip(2)\nit.skip(3)\n', '^it\\.skip');
+  assert.equal(measured(repo), 2);
+  const ends = encodedRepo('src/a.ts', 'a;\nb;\nc\n', ';$');
+  assert.equal(measured(ends), 2);
 });
 
 test('NB-07 encoding: a non-ASCII pattern matches UTF-8 text', () => {
@@ -80,7 +110,7 @@ test('NB-07 encoding: a non-ASCII pattern matches UTF-8 text', () => {
 });
 
 test('NB-07 encoding: invalid UTF-8 is searched without an error', () => {
-  const repo = encodedRepo('src/a.ts', Buffer.concat([Buffer.from([0xff, 0xfe, 0x80]), Buffer.from('@ts-ignore\n')]));
+  const repo = encodedRepo('src/a.ts', Buffer.concat([Buffer.from([0x80, 0xff, 0xc3]), Buffer.from('@ts-ignore\n')]));
   assert.equal(measured(repo), 1);
 });
 

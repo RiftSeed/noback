@@ -37,7 +37,7 @@ function validateMatch(raw, where) {
   onlyKeys(raw, ['pattern', 'in'], where);
   if (typeof raw.pattern !== 'string' || raw.pattern === '') fail(`${where}: "pattern" must be a non-empty string`);
   try {
-    new RegExp(raw.pattern, 'g');
+    new RegExp(raw.pattern, 'gm');
   } catch (error) {
     throw new Error(`${where}: "pattern" is not a valid regular expression (${error.message})`, { cause: error });
   }
