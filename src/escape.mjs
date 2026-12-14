@@ -1,24 +1,30 @@
 // NB-36: text that comes from the repository (names, keys, items, paths, reasons, references)
 // must not forge output. Every place that builds output goes through this module.
 
-// C0, DEL and C1 controls, and the line and paragraph separators U+2028 and U+2029.
-const UNSAFE = /[\p{Cc}\p{Zl}\p{Zp}]/gu;
+// Category C (control, format, surrogate, private use, unassigned) and the line and paragraph separators.
+const UNSAFE = /[\p{C}\p{Zl}\p{Zp}]/gu;
 const NAMED = new Map([['\n', '\\n'], ['\r', '\\r'], ['\t', '\\t']]);
+// A workflow command starts a line with `::`: its first colon is written out.
+const LEADING_COLON = /^( *):/;
 
 const hex = (code, width) => code.toString(16).padStart(width, '0');
 
 function escapeChar(char) {
   const named = NAMED.get(char);
   if (named !== undefined) return named;
-  const code = char.charCodeAt(0);
-  return code <= 0xff ? `\\x${hex(code, 2)}` : `\\u${hex(code, 4)}`;
+  const code = char.codePointAt(0);
+  if (code <= 0xff) return `\\x${hex(code, 2)}`;
+  return code <= 0xffff ? `\\u${hex(code, 4)}` : `\\u{${hex(code, 1)}}`;
 }
 
 // For the terminal.
-export const escapeText = (text) => String(text).replace(UNSAFE, escapeChar);
+export const escapeText = (text) => String(text).replace(UNSAFE, escapeChar).replace(LEADING_COLON, '$1\\x3a');
 
 // For a `::error` workflow command: GitHub reads %, CR and LF itself, and the text has no raw line break left.
 export const escapeAnnotation = (text) => escapeText(text).replaceAll('%', '%25');
 
-// For the step summary: Markdown syntax first (so the backslashes of the control escapes stay literal), then controls.
-export const escapeMarkdown = (text) => escapeText(String(text).replace(/[|\\`<>[\]*_]/g, '\\$&'));
+const PLAIN = /^[A-Za-z0-9 ._/-]$/;
+
+// For the step summary: whatever is not a letter, a digit, a space or . _ / - becomes a decimal
+// numeric character reference, so that neither Markdown nor a link can come out of repository text.
+export const escapeSummary = (text) => Array.from(String(text), (char) => (PLAIN.test(char) ? char : `&#${char.codePointAt(0)};`)).join('');

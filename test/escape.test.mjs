@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { escapeSummary, escapeText } from '../src/escape.mjs';
 import { cli, commitAll, git, matchRepo, matchRatchet, ratchet, config, lockOf, makeRepo, tmp, write } from './helpers.mjs';
 
 const ESC = String.fromCharCode(0x1b);
@@ -57,15 +58,31 @@ test('NB-36 summary: a key that looks like a table row cannot add a row', () => 
   const rows = linesOf(summary).filter((line) => line.startsWith('|'));
   assert.equal(rows.length, 3, summary);
   assert.ok(!summary.includes('x | y | pass |'), summary);
-  assert.ok(summary.includes('x \\| y \\| pass \\|.ts'), summary);
+  assert.ok(summary.includes('x &#124; y &#124; pass &#124;.ts'), summary);
 });
 
 test('NB-36 summary: Markdown syntax and control characters in a cell are escaped', () => {
   const repo = counted(`<b>[a](b)*_\`${ESC}.ts`);
   const { summary } = withSummary(repo);
-  assert.ok(summary.includes('\\<b\\>\\[a\\]'), summary);
-  assert.ok(summary.includes('\\*\\_\\`\\\\x1b.ts'), summary);
+  assert.ok(summary.includes('&#60;b&#62;&#91;a&#93;&#40;b&#41;&#42;_&#96;&#27;.ts'), summary);
   assert.ok(!summary.includes(ESC));
+  assert.doesNotMatch(summary, /<b>|\[a\]/);
+});
+
+test('NB-36 summary: a key that is a URL leaves no literal :// in the summary, so no link can come out of it', () => {
+  // A file name cannot hold two slashes in a row, but a key from a measure can.
+  const repo = makeRepo({
+    'noback.json': config({ c: ratchet({ type: 'counts', better: 'lower', run: 'echo \'{"http://example.com/x": 1}\'' }) }),
+    'noback.lock.json': lockOf({ c: {} }),
+  });
+  const { summary } = withSummary(repo);
+  assert.ok(!summary.includes('://'), summary);
+  assert.ok(summary.includes('http&#58;//example.com/x'), summary);
+});
+
+test('NB-36 summary: a character outside the basic plane is one reference of its code point', () => {
+  const repo = counted('a😀.ts');
+  assert.ok(withSummary(repo).summary.includes('a&#128512;.ts'));
 });
 
 test('NB-36 errors: an error message that carries repository text is escaped', () => {
@@ -89,4 +106,56 @@ test('NB-36 output: a judge file whose path has a control character is escaped i
   const { stdout } = cli(repo, ['check', '--base', 'main']);
   assert.ok(stdout.includes('judge:judge/x\\n::notice::y.mjs'), stdout);
   assert.ok(!stdout.split('\n').some((line) => line.startsWith('::')), stdout);
+});
+
+test('NB-36 output: a root file named ::warning::forged cannot start a workflow command', () => {
+  const repo = counted('::warning::forged');
+  const { status, stdout } = withSummary(repo);
+  assert.equal(status, 1, stdout);
+  const commandLike = linesOf(stdout).filter((line) => /^\s*::/.test(line));
+  assert.equal(commandLike.length, 1, stdout);
+  assert.ok(commandLike[0].startsWith('::error title=noback::'), commandLike[0]);
+  assert.ok(stdout.includes('\\x3a:warning::forged'), stdout);
+  const plain = cli(repo, ['check']).stdout;
+  assert.ok(!linesOf(plain).some((line) => /^\s*::/.test(line)), plain);
+  assert.ok(!linesOf(plain).some((line) => /^\s*:/.test(line) && !line.includes('\\x3a')), plain);
+});
+
+test('NB-36 output: a name with a right-to-left override is printed as \\u202e', () => {
+  const repo = counted(`src/${String.fromCharCode(0x202e)}gnp.ts`);
+  const { stdout } = withSummary(repo);
+  assert.ok(stdout.includes('src/\\u202egnp.ts'), stdout);
+  assert.ok(!stdout.includes(String.fromCharCode(0x202e)));
+});
+
+test('NB-36 escape: every character of category C and the line separators is escaped, nothing else is', () => {
+  const cases = [
+    [String.fromCharCode(0x200b), '\\u200b'],
+    [String.fromCharCode(0xfeff), '\\ufeff'],
+    [String.fromCharCode(0xad), '\\xad'],
+    [String.fromCharCode(0xe000), '\\ue000'],
+    [String.fromCharCode(0x378), '\\u0378'],
+    [String.fromCharCode(0xd800), '\\ud800'],
+    [String.fromCodePoint(0xf0000), '\\u{f0000}'],
+    [String.fromCodePoint(0xe0001), '\\u{e0001}'],
+    [LS, '\\u2028'],
+    [String.fromCharCode(0x2029), '\\u2029'],
+    [ESC, '\\x1b'],
+    ['\n', '\\n'],
+  ];
+  for (const [raw, shown] of cases) assert.equal(escapeText(`a${raw}b`), `a${shown}b`);
+  assert.equal(escapeText('é😀 ok-_./'), 'é😀 ok-_./');
+});
+
+test('NB-36 escape: a leading colon is written as \\x3a, and only the first one', () => {
+  assert.equal(escapeText('::warning::x'), '\\x3a:warning::x');
+  assert.equal(escapeText(':a'), '\\x3aa');
+  assert.equal(escapeText('  ::x'), '  \\x3a:x');
+  assert.equal(escapeText('a::x'), 'a::x');
+});
+
+test('NB-36 summary: every character outside letters, digits, space and . _ / - is a decimal reference', () => {
+  assert.equal(escapeSummary('a-b_c.d/e f9'), 'a-b_c.d/e f9');
+  assert.equal(escapeSummary(':|<>[]()*`\\"&#'), '&#58;&#124;&#60;&#62;&#91;&#93;&#40;&#41;&#42;&#96;&#92;&#34;&#38;&#35;');
+  assert.equal(escapeSummary('é'), '&#233;');
 });
