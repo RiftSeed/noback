@@ -17,7 +17,7 @@ import { renderAnnotations, renderSummary } from './summary.mjs';
 import { buildReport } from './report.mjs';
 import { detectJudge, detectRunners } from './detect.mjs';
 import { byNameRatchet, RUNNERS, starterConfig, TEST_PLACES, testGlobs } from './starter.mjs';
-import { ACTION, APPROVERS_FILE, ATTRIBUTES_FILE, ATTRIBUTES_LINE, attributesText, hasLockMergeRule, approversText, CHECK_NAME, CODEOWNERS_FILE, codeownersText, defaultBranch, missingOwnerLines, WORKFLOW_FILE, workflowText, writeAll } from './setup.mjs';
+import { ACTION, APPROVERS_FILE, ATTRIBUTES_FILE, ATTRIBUTES_LINE, attributesText, hasLockMergeRule, approversText, CHECK_NAME, CODEOWNERS_FILE, codeownersText, defaultBranch, GUARD_FILE, missingOwnerLines, WORKFLOW_FILE, WORKFLOWS_GLOB, workflowText, writeAll } from './setup.mjs';
 import { loadConfig, loadLock, lockEntry, readOptional, writeLock } from './state.mjs';
 import { todayOf } from './today.mjs';
 import { stringify } from './util.mjs';
@@ -128,10 +128,22 @@ const NO_JUDGE = `judge: no configuration of a linter, a type checker, a test ru
 const RECORD_NEXT = 'next: commit both files, then run "noback check --base <your main branch>" on every change';
 const RECORD_LINE = 'mode record: anyone who can commit writes a record, and the check shows it as visible, not approved (noback init --approver <login> asks a person)';
 const NOBODY_YET = `nobody can approve yet: list GitHub logins in ${APPROVERS_FILE} and as owners in ${CODEOWNERS_FILE}, in a change of its own`;
+// NB-71: 15 Dec 2026, second round of the evaluators: "init's printed branch rule should include
+// GitHub's Require approval of the most recent reviewable push".
 const PROTECT = [
   'protect the default branch: a pull request with a review from code owners, stale approvals dismissed when new commits are pushed,',
   `     and the status check "${CHECK_NAME}" must pass`,
+  '     and "Require approval of the most recent reviewable push", so that whoever pushed last is not the one who approves',
 ].join('\n');
+// NB-70: the copy of the workflow a pull request runs is its own; a ruleset can run the default branch's.
+const RULESET = [
+  `run the workflow of the default branch: a ruleset with "Require workflows to pass before merging" that names ${WORKFLOW_FILE} at the default branch;`,
+  `     on pull_request GitHub runs the copy of the workflow in the pull request, and the judge of ${WORKFLOWS_GLOB} makes an edit of it wait for a record`,
+].join('\n');
+// NB-73: 15 Dec 2026, second round of the evaluators: "Most people working with agents are solo, and
+// the agent commits under their identity. Then the owner is the author of the pull request, [...] and
+// nothing can ever pass."
+const oneApprover = (login) => `one approver: a pull request that @${login} opens, or whose commits carry that login, can be approved by nobody. An agent that works under that account needs an account of its own, or mode signed with a key it cannot read: see "Working alone with an agent" in the README`;
 
 // NB-40: someone trying it out has not seen a glob yet, and the reason is what git tracks.
 function starterValue(name, def, root) {
@@ -178,10 +190,10 @@ function byNameLines(runners, options) {
 const listOf = (items) => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`);
 
 // NB-47: what the existing CODEOWNERS misses, in the words of a person who has to add it.
-function ownerAdvice(found, logins) {
+function ownerAdvice(found, logins, guard) {
   if (found === null) return [];
-  const missing = missingOwnerLines(found, logins);
-  if (missing === null) return [`${found.file} uses a pattern this version cannot read: check by hand that it gives an owner to /.noback/, /${CONFIG_FILE}, /${LOCK_FILE} and /.github/`];
+  const missing = missingOwnerLines(found, logins, { guard });
+  if (missing === null) return [`${found.file} uses a pattern this version cannot read: check by hand that it gives an owner to /.noback/, /${CONFIG_FILE}${guard ? ', /.claude/' : ''} and /.github/`];
   if (missing.length === 0) return [];
   return [`${found.file} gives no owner to some files of the rules; add these lines to it:\n${missing.map((line) => `  ${line}`).join('\n')}`];
 }
@@ -196,7 +208,7 @@ function attributesAdvice(existing) {
 function nextSteps(options) {
   if (options.record && !options.github) return [RECORD_NEXT];
   const steps = options.github
-    ? [`commit the files written, push them, and open a pull request: the check "${CHECK_NAME}" runs on it`, PROTECT]
+    ? [`commit the files written, push them, and open a pull request: the check "${CHECK_NAME}" runs on it`, PROTECT, RULESET]
     : [
       `run "noback check --base <your main branch> --tight" on every pull request (on GitHub Actions: the step ${ACTION} with tight: true)`,
       'commit the files written, push them, and open a pull request',
@@ -217,7 +229,12 @@ export function runInit(io, options = {}) {
   const tests = testGlobs(tracked);
   // NB-53: the configurations of the tools, by path, then the optional globs.
   const detected = detectJudge(root, tracked);
-  const judge = [...detected.paths.map(({ path, sections }) => (sections === undefined ? path : { glob: path, sections })), ...detected.optional.map((glob) => ({ glob, optional: true }))];
+  const judge = [
+    ...detected.paths.map(({ path, sections }) => (sections === undefined ? path : { glob: path, sections })), ...detected.optional.map((glob) => ({ glob, optional: true })),
+    ...(options.github ? [{ glob: WORKFLOWS_GLOB, optional: true }] : []),
+  ];
+  const guard = tracked.includes(GUARD_FILE);
+  const branch = options.github ? defaultBranch(root) : null;
   const runners = detectRunners(root, tracked);
   const base = starterConfig(tests);
   const ratchets = { ...base.ratchets, ...byNameRatchets(runners, options) };
@@ -235,8 +252,8 @@ export function runInit(io, options = {}) {
     [CONFIG_FILE]: `${JSON.stringify(starter, null, 2)}\n`,
     [LOCK_FILE]: stringify({ version: 1, ratchets: Object.fromEntries(entries) }),
     [APPROVERS_FILE]: approversText(logins),
-    [CODEOWNERS_FILE]: codeownersText(logins, starter.judge),
-    [WORKFLOW_FILE]: options.github ? workflowText(defaultBranch(root)) : '',
+    [CODEOWNERS_FILE]: codeownersText(logins, starter.judge, { guard }),
+    [WORKFLOW_FILE]: options.github ? workflowText(branch.name) : '',
   };
   const extra = attributes === null ? [[ATTRIBUTES_FILE, attributesText()]] : [];
   writeAll(root, [...planned.map((file) => [file, texts[file]]), ...extra]);
@@ -249,8 +266,10 @@ export function runInit(io, options = {}) {
     ...judgeLines(detected),
     ...byNameLines(runners, options),
     review ? who : RECORD_LINE,
+    ...(review && logins.length === 1 ? [oneApprover(logins[0])] : []),
     ...(!review && options.github && found === null ? [`the lines of ${CODEOWNERS_FILE} have no owner yet: mode record needs one in CI, add a login at the end of each line`] : []),
-    ...ownerAdvice(found, logins),
+    ...ownerAdvice(found, logins, guard),
+    ...(branch?.fallback ? [`warning: origin/HEAD is not set, so the workflow checks the pushes to "${esc(branch.name)}", the branch checked out; if the default branch is another, change it in ${WORKFLOW_FILE} (git remote set-head origin --auto sets origin/HEAD)`] : []),
     ...attributesAdvice(attributes),
     ...nextSteps(options),
   ];

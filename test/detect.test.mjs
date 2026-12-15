@@ -114,7 +114,8 @@ test('NB-59 init: a tool the project names without a configuration file of its o
   assert.equal(status, 0, stdout);
   assert.deepEqual(judgeOf(repo), [
     optional('**/.eslintrc*'), optional('**/biome.json*'), optional('**/eslint.config.*'), optional('**/jsconfig.json'),
-    optional('**/pytest.ini'), optional('**/tsconfig*.json'), optional('**/vitest.config.*'), optional('**/vitest.workspace.*'),
+    // NB-72: Vitest among the dependencies reads a vite.config.* too.
+    optional('**/pytest.ini'), optional('**/tsconfig*.json'), optional('**/vite.config.*'), optional('**/vitest.config.*'), optional('**/vitest.workspace.*'),
   ]);
   assert.match(stdout, /^judge: no configuration of a linter, a type checker, a test runner or coverage found; list yours under "judge" in noback\.json\n {2}optional, for one added later: \*\*\/\.eslintrc\*, /m);
   commitAll(repo, 'hold quality with noback');

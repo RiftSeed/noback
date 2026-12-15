@@ -1,4 +1,4 @@
-import { approversAt, qualify } from './approvals.mjs';
+import { approversAt, approversExcluded, qualify, unlinkedCommits } from './approvals.mjs';
 import { DEVIATIONS_DIR, approversPath } from './config.mjs';
 import { isExpired } from './deviations.mjs';
 import { fail } from './errors.mjs';
@@ -353,8 +353,10 @@ function approvalOf({ root, base, working, decisions, approvals, event }) {
   const waiting = decisions.filter((item) => !item.signed);
   if (mode === 'signed' || waiting.length === 0) return { ...told, state: 'signed' };
   const verdict = approvals === null ? { approved_by: [], not_counted: [] } : qualify(approvals, approvers, file);
-  if (verdict.approved_by.length > 0) return { ...told, ...verdict, state: 'approved' };
-  return { ...told, ...verdict, state: event === 'merge_group' ? 'deferred' : 'pending', pending: waiting.map((item) => item.id) };
+  // NB-71, NB-73: who wrote the pull request, as far as the file can tell.
+  const writers = approvals === null ? {} : { unlinked_commits: unlinkedCommits(approvals), approvers_excluded: approversExcluded(approvals, approvers) };
+  if (verdict.approved_by.length > 0) return { ...told, ...verdict, ...writers, state: 'approved' };
+  return { ...told, ...verdict, ...writers, state: event === 'merge_group' ? 'deferred' : 'pending', pending: waiting.map((item) => item.id) };
 }
 
 export function evaluate({ root, working, base, today, before, tight = false, approvals = null, event = null }) {

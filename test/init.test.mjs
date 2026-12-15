@@ -8,7 +8,8 @@ import { cli, commitAll, git, makeRepo, tmp, write } from './helpers.mjs';
 const read = (repo, path) => readFileSync(join(repo, path), 'utf8');
 const source = () => makeRepo({ 'src/a.js': 'export const a = 1;\n', 'test/a.test.js': 'test("one", () => {});\n' });
 const WRITTEN = ['noback.json', 'noback.lock.json', '.noback/approvers', '.github/CODEOWNERS', '.github/workflows/noback.yml'];
-const OWNED = ['.noback/deviations/x.json', 'noback.json', 'noback.lock.json', '.github/workflows/noback.yml'];
+// Round 8 (NB-47): the lock has no owner line, since a tighter lock weakens nothing; the approvers do.
+const OWNED = ['.noback/deviations/x.json', '.noback/approvers', 'noback.json', '.github/workflows/noback.yml'];
 
 test('NB-47 init: mode review by default, with the approvers named by --approver in the list and as code owners', () => {
   const repo = source();
@@ -18,6 +19,7 @@ test('NB-47 init: mode review by default, with the approvers named by --approver
   assert.match(read(repo, '.noback/approvers'), /^# Who may approve a step back: one GitHub login per line\.\nalice\nBob\n$/);
   const rules = parseCodeowners(read(repo, '.github/CODEOWNERS'), 'CODEOWNERS');
   for (const path of OWNED) assert.deepEqual(ownersOf(rules, path), ['@alice', '@Bob'], path);
+  assert.equal(ownersOf(rules, 'noback.lock.json'), null);
   assert.match(stdout, /^wrote noback\.json, noback\.lock\.json, \.noback\/approvers and \.github\/CODEOWNERS\n/);
   assert.match(stdout, /^A step back needs the approval of @alice or @Bob on the pull request \(mode review\)\.$/m);
 });
@@ -53,7 +55,8 @@ test('NB-47 init: an existing CODEOWNERS is left as it is, and the lines it miss
   assert.equal(status, 0, stdout);
   assert.equal(read(repo, 'docs/CODEOWNERS'), '/noback.json @carol\n');
   assert.equal(existsSync(join(repo, '.github/CODEOWNERS')), false);
-  assert.match(stdout, /^docs\/CODEOWNERS gives no owner to some files of the rules; add these lines to it:\n {2}\/\.noback\/ @alice\n {2}\/noback\.lock\.json @alice\n {2}\/\.github\/ @alice$/m);
+  assert.match(stdout, /^docs\/CODEOWNERS gives no owner to some files of the rules; add these lines to it:\n {2}\/\.noback\/ @alice\n {2}\/\.github\/ @alice$/m);
+  assert.doesNotMatch(stdout, /^ {2}\/noback\.lock\.json/m);
   assert.doesNotMatch(stdout, /^ {2}\/noback\.json/m);
 });
 

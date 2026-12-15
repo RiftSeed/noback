@@ -1,5 +1,6 @@
 // The human report (NB-05, NB-11): summary, slipped ratchets, loosenings, passing ratchets.
 // Whatever comes from the repository is escaped before it is printed (NB-36).
+import { ALONE_WAYS, excludedText, hasUnlinked, unlinkedText } from './approvals.mjs';
 import { DEVIATIONS_DIR } from './config.mjs';
 import { decisionText, stepOf } from './decision.mjs';
 import { escapeText as esc } from './escape.mjs';
@@ -260,9 +261,13 @@ function pendingBlock(result, color) {
   const { approval, waiting } = result;
   if (approval.state !== 'pending') return [];
   const count = waiting.length;
-  const fix = approval.approvers.length > 0
+  const asked = approval.approvers.length > 0
     ? `  fix   ask an approver ${who(approval)} to approve the pull request at its last commit`
     : `  fix   nobody is listed in ${esc(approval.file)} at the base: list the approvers in a change of their own first`;
+  // NB-73: a person working alone, whose agent commits under the person's own account.
+  const fix = approval.approvers_excluded
+    ? [`  fix   ${esc(excludedText(approval.approvers))}; two ways through:`, ...ALONE_WAYS.map((line) => `        ${line}`)].join('\n')
+    : asked;
   return [[
     `${bad(color)} pending approval: ${plural(count, 'decision')} of this change ${count === 1 ? 'counts' : 'count'} only once an approver approves the pull request`,
     ...waiting.map((record) => `    ${esc(record.id)} on ${stepText(record)}, by ${esc(record.by)}: ${esc(record.why)}`),
@@ -279,6 +284,7 @@ function approvalNotes(approval) {
   if (approval.state === 'approved') notes.push(`note  approved by ${approval.approved_by.map((login) => `@${esc(login)}`).join(', ')} at the last commit of the pull request (${approval.head.slice(0, 7)})`);
   if (approval.state === 'deferred') notes.push(`note  merge queue: ${plural(approval.pending.length, 'decision')} without an approval here; each pull request in the queue passed its own check`);
   if (approval.reviews_read && approval.mode !== 'review') notes.push(`note  the approvals file is not used in mode ${approval.mode}`);
+  if (hasUnlinked(approval)) notes.push(`note  ${unlinkedText(approval.unlinked_commits)}`);
   return notes;
 }
 

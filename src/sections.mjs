@@ -80,6 +80,17 @@ function iniPart(text, sections) {
   return out.join('\n');
 }
 
+// NB-72: a name with a dot names a key inside a top-level object (`scripts.test`), unless the file
+// has a top-level key of that very name.
+function jsonValue(value, section) {
+  if (Object.hasOwn(value, section)) return value[section];
+  const dot = section.indexOf('.');
+  if (dot < 0) return null;
+  const outer = value[section.slice(0, dot)];
+  const key = section.slice(dot + 1);
+  return outer !== null && typeof outer === 'object' && !Array.isArray(outer) && Object.hasOwn(outer, key) ? outer[key] : null;
+}
+
 // A JSON file that does not parse is judged whole.
 function jsonPart(text, sections) {
   let value;
@@ -89,7 +100,7 @@ function jsonPart(text, sections) {
     return text;
   }
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return text;
-  return JSON.stringify(sections.map((key) => [key, Object.hasOwn(value, key) ? value[key] : null]));
+  return JSON.stringify(sections.map((key) => [key, jsonValue(value, key)]));
 }
 
 // The part of a file that the judge reads, as text. An absent file is the empty text.

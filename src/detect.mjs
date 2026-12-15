@@ -46,12 +46,19 @@ const MIXED = [
       name === 'coverage' ? 'coverage.py' : name, new RegExp(`^\\[\\[?tool\\.${name}\\b`, 'm'), `[tool.${name}]`,
     ]),
   },
-  { names: ['setup.cfg', 'tox.ini'], judged: ['coverage:', 'flake8', 'mypy', 'pytest', 'tool:pytest'], sections: PYTHON_INI },
+  { names: ['setup.cfg'], judged: ['coverage:', 'flake8', 'mypy', 'pytest', 'tool:pytest'], sections: PYTHON_INI },
+  // NB-72: the environments of tox run the tests: `commands = pytest || true` decides as much as pytest.ini.
+  {
+    names: ['tox.ini'],
+    judged: ['coverage:', 'flake8', 'mypy', 'pytest', 'testenv', 'tool:pytest', 'tox'],
+    sections: [...PYTHON_INI, ['tox', /^\[(?:testenv\b|tox\])/m, '[tox] and [testenv]']],
+  },
   {
     names: ['package.json'],
     judged: ['c8', 'eslintConfig', 'jest', 'nyc'],
     // An object, not a version: `"jest": "^29.0.0"` among the dependencies is no configuration.
     sections: [['eslintConfig', 'eslint'], ['jest', 'jest'], ['nyc', 'nyc'], ['c8', 'c8']].map(([key, tool]) => [tool, new RegExp(`^\\s*"${key}"\\s*:\\s*\\{`, 'm'), `"${key}"`]),
+    scripts: true,
   },
   { names: ['vite.config.*'], sections: [['vitest', /^\s*test\s*:\s*\{/m, 'test']] },
   { names: ['Cargo.toml'], judged: ['lints', 'workspace.lints'], sections: [['clippy', /^\[(?:workspace\.)?lints\b/m, '[lints]']] },
@@ -92,22 +99,56 @@ const DEPENDENCY_TOOLS = { eslint: 'eslint', typescript: 'typescript', vitest: '
 const TYPESCRIPT_SOURCE = /\.(?:ts|tsx|mts|cts)$/;
 const DECLARATIONS = /\.d\.(?:ts|mts|cts)$/;
 
-function namedTools(root, tracked, own) {
-  const named = new Set(detectRunners(root, tracked).filter((runner) => Object.hasOwn(TOOLS, runner)));
-  if (tracked.includes('package.json')) {
-    let manifest = null;
-    try {
-      manifest = JSON.parse(readText(root, 'package.json') ?? 'null');
-    } catch {
-      manifest = null;
-    }
-    for (const field of ['dependencies', 'devDependencies']) {
-      const listed = manifest !== null && typeof manifest === 'object' && manifest[field] !== null && typeof manifest[field] === 'object' ? Object.keys(manifest[field]) : [];
-      for (const name of listed) if (Object.hasOwn(DEPENDENCY_TOOLS, name)) named.add(DEPENDENCY_TOOLS[name]);
-    }
+// The names in the dependencies and devDependencies of the package.json at the root.
+function dependencyNames(root, tracked) {
+  if (!tracked.includes('package.json')) return new Set();
+  let manifest = null;
+  try {
+    manifest = JSON.parse(readText(root, 'package.json') ?? 'null');
+  } catch {
+    manifest = null;
   }
+  const isObject = (value) => value !== null && typeof value === 'object';
+  return new Set(['dependencies', 'devDependencies'].flatMap((field) => (isObject(manifest) && isObject(manifest[field]) ? Object.keys(manifest[field]) : [])));
+}
+
+function namedTools(root, tracked, own, dependencies) {
+  const named = new Set(detectRunners(root, tracked).filter((runner) => Object.hasOwn(TOOLS, runner)));
+  for (const name of dependencies) if (Object.hasOwn(DEPENDENCY_TOOLS, name)) named.add(DEPENDENCY_TOOLS[name]);
   if (own.some((path) => TYPESCRIPT_SOURCE.test(path) && !DECLARATIONS.test(path))) named.add('typescript');
   return named;
+}
+
+// NB-72: 15 Dec 2026, second round of the evaluators: `"test": "vitest run --passWithNoTests || true"`
+// in package.json passed. The scripts that run the tests are judged as sections of package.json:
+// `test`, the scripts named like it, the scripts a workflow runs, and the scripts those run in turn.
+const TEST_SCRIPT = /^(?:pre|post)?test(?:[:._-]|$)/;
+const RUNS_SCRIPT = /\bnpm\s+(?:run(?:-script)?\s+([\w:.-]+)|(test|t)\b)|\b(?:pnpm|yarn|bun)\s+(?:run\s+)?([\w:.-]+)/g;
+const WORKFLOW = /^\.github\/workflows\/[^/]+\.ya?ml$/;
+const SCRIPT_NAME = /^[A-Za-z0-9_.:-]+$/;
+
+const scriptsRun = (text) => [...text.matchAll(RUNS_SCRIPT)].map((found) => (found[2] === undefined ? found[1] ?? found[3] : 'test'));
+
+function testScripts(root, path, own) {
+  let manifest;
+  try {
+    manifest = JSON.parse(readText(root, path) ?? 'null');
+  } catch {
+    return [];
+  }
+  const scripts = manifest !== null && typeof manifest === 'object' && manifest.scripts !== null && typeof manifest.scripts === 'object' && !Array.isArray(manifest.scripts) ? manifest.scripts : {};
+  const names = Object.keys(scripts).filter((name) => typeof scripts[name] === 'string' && SCRIPT_NAME.test(name));
+  const workflows = own.filter((file) => WORKFLOW.test(file)).map((file) => readText(root, file) ?? '').join('\n');
+  const taken = new Set([...names.filter((name) => TEST_SCRIPT.test(name)), ...scriptsRun(workflows).filter((name) => names.includes(name))]);
+  const queue = [...taken];
+  while (queue.length > 0) {
+    for (const name of scriptsRun(scripts[queue.pop()])) {
+      if (!names.includes(name) || taken.has(name)) continue;
+      taken.add(name);
+      queue.push(name);
+    }
+  }
+  return [...taken].sort();
 }
 
 const byName = (names) => names.map((name) => compileGlob(`**/${name}`));
@@ -143,21 +184,27 @@ export function detectJudge(root, tracked) {
     if (found.length > 0) tools.add(tool);
     paths.push(...found.map((path) => ({ path, note: null })));
   }
-  for (const { names, judged, sections } of MIXED) {
+  for (const { names, judged, sections, scripts } of MIXED) {
     const matchers = byName(names);
     for (const path of own.filter((candidate) => matchesAny(candidate, matchers))) {
       const text = readText(root, path);
+      const run = scripts ? testScripts(root, path, own).map((name) => `scripts.${name}`) : [];
       const found = text === null ? [] : sections.filter(([, test]) => test.test(text));
-      if (found.length === 0) continue;
+      if (found.length === 0 && run.length === 0) continue;
       for (const [tool] of found) tools.add(tool);
-      paths.push({ path, note: mixedNote(path, found, judged), ...(judged === undefined ? {} : { sections: judged }) });
+      const judgedHere = scripts ? sortedUnique([...judged, 'scripts.test', ...run]) : judged;
+      const shown = [...found, ...run.map((section) => [null, null, `"${section}"`])];
+      paths.push({ path, note: mixedNote(path, shown, judgedHere), ...(judged === undefined ? {} : { sections: judgedHere }) });
     }
   }
-  for (const tool of namedTools(root, tracked, own)) tools.add(tool);
+  const dependencies = dependencyNames(root, tracked);
+  for (const tool of namedTools(root, tracked, own, dependencies)) tools.add(tool);
   const vendored = tracked.filter((path) => matchesAny(path, VENDORED));
   const optional = [];
   const skipped = [];
-  for (const glob of [...tools].flatMap((tool) => TOOLS[tool].names.map((name) => `**/${name}`))) {
+  // NB-72: Vitest reads vite.config.* where it has no file of its own, or merges it into its own.
+  const extra = dependencies.has('vitest') ? ['**/vite.config.*'] : [];
+  for (const glob of [...[...tools].flatMap((tool) => (TOOLS[tool]?.names ?? []).map((name) => `**/${name}`)), ...extra]) {
     const matcher = compileGlob(glob);
     const reaches = vendored.find((path) => matcher.test(path));
     if (reaches === undefined) optional.push(glob);

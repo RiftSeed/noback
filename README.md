@@ -24,11 +24,11 @@ On GitHub, from a clone of your repository:
    npx noback init --approver your-login --github
    ```
 
-   `init` measures the repository as it is today and writes `noback.json` with the starter ratchets and the configurations of your linter, type checker, test runner and coverage under `judge`, `noback.lock.json` with their values, `.noback/approvers`, `.github/CODEOWNERS`, a `.gitattributes` line that makes two changes of the lock meet in a conflict (see "Two branches that both moved the lock") and the workflow `.github/workflows/noback.yml`. It overwrites nothing: when a CODEOWNERS or `.gitattributes` file exists, it prints the lines that file misses.
+   `init` measures the repository as it is today and writes `noback.json` with the starter ratchets and, under `judge`, the configurations of your linter, type checker, test runner and coverage, the scripts that run the tests and the workflows; `noback.lock.json` with the values of the ratchets, `.noback/approvers`, `.github/CODEOWNERS` (the records, the rules, the judged files and `.github/`, not the lock), a `.gitattributes` line that makes two changes of the lock meet in a conflict (see "Two branches that both moved the lock") and the workflow `.github/workflows/noback.yml`. It overwrites nothing: when a CODEOWNERS or `.gitattributes` file exists, it prints the lines that file misses.
 2. Commit the files on a branch, push it and open a pull request. The check `noback` runs on it.
-3. Protect the default branch: in the settings of the repository, add a rule that asks for a pull request with a review from code owners, dismisses stale approvals when new commits are pushed, and requires the status check `noback`.
+3. Protect the default branch: in the settings of the repository, add a rule that asks for a pull request with a review from code owners, dismisses stale approvals when new commits are pushed, asks for the approval of the most recent reviewable push, and requires the status check `noback`. Where your plan offers it, a ruleset that requires `.github/workflows/noback.yml` from the default branch keeps a pull request from running an edited copy (see [docs/ci.md](docs/ci.md)).
 
-From then on a change that silences a warning, deletes a test or an assertion, or edits a lint configuration fails its check, until it is undone, or a step back is recorded and a listed approver approves the pull request. Without `--approver`, nobody can approve yet: add the logins to `.noback/approvers` and to `.github/CODEOWNERS` in a change of its own.
+From then on a change that silences a warning, deletes a test or an assertion, or edits a lint configuration fails its check, until it is undone, or a step back is recorded and a listed approver approves the pull request. Without `--approver`, nobody can approve yet: add the logins to `.noback/approvers` and to `.github/CODEOWNERS` in a change of its own. Alone with an agent that works under your account? Read "Working alone with an agent" first.
 
 ## Sixty seconds
 
@@ -91,6 +91,30 @@ noback: 3 of 5 ratchets slipped
 `--base main` reads the rules, the locked values and the records from `main`, not from the change: a change cannot rewrite what it is judged by.
 
 Exit status: 0 when everything holds, 1 when something went back, the change brings a decision record that is not in order, or in mode `review` a decision waits for an approval, 2 for any error.
+
+## Daily use
+
+Once the check is required, an ordinary day looks like this.
+
+**A developer or an agent, on a change.**
+
+1. Work as usual, and before pushing run the check against the main branch: `npx noback check --base origin/main --tight`.
+2. When it says the lock does not state what is measured, run `npx noback tighten` and commit `noback.lock.json` with the change. A tighter lock needs no review of its own.
+3. When something went back (a test deleted, an assertion removed, a suppression added, a configuration loosened), the output names the file and the count. Undo it.
+4. When the step back is wanted, a feature removed with its tests or a suppression for a vendor bug, write the record and commit it with the change: `npx noback deviate <ratchet> --why "..."`, with `--until YYYY-MM-DD` when it is a debt. In mode `review` it counts once an approver approves the pull request.
+
+An agent stops at step 4 and asks the person: the output says so, and the guard in [docs/agents.md](docs/agents.md) refuses the command.
+
+**After bringing the main branch in.** When `noback.lock.json` conflicts, `npx noback merge-lock --resolve`, then `git commit --no-edit` (see "Two branches that both moved the lock").
+
+**The reviewer.**
+
+- A pull request with no record needs nothing from Noback: its check passed.
+- A record shows in three places: its file under `.noback/deviations/`, an annotation on that file with the values from and to and the reason, and the step summary. Read the reason against the diff: is the step back needed, and is the end date real?
+- Approve the pull request at its last commit to accept it, or request changes. A push after the approval asks again.
+- An edit of `noback.json`, a judged configuration, a test script, a workflow or the approvers is a loosening on that file. Read what it changes before approving.
+
+**Now and then.** A record whose end date passed is named by the check, with the command that pays it back and the one that renews it. After a cleanup, `npx noback tighten` locks the improvement, so that it cannot be spent later.
 
 ## Who can take a step back
 
@@ -168,6 +192,22 @@ The rule of the main branch must then ask for a review from code owners: Noback 
 "approval": { "mode": "record", "without_codeowners": "One maintainer for now: records are read at release." }
 ```
 
+## Working alone with an agent
+
+In mode `review` an approval does not count from the author of the pull request, nor from the author or committer of a commit in it. When an agent commits and opens pull requests under your own account, you are that author, and no approval can count. The check says so, and names two ways through. `init --approver` with one login prints the same.
+
+**An account of its own for the agent.** Give the agent a second GitHub account, or a GitHub App, with write access. It commits with that account's identity (its e-mail, or its `noreply` address) and pushes and opens pull requests with that account's token. Its pull requests are then not yours, and you approve them as the listed approver. Keep that account out of `.noback/approvers`.
+
+**Mode `signed`, with a key the agent cannot read.** A step back is then accepted by your SSH signature, with no review:
+
+```json
+"approval": { "mode": "signed", "signers": ".noback/allowed_signers" }
+```
+
+List your public key in `.noback/allowed_signers` (see "Signed" above), and keep the private key behind a passphrase the agent does not know, or on a hardware key that asks for a touch. The agent can write a record; only you can sign it, with `noback deviate ... --sign --key <your key>`. Choose this before the first commit of `noback.json`, which nothing judges yet: once the base is in mode `review`, the move to `signed` is a step back of the judge, which only an approver who did not write the change can approve.
+
+Either way, keep the status check required. Alone, the branch rule cannot ask for a review, since GitHub does not let you approve your own pull request.
+
 ## In CI
 
 The check must run from a copy of Noback the change cannot edit, and before any step that runs code of the change (an install, a build, the tests).
@@ -206,29 +246,7 @@ jobs:
           tight: true
 ```
 
-The action finds the base by itself on a pull request, in a merge queue and on a push. In mode `review` it also reads the reviews of the pull request with the job's token (`pull-requests: read`) and passes them to the check: `pull_request_review` runs the check again when someone approves. On a push it reads the pull request the pushed commit merged; a push that merged none has no approval, so a decision it brings fails. Its inputs `approvals` (`auto`, the default, or `off`) and `token` (the job's token by default) set this; with `off`, mode `review` can never pass. The runner needs `gh` and `jq`, which the GitHub-hosted runners have. A run started by hand or on a schedule has no base: there the check stops with exit status 2, unless you pass one with `base`.
-
-With two long-lived branches (`develop` and `main`, say), a promotion from one to the other is checked without a base. Why, and what that asks of the branches, is under "One branch is the base" in the limits below. With the action, in place of the last step above:
-
-```yaml
-      - uses: RiftSeed/noback@v0.2.0
-        with:
-          # true for the pull request from develop of this repository into main, and for every push to main:
-          # protect main so that it takes changes only through that pull request
-          no-base: ${{ github.ref == 'refs/heads/main' || (github.base_ref == 'main' && github.head_ref == 'develop' && github.event.pull_request.head.repo.full_name == github.repository) }}
-```
-
-In any other CI system, clone the full history, fetch the main branch by its full name, and install a released copy outside the checkout:
-
-```
-git fetch origin +refs/heads/main:refs/remotes/origin/main
-npm install --global noback@0.2.0
-noback check --base origin/main
-```
-
-Run it on merge requests. On the main branch itself, give as base the commit the branch pointed to before the push, which most CI systems expose: `origin/main` is by then the commit under check, and a change may not judge itself.
-
-Do not run the copy in the project's `node_modules` in CI: the change installs it, from files the change can edit. A global install does not read the project's `.npmrc`. `npx noback` and a dev dependency (`npm install --save-dev noback`) are for your own machine.
+The action finds the base by itself on a pull request, in a merge queue and on a push, and in mode `review` reads the reviews of the pull request with the job's token and passes them to the check: `pull_request_review` runs the check again when someone approves. Since a pull request runs its own copy of the workflow, `init --github` puts `.github/workflows/**` under `judge`. [docs/ci.md](docs/ci.md) has the inputs of the action, how to protect the workflow, two long-lived branches, and other CI systems, where the copy of Noback is installed globally, never from the project's `node_modules`.
 
 In CI a check with no base is an error, not a pass.
 
@@ -308,7 +326,7 @@ The starter is a tripwire, not a parser. Its patterns know the common spellings 
 
 A text search also stops what only looks the same: a test file deleted with its feature, a suppression that leaves one file while a different one appears in another. A suppression moved with its line passes: on a per-file count measured with `match`, a finding is known by its line and the next line that is not empty, and one that left a file which fell in the same change may arrive in another file, new or not, as long as the total does not rise. The output says `moved: 1 from src/a.ts to src/b.ts`, the lock that follows needs no record, and `noback tighten` writes it. Locally the move is read against HEAD, so run `tighten` before committing it. Open `noback.json` and adjust the patterns and the globs: it is your file.
 
-`init` puts each configuration of eslint, biome, TypeScript, Vitest, Jest, pytest, ruff, mypy, pylint, flake8, pyright, golangci-lint, clippy and coverage tools it finds under `judge`, by path, with an optional glob per tool (`{ "glob": "**/eslint.config.*", "optional": true }`): an optional glob may reach no file, and a file added under it is a loosening too. A tool the project names without a configuration file (eslint, TypeScript, Vitest, Jest or Biome in the dependencies of `package.json`, a test runner found by its test files, TypeScript by its sources) gets the optional glob as well, so that its first configuration is a loosening too. A `pyproject.toml`, `setup.cfg`, `tox.ini`, `package.json` or `Cargo.toml` goes there only when it holds the tool's own section, and then only the sections of the tools are judged (`{ "glob": "pyproject.toml", "sections": ["tool.pytest", "tool.ruff"] }`): a change to them needs a record, a version bump does not. A `vite.config.*` with a `test` section is judged whole; moving that section to `vitest.config.*` avoids a record for every change.
+`init` puts each configuration of eslint, biome, TypeScript, Vitest, Jest, pytest, ruff, mypy, pylint, flake8, pyright, golangci-lint, clippy and coverage tools it finds under `judge`, by path, with an optional glob per tool (`{ "glob": "**/eslint.config.*", "optional": true }`): an optional glob may reach no file, and a file added under it is a loosening too. A tool the project names without a configuration file (eslint, TypeScript, Vitest, Jest or Biome in the dependencies of `package.json`, a test runner found by its test files, TypeScript by its sources) gets the optional glob as well, so that its first configuration is a loosening too. A `pyproject.toml`, `setup.cfg`, `tox.ini`, `package.json` or `Cargo.toml` goes there only when it holds the tool's own section, and then only the sections of the tools are judged (`{ "glob": "pyproject.toml", "sections": ["tool.pytest", "tool.ruff"] }`): a change to them needs a record, a version bump does not. What runs the tests is judged the same way: in `package.json` the script `test`, the scripts named like it, those a workflow runs and those they run (`"scripts.test"`), and in `tox.ini` the sections `[tox]` and `[testenv]`. A `vite.config.*` with a `test` section is judged whole, and with Vitest among the dependencies every `vite.config.*` is, since Vitest reads it. With `--github` the workflows are judged too.
 
 `tests` counts test declarations, so it sees a test that goes away, not which one. To hold the tests by name as well, through your test runner:
 
@@ -316,19 +334,7 @@ A text search also stops what only looks the same: a test file deleted with its 
 npx noback init --tests-by-name
 ```
 
-`init` finds the runner (Vitest, Jest, pytest, Go, Cargo) and adds a ratchet such as `tests-vitest`: a `set` whose `format` tells Noback how to read the runner's own listing, so the parser is part of the tool and a change cannot rewrite it.
-
-| Runner | `run` | `format` |
-|---|---|---|
-| Vitest | `npx --no-install vitest list --json` | `vitest-list` |
-| Jest | `npx --no-install jest --ci --json --testNamePattern='^$'` | `jest-json` |
-| pytest | `python -m pytest --collect-only -q -p no:randomly -p no:cacheprovider` | `pytest-collect` |
-| Go | `go test -list . ./...` | `go-list` |
-| Cargo | `cargo test --tests -q -- --list --format terse` | `cargo-list` |
-
-Without the flag, `init` only names the runner it found, because this measure costs something the starter does not: the runner loads the test files of the change, so it runs code of the change (see the limits below), and CI must install the dependencies before the check (`npm ci --ignore-scripts`, or the way the project installs). With names, a renamed test is one test removed and one added: it needs a record. A name built from a memory address (`0x7f...`), which changes from run to run, is an error. The count `tests` stays beside it: it runs no code, so a change that makes the runner list fewer files is still seen.
-
-To add it later, add the ratchet to `noback.json` and run `npx noback tighten`: a new ratchet only adds protection, so it needs no record.
+`init` finds the runner (Vitest, Jest, pytest, Go or Cargo) and adds a ratchet such as `tests-vitest`, a `set` read by the tool's own parser of the runner's listing. Without the flag it only names the runner, because this measure runs code of the change (see the limits below) and CI must install the dependencies before the check. With names, a renamed test is one removed and one added: it needs a record. The commands and formats of each runner: [docs/tests-by-name.md](docs/tests-by-name.md).
 
 ## Recipes, and what review still has to catch
 
@@ -365,15 +371,7 @@ npx noback deviate suppressions --why "The type of the price list is fixed in th
 
 This writes a record (who, when, from, to, why) next to the code and moves the lock. Commit both with the change.
 
-With `--until`, the debt is tracked instead of forgotten:
-
-- The day after the date, the whole value is due back to where the record started. If another decision was taken on the same ratchet in the meantime, the check asks about it again on that day.
-- The same command answers, once the date has passed. It writes a renewal: a record that names the one it takes the place of, and a decision like the first. With `--until` it sets a new date; without it, the value is accepted for good.
-- A renewal moves the date and never the value: when it lapses, what the first record asked back is still due. No other decision on the same ratchet moves a deadline.
-- When the date has passed, the message lists what the record owes, and apart what a record still in force covers, which is due on that day too; then the exact step that pays it back and the exact command that renews it.
-- A lapsed deadline stops the push to the base branch, and a pull request that changes that ratchet: its value, its lock entry, its rule, or a record on it. Any other pull request passes, with a warning that names who wrote the record and the command that renews it, so that unrelated work is not held hostage while the debt stays visible. The event comes from `--event`, or `GITHUB_EVENT_NAME` in the action; with none, or one this version does not know, the check is as strict as on a push.
-- Several ratchets that one honest change makes worse (a feature removed with its tests) take one command: `noback deviate tests assertions --why "..."` writes one record for each, with the same reason.
-- A date needs a debt. On a per-file count it is judged by the total, so a step that only moves findings from one file to another is recorded without `--until`. To keep a date on new findings while another file was cleaned, land the cleanup first, with `noback tighten`, in a change of its own.
+With `--until`, the debt is tracked instead of forgotten: the day after the date the whole value is due back, and the same command renews it. A lapsed deadline stops the push to the base branch and a pull request that changes that ratchet; other pull requests pass with a warning. One honest change that makes several ratchets worse takes one command: `noback deviate tests assertions --why "..."`. The rules of end dates are in [docs/records.md](docs/records.md).
 
 The check then passes for that ratchet, and it shows the decision to whoever reviews the change:
 
@@ -381,7 +379,7 @@ The check then passes for that ratchet, and it shows the decision to whoever rev
 decision in this change: 20261214-suppressions-6d97a20f on suppressions, by Dev <dev@example.com> (name not verified), until 2027-03-01: The type of the price list is fixed in the next change
 ```
 
-A record states what it replaced and what it accepted, both by digest, and the repository it was written for. It cannot be copied to another value, another moment or another repository, and it covers nothing once either side changes. Records are append-only: a change that edits or deletes one fails. So does a change that brings a record that is not valid: one with an end date whose values are not the ones its lock entry replaced and accepted, or on which nothing would be due back, a renewal that is not the step the change takes, a copy, one dated in the future, one without the signature the repository asks for. The output names it with the reason. A new record that covers nothing fails the check too: a record can never be removed once it is merged, so one that does nothing is deleted before.
+A record states what it replaced and what it accepted, both by digest, and the repository it was written for. It cannot be copied to another value, another moment or another repository, and it covers nothing once either side changes. Records are append-only: a change that edits or deletes one fails, and so does a record that is not valid or covers nothing, with the reason ([docs/records.md](docs/records.md)).
 
 A change to the judge itself (a ratchet removed, a measure rewritten) is accepted with `noback deviate --judge --base main --why "..."`.
 
@@ -393,9 +391,7 @@ A value better than the lock passes, and until the lock moves that improvement i
 noback check --base origin/main --tight
 ```
 
-The check then also fails when the lock does not state exactly what is measured, and says to run `noback tighten` and commit the lock. With the action: `with: { tight: true }`. The price is one more file in most changes.
-
-A record that no longer fits its own change (a `tighten` after a `deviate` on the same ratchet, or a deviation whose date passed before the change was merged) is named by the check, with the steps: delete it, take the lock of the base again (`git checkout <base> -- noback.lock.json`), run `noback deviate` once. The lock is one file, so taking it from the base takes back every ratchet: delete the other records of the same change on a ratchet too, run `noback deviate` once for each ratchet they covered, with the same `--until` if it had one, and run `noback tighten` again if the change had tightened.
+The check then also fails when the lock does not state exactly what is measured, and says to run `noback tighten` and commit the lock. With the action: `with: { tight: true }`. The price is one more file in most changes. A record that no longer fits its own change is named by the check, with the steps that take it back ([docs/records.md](docs/records.md)).
 
 ## Two branches that both moved the lock
 
@@ -418,11 +414,7 @@ npx noback merge-lock --resolve
 git commit --no-edit
 ```
 
-`merge-lock --resolve` reads the three versions of the lock that git keeps during a merge, so it works the same after `git merge main` and after `git merge origin/main`. Ratchet by ratchet, and file by file on a per-file count, it keeps the side that moved; where both moved, the less strict of the two. Then it measures, as `tighten` does, and moves the lock to what is measured where that is better. A record of your branch is written again against the lock of the base, with the same reason and end date, and the old file is removed; a record that the merged lock no longer needs is removed. It stages what it wrote. Settle the other conflicts first: it measures the merged files, so it refuses while one is left, and it leaves `noback.json` to you, since the rules of both sides are decisions.
-
-It never takes a value worse than the lock of the base that a record of your branch did not accept. When the merge asks for more than your record accepted, or for a step back that no record covers, the lock keeps the entry of the base, the record goes, and the output names the ratchet and the command `noback deviate`: that is a decision again.
-
-In mode `signed` it cannot sign for you. Before the commit, it prints the command that signs each record it wrote, `ssh-keygen -Y sign -f <your key> -n noback .noback/deviations/<id>.json`, then `git add .noback`.
+`merge-lock --resolve` keeps, ratchet by ratchet, the side that moved and the less strict where both did, measures, writes the records of your branch again against the lock of the base, and stages the result. It never takes a value worse than the base that no record of your branch accepted: it names `noback deviate` instead. In mode `signed` it prints `ssh-keygen -Y sign -f <your key> -n noback .noback/deviations/<id>.json` for each record it wrote.
 
 **Every change of the lock is a conflict.** `init` writes this line to `.gitattributes`, or prints it when the file exists:
 
@@ -430,18 +422,14 @@ In mode `signed` it cannot sign for you. Before the commit, it prints the comman
 noback.lock.json merge=binary
 ```
 
-Without it git merges two locks line by line. That is exact when they moved different ratchets, but a record merged beside a tightening of other files of the same ratchet stays bound to the lock it was written against, and the check of the base branch fails on it. With the line, two branches that both moved the lock stop on a conflict, which the commands above settle.
-
-**On GitHub.** The merge button runs no merge driver of your own, and whether it honours `merge=binary` is not confirmed yet. Where it does not, a pull request whose lock merges line by line is merged without the steps above. Two settings keep the base branch green: a merge queue, which checks each pull request merged onto the ones before it, or the branch rule that asks for branches to be up to date before merging, so that the merge happens on your branch, with the line above in force. On a push, a lock that is only behind what is measured, as two merged tightenings can leave it, is a warning and not a failure; a slip still fails. On a pull request, `--tight` asks only for what the change measures differently from its base.
-
-**A merge driver, for one clone.** To let git settle the merges where the two branches moved different ratchets, register the driver in your clone and name it in `.git/info/attributes`, which overrides `.gitattributes` for you alone:
+Whether GitHub's merge button honours it is not confirmed yet: a merge queue, or the branch rule that asks for branches to be up to date, keeps the base branch green. For one clone, a merge driver settles the merges where the two branches moved different ratchets:
 
 ```
 git config merge.noback.driver "npx noback merge-lock %O %A %B"
 echo "noback.lock.json merge=noback" >> .git/info/attributes
 ```
 
-A ratchet that both branches moved still stops on a conflict, for `--resolve`: the driver sees the three locks, not the records. Keep `merge=noback` out of `.gitattributes` itself: in a clone where the driver is not registered, git falls back to a merge line by line.
+What each step does, and why: [docs/merging.md](docs/merging.md).
 
 ## Evidence
 
@@ -465,11 +453,11 @@ The line to remember: a `match` ratchet runs no code of the change, so the chang
 - The action judges a push by the commit before it. On a branch anyone can push to, a loosening rejected in one push is the base of the next, and the first push of a new branch is judged by its own tree. Use it on pull requests and on protected branches.
 - A record signed for one repository is valid in another that shares its first commit (a fork) and lists the same signer.
 - GitHub reports the base of a pull request as it was when the pull request was last updated. A lock tightened on the base branch after that moment judges the next update, not this one.
-- It cannot stop someone who can edit the CI workflow from removing the check. Protect workflows with branch rules and required checks.
+- It cannot stop someone who can edit the CI workflow from removing the check. With `init --github` an edit of a workflow is a loosening (NB-70), but on `pull_request` GitHub runs the copy of the workflow in the pull request, so the run that judges that edit may be the edited one. Protect workflows with branch rules, code owners, required checks, and a ruleset that runs the workflow of the default branch where the plan offers one.
 - In mode `record`, which a configuration now chooses by name, anyone who can commit can write a record, an AI agent included: the tool prints the command, and the name in the record is whatever git identity wrote it, checked by nothing. What that mode guarantees is that a loosening cannot be silent: it is a file in the change, named in the output and in an annotation. That a person decides is guaranteed by mode `review`, by a required review on `.noback/` (code owners, NB-45), or by mode `signed` with a key an agent cannot use (a passphrase, a hardware key).
 - Noback cannot see branch protection. A code owner of `.noback/` reviews a record only where the rule of the branch asks for a review from code owners, and an approval in mode `review` stops a merge only where the check is required. `init` prints these steps; only a person with admin rights on the repository can take them.
 - Mode `review` reads the reviews the action wrote into the approvals file. The tool checks the file's shape and binds it to the commit under check; it cannot tell a file written by hand from one the action wrote. In CI the file is written before the check by the action, in a step the change does not run, so it is as safe as the workflow: protect workflows as below.
-- Mode `review` knows people by GitHub login. A commit whose e-mail is linked to no account has no login, so its author cannot be excluded from approving.
+- Mode `review` knows people by GitHub login. A commit whose e-mail is linked to no account has no login, so its author cannot be excluded from approving. The check names such commits (NB-71); who wrote them is for a person to read.
 - In a merge queue the reviews of each pull request are not read again: a pending decision there is a warning, since every pull request entered the queue through its own check.
 - Mode `signed` is as strong as its list of signers. A change that moves from `record` to `signed` brings its own list: that is shown, in a note and in an annotation, and not stopped.
 - Without `--tight`, whatever is better than the lock is not held yet. A test added and never locked can be removed without a stop.
@@ -506,17 +494,13 @@ Software for aircraft, cars and industrial machines is built under rules that ma
 
 Noback's own repository runs under Noback: zero runtime dependencies, a lint against network modules and code built at run time, a test list that may only grow, and a specification of numbered requirements where every one is named by a test. Its CI runs the copy of the tool from the base commit, not the copy under review, before any step that runs code of the change. See [SPEC.md](SPEC.md) and [noback.json](https://github.com/RiftSeed/noback/blob/main/noback.json).
 
-Before its first release it went through hostile reviews and a release board. The reviewers were AI sessions, each started fresh with one role: an agent that wants the check green without doing the work, an architect, a quality engineer, a release manager, a sceptic of the whole idea. Every way in that was found is listed in [ATTACKS.md](ATTACKS.md), with the requirement that now closes it, or the limit it remains.
-
-It was also replayed over the recent history of four open-source projects of different size and language, with the three starter ratchets: 1,046 commits in all, each project's commits checked one after the other. No check ended in an error. 82 commits were stopped: in each, a file gained a comment that silences a warning or a test switched off, or the count of test declarations went down. Whether each of those was wanted is for the people of those projects to say: a stop is a question to a person, not a verdict. The script is [scripts/replay.mjs](https://github.com/RiftSeed/noback/blob/main/scripts/replay.mjs): it runs on any repository that does not use Noback yet, keeps the lock exact after every commit, and runs none of the repository's code.
-
-## Attacks, replays and a simulated trial
+Before its first release it went through hostile reviews by AI sessions, each started fresh with one role: an agent that wants the check green without doing the work, an architect, a quality engineer, a release manager, a sceptic of the whole idea. Every way in that was found is listed in [ATTACKS.md](ATTACKS.md), with the requirement that now closes it, or the limit it remains.
 
 Three measurements of this version, each with its method, its data and its limits:
 
-- **The attack corpus.** The 27 shortcuts an evaluator who played the coding agent tried, each an automated test run in a repository set up as this README recommends: 25 are stopped, and the 2 that pass are semantic (a tautological assertion, special-casing in the code). Mode `review` is attacked too: an agent that approves its own record, as author, committer, bot, on an older commit, or as a second account added in the same change, stays pending. See [ATTACKS.md](ATTACKS.md).
-- **The replay.** 600 commits of three public repositories (Python, JavaScript, TypeScript), each replayed as a pull request, every stop sorted by hand as shortcut, honest or noise. Before the fixes of this round: 73 stops, 53 of them noise, 14.8 records per 100 changes. After: 40 stops, 19 noise, 8.8 records per 100. The budget of at most one noise stop in 20 changes is met in all three; the budget of 5 records per 100 changes in one. See [docs/replay](https://github.com/RiftSeed/noback/blob/main/docs/replay/README.md).
-- **A simulated field trial.** 22 pull requests written in the style of a coding agent, played by a script against `init --github --approver owner`: 12 stopped, all 5 non-semantic shortcuts among them, 3 false alarms, 9 records. No person took part, so whether records are approved without being read is not measured. See [docs/field-trial.md](https://github.com/RiftSeed/noback/blob/main/docs/field-trial.md).
+- **The attack corpus.** The 27 shortcuts an evaluator who played the coding agent tried, each an automated test in a repository set up as this README recommends: 25 are stopped, and the 2 that pass are semantic (a tautological assertion, special-casing in the code). An agent that approves its own record, as author, committer, bot, on an older commit, or as a second account added in the same change, stays pending. An edit of the workflow, of the `test` script or of a `vite.config.ts` read by Vitest is stopped. See [ATTACKS.md](ATTACKS.md).
+- **The replay.** 600 commits of three public repositories (Python, JavaScript, TypeScript), each replayed as a pull request, every stop sorted by hand as shortcut, honest or noise: 40 stops, 19 noise, 8.8 records per 100 changes. The budget of at most one noise stop in 20 changes is met in all three; the budget of 5 records per 100 changes in one. See [docs/replay](https://github.com/RiftSeed/noback/blob/main/docs/replay/README.md).
+- **A simulated field trial.** 22 pull requests written in the style of a coding agent, played by a script against `init --github --approver owner`: 12 stopped, all 5 non-semantic shortcuts among them, 3 false alarms, 9 records. No person took part. See [docs/field-trial.md](https://github.com/RiftSeed/noback/blob/main/docs/field-trial.md).
 
 ## How it compares
 
