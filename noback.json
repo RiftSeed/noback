@@ -1,7 +1,10 @@
 {
   "version": 1,
   "judge": ["scripts/measure/**", "test/index.js"],
-  "approval": { "mode": "record" },
+  "approval": {
+    "mode": "record",
+    "without_codeowners": "The owner has not yet named who reviews a record here: until then a record is visible, not approved."
+  },
   "ratchets": {
     "dynamic-code": {
       "type": "counts",

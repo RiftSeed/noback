@@ -21,6 +21,9 @@ const OPTIONS = {
   sign: { type: 'boolean' },
   key: { type: 'string' },
   judge: { type: 'boolean' },
+  approver: { type: 'string', multiple: true },
+  record: { type: 'boolean' },
+  github: { type: 'boolean' },
   help: { type: 'boolean', short: 'h' },
   version: { type: 'boolean', short: 'v' },
 };
@@ -28,7 +31,7 @@ const OPTIONS = {
 const ALLOWED = {
   check: ['base', 'no-base', 'report', 'json', 'tight', 'approvals', 'event'],
   tighten: [],
-  init: [],
+  init: ['approver', 'record', 'github'],
   deviate: ['base', 'why', 'until', 'refs', 'sign', 'key', 'judge'],
 };
 
@@ -40,8 +43,11 @@ const USAGE = `noback: what got better does not go back
 A ratchet is a measurement and the one direction it may move.
 The rules are in noback.json, the values they are held to in noback.lock.json.
 
-  noback init
-      write a starter noback.json with three ratchets, and lock them
+  noback init [--approver <login>]... [--github] | init --record [--github]
+      write a starter noback.json with three ratchets, and lock them;
+      a step back then needs the approval of a listed login (mode review),
+      or with --record only a record anyone can write;
+      writes .github/CODEOWNERS when there is none, and with --github the workflow
   noback check [--base <ref> | --no-base] [--tight] [--report <file>] [--json]
                [--approvals <file>] [--event <name>]
       measure every ratchet and compare it with the lock;
@@ -104,7 +110,7 @@ function dispatch(argv, io) {
   if (command === 'check') return runCheck(io, values);
   if (command === 'tighten') return runTighten(io);
   if (command === 'deviate') return runDeviate(io, rest, values);
-  return runInit(io);
+  return runInit(io, values);
 }
 
 // NB-09: fail closed. Whatever goes wrong, the status is 2 and never 0.

@@ -10,7 +10,7 @@ const recordFiles = (repo) => readdirSync(join(repo, DIR)).filter((name) => name
 
 test('NB-07 own files: a reason that names what a ratchet counts is not counted', () => {
   const repo = makeRepo({ 'src/a.ts': 'export const a = 1;\n' });
-  assert.equal(cli(repo, ['init']).status, 0);
+  assert.equal(cli(repo, ['init', '--record']).status, 0);
   commitAll(repo, 'adopt');
   write(repo, 'src/a.ts', '// @ts-ignore\nexport const a = 1;\n');
   const why = 'The @ts-ignore in src/a.ts stays until the vendor ships types, and it.skip( is not used';

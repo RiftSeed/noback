@@ -1,0 +1,22 @@
+{
+  "at": "2026-12-15T19:39:46.521Z",
+  "by": "RiftSeed <noreply@riftseed.com>",
+  "covers": [
+    {
+      "digest": "7f4408a5752a52acc16dcfca1e274b77f349545aa23eb1830724480b8178ec86",
+      "item": "approval",
+      "was": "c844aa0e848f890df190535a1ee2f813dc5608cefa43c2470f3df88477e96680"
+    }
+  ],
+  "from": null,
+  "id": "20261215-judge-41cac300",
+  "ratchet": null,
+  "refs": [],
+  "renews": null,
+  "repo": "39bb67ea19110bd916d62fc74ac98200c56e3c0f",
+  "to": null,
+  "until": null,
+  "values": null,
+  "version": 1,
+  "why": "Mode record stays until the owner names who reviews a record; without_codeowners says so on every run. Written by the agent that made the change, for the owner to confirm or undo."
+}

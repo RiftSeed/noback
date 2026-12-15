@@ -164,15 +164,17 @@ function summaryLine(result, slipped, uncovered) {
   const count = result.ratchets.length;
   const waiting = result.approval.state === 'pending' ? result.approval.pending.length : 0;
   const pending = waiting > 0 ? `${plural(waiting, 'decision')} ${waiting === 1 ? 'waits' : 'wait'} for approval` : null;
+  const unowned = result.codeowners?.state === 'unowned' ? 'no code owner reviews the records of mode record' : null;
   const invalid = result.invalid.length > 0 ? `${plural(result.invalid.length, 'new record')} ${result.invalid.length === 1 ? 'is' : 'are'} not valid` : null;
   const idle = result.idle.length > 0 ? `${plural(result.idle.length, 'new record')} ${result.idle.length === 1 ? 'does' : 'do'} nothing` : null;
   if (slipped.length === 0 && uncovered.length === 0) {
     const behind = result.behind.length > 0 ? `the lock is behind on ${result.behind.length} of ${plural(count, 'ratchet')}` : null;
-    const wrong = [behind, invalid, idle, pending].filter(Boolean);
+    const wrong = [behind, invalid, idle, pending, unowned].filter(Boolean);
+    if (wrong.length === 1 && unowned !== null) return `noback: all ${plural(count, 'ratchet')} ${count === 1 ? 'holds' : 'hold'}, and ${unowned}`;
     if (wrong.length > 0) return `noback: no ratchet slipped, and ${wrong.join(', and ')}`;
     return `noback: all ${plural(count, 'ratchet')} ${count === 1 ? 'holds' : 'hold'}`;
   }
-  const tail = [uncovered.length > 0 ? `${plural(uncovered.length, 'loosening')} not covered` : null, invalid, idle, pending].filter(Boolean).map((text) => `, ${text}`).join('');
+  const tail = [uncovered.length > 0 ? `${plural(uncovered.length, 'loosening')} not covered` : null, invalid, idle, pending, unowned].filter(Boolean).map((text) => `, ${text}`).join('');
   return `noback: ${slipped.length} of ${plural(count, 'ratchet')} slipped${tail}`;
 }
 
@@ -254,6 +256,25 @@ function approvalNotes(approval) {
   return notes;
 }
 
+// NB-45: mode `record` goes without a code owner only for a reason that is shown on every run.
+export const optOutLine = (reason) => `note  mode record without code owners, as noback.json says: ${esc(reason)}`;
+
+// NB-45: in CI, mode `record` with nobody to review its records.
+function unownedBlock(codeowners, color) {
+  if (codeowners.state === 'brought') return [`note  the base of mode record has no code owner of .noback/, and the next change is checked against what this one brings: ${esc(codeowners.brought)}`];
+  if (codeowners.state !== 'unowned') return [];
+  const where = codeowners.file === null
+    ? 'the base has no CODEOWNERS file (.github/CODEOWNERS, CODEOWNERS or docs/CODEOWNERS)'
+    : `no line of ${esc(codeowners.file)} at the base gives an owner to .noback/`;
+  return [[
+    `${bad(color)} mode record, and no code owner: ${where}`,
+    '    anyone who can commit writes a record, an AI agent included, and nobody is asked to review it',
+    `  fix   add "/.noback/ @<login>" to ${esc(codeowners.file ?? '.github/CODEOWNERS')} and make the rule of the default branch ask for a review from code owners, or move to mode review,`,
+    '        or write the reason in approval.without_codeowners',
+    '  note  Noback cannot see branch protection: a code owner decides only where the branch rule requires their review',
+  ].join('\n')];
+}
+
 export function renderHuman(result, { color }) {
   const slipped = result.ratchets.filter((ratchet) => ratchet.verdict === 'slipped');
   // The records this change brings and the check counts: one of them that lapsed is written again, not renewed.
@@ -294,6 +315,7 @@ export function renderHuman(result, { color }) {
     ...result.invalid.map((entry) => invalidLine(entry, color)),
     ...idleRecords,
     ...pendingBlock(result, color),
+    ...unownedBlock(result.codeowners, color),
     ...(decisions.length > 0 ? [decisions.join('\n')] : []),
     ...(holding.length > 0 ? [holding.join('\n')] : []),
     ...(notes.length > 0 ? [notes.join('\n')] : []),

@@ -26,16 +26,21 @@ const EVENT = /^[a-z_]{1,64}$/;
 
 const lower = (login) => login.toLowerCase();
 
+// NB-44, NB-47: a GitHub login, written as GitHub shows it, without @.
+export function checkLogin(word, where) {
+  if (word.startsWith('@') && LOGIN.test(word.slice(1))) fail(`${where} is not a GitHub login (write it without @)`);
+  if (/^@?[A-Za-z0-9-]+\/[A-Za-z0-9_.-]+$/.test(word)) fail(`${where} is a team: list the logins of its people, one per line`);
+  if (!LOGIN.test(word) || word.includes('--') || word.endsWith('-')) fail(`${where} is not a GitHub login`);
+  return word;
+}
+
 // NB-44: one GitHub login per line, `#` starts a comment, blank lines are allowed. No teams: a
 // team's members are not in the repository, so the base could not say who they are.
 export function parseApprovers(text, label) {
   const logins = text.split(/\r?\n/).flatMap((line, index) => {
     const word = line.replace(/#.*$/, '').trim();
     if (word === '') return [];
-    const where = `${label}, line ${index + 1}: "${esc(word)}"`;
-    if (word.startsWith('@') && LOGIN.test(word.slice(1))) fail(`${where} is not a GitHub login (write it without @)`);
-    if (/^@?[A-Za-z0-9-]+\/[A-Za-z0-9_.-]+$/.test(word)) fail(`${where} is a team: list the logins of its people, one per line`);
-    if (!LOGIN.test(word) || word.includes('--') || word.endsWith('-')) fail(`${where} is not a GitHub login`);
+    checkLogin(word, `${label}, line ${index + 1}: "${esc(word)}"`);
     return [lower(word)];
   });
   return sortedUnique(logins);

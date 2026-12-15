@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { posix } from 'node:path';
+import { join, posix } from 'node:path';
 import { approversAt } from './approvals.mjs';
 import { CONFIG_FILE, DEVIATIONS_DIR, LOCK_FILE, approversPath, emptyLock, parseConfig, parseLock, signersPath } from './config.mjs';
 import { loadBaseDeviations, loadWorkingDeviations } from './deviations.mjs';
@@ -70,7 +70,7 @@ export function assertJudgeReaches(root, base, working) {
     if (!paths.some((path) => matcher.test(path))) fail(`judge glob "${glob}" reaches no tracked file: a typo cannot switch the judge off`);
   }
   if (base?.config) assertNextJudge(root, base, working);
-  else assertApprovalFiles(working.config.approval, null, trackedPaths(root));
+  else assertApprovalFiles(working.config.approval, null, trackedPaths(root), root);
   // NB-44: a list of approvers that cannot be read would stop every later check. Read through a
   // link here, it would say one thing, and read from git by the next check, another.
   approversAt(root, base?.config ? base : { config: null });
@@ -88,8 +88,11 @@ function assertApproversFile(root, approval) {
 // In mode `signed` the list of signers, and in mode `review` the list of approvers, is read from the
 // base of the next check: a change that leaves none there would stop every later check, the one
 // that adds the list included.
-function assertApprovalFiles(approval, before, paths) {
-  if (approval.mode === 'review') assertTracked('approvers', approversPath(approval), approval, before, paths);
+// With no base the working tree judges, and a list `init` just wrote may not be committed yet:
+// there it is enough that the file is there. The next check reads it from git.
+function assertApprovalFiles(approval, before, paths, root = null) {
+  const written = (path) => root !== null && existsSync(join(root, path));
+  if (approval.mode === 'review' && !written(approversPath(approval))) assertTracked('approvers', approversPath(approval), approval, before, paths);
   if (approval.signers !== undefined) assertTracked('signers', signersPath(approval), approval, before, paths);
 }
 

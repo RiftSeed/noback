@@ -114,6 +114,18 @@
       "description": "Since 0.2. In mode review, the ids of the decisions of this change that wait for an approver to approve the pull request at its head. While one waits, the check exits 1, except in a merge queue (approval.state deferred).",
       "items": { "type": "string" }
     },
+    "codeowners": {
+      "type": "object",
+      "description": "Since 0.2. In mode record, who owns the records in the CODEOWNERS file of the base. Checked in CI only.",
+      "required": ["state", "file", "owners", "without_codeowners"],
+      "properties": {
+        "state": { "enum": ["not-checked", "owned", "unowned", "opted-out", "brought"], "description": "unowned fails the check with exit status 1. brought: the base has no owner and the change brings an owner, the reason or another mode. not-checked: another mode, no base, or not in CI." },
+        "file": { "type": ["string", "null"], "description": "The CODEOWNERS file read at the base, or null when there is none." },
+        "owners": { "type": "array", "description": "The owners of a record path, as the last matching line names them.", "items": { "type": "string" } },
+        "without_codeowners": { "type": ["string", "null"], "description": "The reason the configuration gives for going without code owners, or null." },
+        "brought": { "type": "string", "description": "With state brought: what the change brings." }
+      }
+    },
     "approval": {
       "type": "object",
       "description": "Since 0.2. What the approval mode of the judge says about the decisions of this change.",

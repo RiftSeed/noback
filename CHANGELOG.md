@@ -12,7 +12,10 @@ A person approves every step back, by default where the configuration asks for i
 - The action reads the reviews with the job's token on `pull_request`, `pull_request_review` and `push`, and passes them to the check. New inputs: `approvals` (`auto` or `off`) and `token`. The job needs `pull-requests: read`.
 - In mode `record` a decision is shown as visible, not approved.
 - Breaking: `approval` is required in `noback.json`, so that `record` is a choice. A base written before 0.2 is read as mode `record`.
-- Requirements NB-42, NB-43 and NB-44.
+- `init` writes mode `review` by default. `--approver <login>`, repeatable, fills `.noback/approvers`; with none, the output says that nobody can approve yet. `--record` keeps mode `record` for a try on one machine.
+- `init` writes `.github/CODEOWNERS` for the files of the rules when the repository has none, and prints the lines an existing one misses. `init --github` writes `.github/workflows/noback.yml`. The output ends with the branch rule to set. `init` overwrites nothing, and a write that fails leaves no file behind.
+- In CI, mode `record` needs a code owner of `.noback/` in the CODEOWNERS of the base, or a reason in `approval.without_codeowners`, printed on every run. The change that brings either, or another mode, passes. The report has `codeowners`.
+- Requirements NB-42, NB-43, NB-44, NB-45 and NB-47.
 
 ## 0.1.0
 

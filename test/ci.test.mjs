@@ -8,6 +8,9 @@ const JUDGE_LINE = 'judge: working tree (a change can edit its own judge here: i
 
 function featureRepo() {
   const repo = numberRepo({ value: 3, lock: 3 });
+  // NB-45: in CI a base in mode record names a code owner of the records.
+  write(repo, '.github/CODEOWNERS', '/.noback/ @owner\n');
+  commitAll(repo, 'owners');
   git(repo, 'checkout', '-q', '-b', 'feature');
   write(repo, 'other.txt', 'work\n');
   commitAll(repo, 'work');
@@ -113,6 +116,7 @@ test('NB-32 judge: the step summary says that the working tree judged when the b
   write(repo, 'value.txt', '3\n');
   write(repo, 'noback.json', config({ n: ratchet({ type: 'number', better: 'lower', run: 'cat value.txt' }) }));
   write(repo, 'noback.lock.json', lockOf({ n: 3 }));
+  write(repo, '.github/CODEOWNERS', '/.noback/ @owner\n');
   commitAll(repo, 'noback arrives');
   const LINE = '- judged by the working tree, with no base';
   const first = join(tmp(), 'summary.md');

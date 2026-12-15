@@ -44,6 +44,8 @@ export function buildReport({ root, base, result, today, now = new Date() }) {
     // NB-42: the decisions that wait for an approval, and what the approval mode found.
     pending_approval: result.approval.pending,
     approval: approvalEntry(result.approval),
+    // NB-45: who owns the records in mode record.
+    codeowners: result.codeowners,
     today: { date: today.date, source: today.source },
     exit: result.exit,
   };

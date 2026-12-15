@@ -18,7 +18,7 @@ test('NB-40 messages: init with no tracked file says to add files first, and wri
 
 test('NB-40 messages: init prints each starter ratchet with its value, and the next step', () => {
   const repo = makeRepo({ 'src/a.ts': '// @ts-ignore\nx\n' });
-  const { status, stdout } = cli(repo, ['init']);
+  const { status, stdout } = cli(repo, ['init', '--record']);
   assert.equal(status, 0);
   assert.match(stdout, /^wrote noback\.json and noback\.lock\.json\n/);
   assert.match(stdout, /suppressions\s+1 in 1 file\n/);

@@ -1,6 +1,7 @@
 import { appendFileSync, existsSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { bindApprovals, eventOf, readApprovals } from './approvals.mjs';
+import { bindApprovals, checkLogin, eventOf, readApprovals } from './approvals.mjs';
+import { codeownersCheck, codeownersInTree } from './codeowners.mjs';
 import { CONFIG_FILE, LOCK_FILE, validateConfig } from './config.mjs';
 import { escapeText as esc } from './escape.mjs';
 import { evaluate } from './evaluate.mjs';
@@ -10,10 +11,11 @@ import { assertJudgeReaches, assertOwnFiles, loadBaseState, loadWorkingState, re
 import { NOTHING_REACHED } from './match.mjs';
 import { globsOf, measureDetailed, measureRatchet } from './measure.mjs';
 import { goneKeys, hasFileKeys } from './moved.mjs';
-import { brief, renderHuman } from './render.mjs';
+import { brief, optOutLine, renderHuman } from './render.mjs';
 import { assertCleanStart, trackedState } from './tree.mjs';
 import { renderAnnotations, renderSummary } from './summary.mjs';
 import { buildReport } from './report.mjs';
+import { ACTION, APPROVERS_FILE, approversText, CHECK_NAME, CODEOWNERS_FILE, codeownersText, defaultBranch, missingOwnerLines, WORKFLOW_FILE, workflowText, writeAll } from './setup.mjs';
 import { loadConfig, loadLock, lockEntry, writeLock } from './state.mjs';
 import { todayOf } from './today.mjs';
 import { stringify } from './util.mjs';
@@ -51,7 +53,10 @@ export function runCheck(io, options) {
   const event = eventOf(options.event, io.env);
   if (options.approvals === '') fail('--approvals needs a file');
   const approvals = options.approvals === undefined ? null : bindApprovals(root, readApprovals(resolve(io.cwd, options.approvals)), io.env);
-  const result = evaluate({ root, working, base, today: today.date, before, tight: Boolean(options.tight), approvals, event });
+  // NB-45: mode `record` in CI, and who owns the records at the base.
+  const codeowners = codeownersCheck(root, base, base?.config ?? working.config, isCi(io.env), working.config);
+  const evaluated = evaluate({ root, working, base, today: today.date, before, tight: Boolean(options.tight), approvals, event });
+  const result = { ...evaluated, codeowners, exit: evaluated.exit === 1 || codeowners.state === 'unowned' ? 1 : 0 };
   const report = buildReport({ root, base, result, today });
   if (options.report) writeFileSync(resolve(io.cwd, options.report), stringify(report));
   if (io.env.GITHUB_STEP_SUMMARY) appendFileSync(io.env.GITHUB_STEP_SUMMARY, renderSummary(result, { byWorkingTree: !base?.config }));
@@ -59,6 +64,8 @@ export function runCheck(io, options) {
     io.out(stringify(report));
     return report.exit;
   }
+  // NB-45: the reason mode `record` goes without a code owner comes first, on every run.
+  if (codeowners.without_codeowners !== null) io.out(`${optOutLine(codeowners.without_codeowners)}\n`);
   if (base === null) io.out(`${JUDGE_LINE}\n`);
   else if (base.config === null) io.out(`${ADOPTION_LINE}\n`);
   if (today.source !== 'clock') io.out(`today: ${today.date} (${today.source})\n`);
@@ -138,7 +145,7 @@ const TESTS = [
   '^\\s*(?:it|test)(?:\\.(?:concurrent|sequential|each))*\\s*[(`]', '^\\s*(?:async\\s+)?def test_', '^func Test', '^\\s*#\\[(?:\\w+::)?test\\]', '^\\s*@Test\\b',
 ].join('|');
 
-// Written as is, so the keys keep this human order (NB-14).
+// Written as is, so the keys keep this human order (NB-14). The approval is set by runInit.
 const STARTER = {
   version: 1,
   approval: { mode: 'record' },
@@ -165,10 +172,16 @@ const STARTER = {
   },
 };
 
-const INIT_NEXT = [
+const INIT_ABOUT = [
   'These three stop a silenced warning, a test switched off and a test removed.',
   'They are text searches: adjust the patterns and the "in" globs to your project.',
-  'next: commit both files, then run "noback check --base <your main branch>" on every change',
+].join('\n');
+const RECORD_NEXT = 'next: commit both files, then run "noback check --base <your main branch>" on every change';
+const RECORD_LINE = 'mode record: anyone who can commit writes a record, and the check shows it as visible, not approved (noback init --approver <login> asks a person)';
+const NOBODY_YET = `nobody can approve yet: list GitHub logins in ${APPROVERS_FILE} and as owners in ${CODEOWNERS_FILE}, in a change of its own`;
+const PROTECT = [
+  'protect the default branch: a pull request with a review from code owners, stale approvals dismissed when new commits are pushed,',
+  `     and the status check "${CHECK_NAME}" must pass`,
 ].join('\n');
 
 // NB-40: someone trying it out has not seen a glob yet, and the reason is what git tracks.
@@ -181,22 +194,72 @@ function starterValue(name, def, root) {
   }
 }
 
-// NB-14
-export function runInit(io) {
+// NB-47: the logins of --approver, each checked, without repeats.
+function initLogins(options) {
+  const given = options.approver ?? [];
+  if (options.record && given.length > 0) fail('--record and --approver exclude each other');
+  const seen = new Set();
+  return given.map((word) => checkLogin(word, `--approver "${esc(word)}"`)).filter((login) => !seen.has(login.toLowerCase()) && seen.add(login.toLowerCase()));
+}
+
+const listOf = (items) => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`);
+
+// NB-47: what the existing CODEOWNERS misses, in the words of a person who has to add it.
+function ownerAdvice(found, logins) {
+  if (found === null) return [];
+  const missing = missingOwnerLines(found, logins);
+  if (missing === null) return [`${found.file} uses a pattern this version cannot read: check by hand that it gives an owner to /.noback/, /${CONFIG_FILE}, /${LOCK_FILE} and /.github/`];
+  if (missing.length === 0) return [];
+  return [`${found.file} gives no owner to some files of the rules; add these lines to it:\n${missing.map((line) => `  ${line}`).join('\n')}`];
+}
+
+function nextSteps(options) {
+  if (options.record && !options.github) return [RECORD_NEXT];
+  const steps = options.github
+    ? [`commit the files written, push them, and open a pull request: the check "${CHECK_NAME}" runs on it`, PROTECT]
+    : [
+      `run "noback check --base <your main branch> --tight" on every pull request (on GitHub Actions: the step ${ACTION} with tight: true)`,
+      'commit the files written, push them, and open a pull request',
+      PROTECT.replace(`the status check "${CHECK_NAME}"`, 'that check'),
+    ];
+  return ['next:', ...steps.map((step, index) => `  ${index + 1}. ${step}`)];
+}
+
+// NB-14, NB-47
+export function runInit(io, options = {}) {
   const root = repoRoot(io.cwd);
-  for (const file of [CONFIG_FILE, LOCK_FILE]) {
+  const logins = initLogins(options);
+  const review = !options.record;
+  const owners = review || options.github;
+  const found = owners ? codeownersInTree(root) : null;
+  const starter = { ...STARTER, approval: review ? { mode: 'review', approvers: APPROVERS_FILE } : { mode: 'record' } };
+  const config = validateConfig(starter);
+  const planned = [CONFIG_FILE, LOCK_FILE, ...(review ? [APPROVERS_FILE] : []), ...(owners && found === null ? [CODEOWNERS_FILE] : []), ...(options.github ? [WORKFLOW_FILE] : [])];
+  for (const file of planned) {
     if (existsSync(join(root, file))) fail(`${file} already exists, init will not overwrite it`);
   }
   // NB-40: in an empty repository the starter globs reach nothing, and the reason is not the globs.
   if (trackedPaths(root).length === 0) fail('git tracks no file here yet: add your files (git add), then run noback init');
   // Measure first: a failed measure must leave no file behind.
-  const config = validateConfig(STARTER);
-  // NB-40: someone trying it out has not seen a glob yet, and the reason is what git tracks.
   const entries = Object.entries(config.ratchets).map(([name, def]) => [name, starterValue(name, def, root)]);
-  writeFileSync(join(root, CONFIG_FILE), `${JSON.stringify(STARTER, null, 2)}\n`);
-  writeLock(root, Object.fromEntries(entries));
+  const texts = {
+    [CONFIG_FILE]: `${JSON.stringify(starter, null, 2)}\n`,
+    [LOCK_FILE]: stringify({ version: 1, ratchets: Object.fromEntries(entries) }),
+    [APPROVERS_FILE]: approversText(logins),
+    [CODEOWNERS_FILE]: codeownersText(logins, starter.judge),
+    [WORKFLOW_FILE]: options.github ? workflowText(defaultBranch(root)) : '',
+  };
+  writeAll(root, planned.map((file) => [file, texts[file]]));
   const width = Math.max(...entries.map(([name]) => name.length));
   const values = entries.map(([name, value]) => `  ${name.padEnd(width)}   ${brief(config.ratchets[name].type, value, true)}`);
-  io.out(`wrote ${CONFIG_FILE} and ${LOCK_FILE}\n\n${values.join('\n')}\n\n${INIT_NEXT}\n`);
+  const who = logins.length > 0 ? `A step back needs the approval of ${logins.map((login) => `@${login}`).join(' or ')} on the pull request (mode review).` : NOBODY_YET;
+  const lines = [
+    `wrote ${listOf(planned)}`, '', ...values, '', INIT_ABOUT,
+    review ? who : RECORD_LINE,
+    ...(!review && options.github && found === null ? [`the lines of ${CODEOWNERS_FILE} have no owner yet: mode record needs one in CI, add a login at the end of each line`] : []),
+    ...ownerAdvice(found, logins),
+    ...nextSteps(options),
+  ];
+  io.out(`${lines.join('\n')}\n`);
   return 0;
 }

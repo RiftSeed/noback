@@ -12,6 +12,7 @@ const MAX_TIMEOUT_S = 3600;
 const TYPES = ['number', 'set', 'counts'];
 const DIRECTIONS = ['lower', 'higher'];
 const MODES = ['record', 'review', 'signed'];
+const MIN_REASON = 10;
 
 export function onlyKeys(object, allowed, where) {
   for (const key of Object.keys(object)) {
@@ -93,12 +94,18 @@ function validateApproval(raw, { base }) {
     fail(`${CONFIG_FILE}: ${REQUIRED_APPROVAL}`);
   }
   requireObject(raw, 'approval');
-  onlyKeys(raw, ['mode', 'signers', 'approvers'], 'approval');
+  onlyKeys(raw, ['mode', 'signers', 'approvers', 'without_codeowners'], 'approval');
   if (!MODES.includes(raw.mode)) fail(`approval: "mode" must be one of ${MODES.join(', ')}`);
   if (raw.approvers !== undefined && raw.mode !== 'review') fail('approval: "approvers" is only valid in mode review');
+  if (raw.without_codeowners !== undefined && raw.mode !== 'record') fail('approval: "without_codeowners" is only valid in mode record');
   if (raw.mode === 'record') {
     if (raw.signers !== undefined) fail('approval: "signers" is only valid in mode signed or review');
-    return { mode: 'record' };
+    if (raw.without_codeowners === undefined) return { mode: 'record' };
+    // NB-45: the reason mode `record` goes without a code owner, shown on every run.
+    const reason = raw.without_codeowners;
+    if (typeof reason !== 'string' || reason.trim().length < MIN_REASON) fail(`approval: "without_codeowners" needs a reason of at least ${MIN_REASON} characters`);
+    if (CONTROL.test(reason)) fail('approval: "without_codeowners" must not contain a control character');
+    return { mode: 'record', without_codeowners: reason };
   }
   if (raw.mode === 'review') {
     if (!isText(raw.approvers)) fail('approval: mode review needs "approvers", the path of a file with one GitHub login per line');

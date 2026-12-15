@@ -12,15 +12,33 @@ People do the same under deadline. The result is a slow drift that nobody decide
 
 Noback turns the things you do not want to get worse into **ratchets**. A ratchet is a measurement and the one direction it may move. If a change moves it the other way, the check fails and says exactly what moved.
 
-## Sixty seconds
+## Quick start
 
 Noback needs Node 22 or later and git. Nothing else: no service, no account, no dependencies.
 
+On GitHub, from a clone of your repository:
+
+1. Write the files, naming who may approve a step back (one `--approver` per person):
+
+   ```
+   npx noback init --approver your-login --github
+   ```
+
+   `init` measures the repository as it is today and writes `noback.json` with three starter ratchets, `noback.lock.json` with their values, `.noback/approvers`, `.github/CODEOWNERS` and the workflow `.github/workflows/noback.yml`. It overwrites nothing: when a CODEOWNERS file exists, it prints the lines that file misses.
+2. Commit the files on a branch, push it and open a pull request. The check `noback` runs on it.
+3. Protect the default branch: in the settings of the repository, add a rule that asks for a pull request with a review from code owners, dismisses stale approvals when new commits are pushed, and requires the status check `noback`.
+
+From then on a change that silences a warning or deletes a test fails its check, until it is undone, or a step back is recorded and a listed approver approves the pull request. Without `--approver`, nobody can approve yet: add the logins to `.noback/approvers` and to `.github/CODEOWNERS` in a change of its own.
+
+## Sixty seconds
+
+To try it on your own machine first:
+
 ```
-npx noback init
+npx noback init --record
 ```
 
-`init` measures the repository as it is today, writes two files and tells you what it found:
+`--record` writes only the two files of the rules, in mode `record` (see below), and tells you what it found:
 
 ```
 wrote noback.json and noback.lock.json
@@ -31,6 +49,7 @@ wrote noback.json and noback.lock.json
 
 These three stop a silenced warning, a test switched off and a test removed.
 They are text searches: adjust the patterns and the "in" globs to your project.
+mode record: anyone who can commit writes a record, and the check shows it as visible, not approved (noback init --approver <login> asks a person)
 next: commit both files, then run "noback check --base <your main branch>" on every change
 ```
 
@@ -69,7 +88,7 @@ Sometimes a number has to get worse. Noback makes sure that step is never silent
 | `signed` | The holders of the keys you list | A record counts only with an SSH signature from a listed key. |
 | `record` | Anyone who can commit, an AI agent included | Nothing. The decision is a file in the change, shown as visible, not approved. |
 
-**Review.** List who may approve, one GitHub login per line, and say so in `noback.json`:
+**Review.** The default of `init`. List who may approve, one GitHub login per line, and say so in `noback.json` (`init --approver` writes both):
 
 ```
 # .noback/approvers
@@ -121,7 +140,7 @@ npx noback deviate suppressions --why "The type of the price list is fixed in th
 
 The email in the signers file is the one of your git identity. Keep the key behind a passphrase or on a hardware token, and no agent can sign. Adding a key to the list later is itself a step back, which only a key already listed can accept. The change that turns `signed` on brings the first list with it: the check shows that change and does not stop it, so read whose keys it lists.
 
-**Record.** `"approval": { "mode": "record" }`. An agent told to make the check pass can write the record itself. What it cannot do is hide it: nothing gets worse without a file in the change that states a name and a reason. The output and the step summary call such a decision visible, not approved. The name is the git identity of whoever wrote the file, and nothing checks it. A required review on `.noback/` keeps a person on it:
+**Record.** `"approval": { "mode": "record" }`. An agent told to make the check pass can write the record itself. What it cannot do is hide it: nothing gets worse without a file in the change that states a name and a reason. The output and the step summary call such a decision visible, not approved. The name is the git identity of whoever wrote the file, and nothing checks it. A review from a code owner of `.noback/` keeps a person on it, so in CI this mode asks the CODEOWNERS file of the base for one, and the check fails without it:
 
 ```
 # .github/CODEOWNERS
@@ -129,13 +148,17 @@ The email in the signers file is the one of your git identity. Keep the key behi
 /.github/   @your-name
 ```
 
-Then require a review from code owners in the rules of your main branch.
+The rule of the main branch must then ask for a review from code owners: Noback cannot see branch protection. The change that adds the owner, or moves to mode `review`, passes, and the base holds it from then on. A repository that has no reviewer yet can say so in place of the owner, with a reason of at least 10 characters that every run prints first:
+
+```json
+"approval": { "mode": "record", "without_codeowners": "One maintainer for now: records are read at release." }
+```
 
 ## In CI
 
 The check must run from a copy of Noback the change cannot edit, and before any step that runs code of the change (an install, a build, the tests).
 
-On GitHub, the action does both. A whole workflow file:
+On GitHub, the action does both. `noback init --github` writes this workflow, and refuses to overwrite one:
 
 ```yaml
 # .github/workflows/noback.yml
@@ -146,19 +169,27 @@ on:
     types: [submitted, edited, dismissed]
   push:
     branches: [main]
+  merge_group:
 permissions:
   contents: read
   pull-requests: read
+concurrency:
+  group: noback-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'push' }}
 jobs:
-  check:
+  noback:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-        with: { fetch-depth: 0 }
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v7
-        with: { node-version: 22 }
+        with:
+          node-version: 22
       # before any step that runs code of the change
       - uses: RiftSeed/noback@v0.2.0
+        with:
+          tight: true
 ```
 
 The action finds the base by itself on a pull request, in a merge queue and on a push. In mode `review` it also reads the reviews of the pull request with the job's token (`pull-requests: read`) and passes them to the check: `pull_request_review` runs the check again when someone approves. On a push it reads the pull request the pushed commit merged; a push that merged none has no approval, so a decision it brings fails. Its inputs `approvals` (`auto`, the default, or `off`) and `token` (the job's token by default) set this; with `off`, mode `review` can never pass. The runner needs `gh` and `jq`, which the GitHub-hosted runners have. A run started by hand or on a schedule has no base: there the check stops with exit status 2, unless you pass one with `base`.
@@ -364,7 +395,8 @@ The line to remember: a `match` ratchet runs no code of the change, so the chang
 - A record signed for one repository is valid in another that shares its first commit (a fork) and lists the same signer.
 - GitHub reports the base of a pull request as it was when the pull request was last updated. A lock tightened on the base branch after that moment judges the next update, not this one.
 - It cannot stop someone who can edit the CI workflow from removing the check. Protect workflows with branch rules and required checks.
-- In mode `record`, which a configuration now chooses by name, anyone who can commit can write a record, an AI agent included: the tool prints the command, and the name in the record is whatever git identity wrote it, checked by nothing. What that mode guarantees is that a loosening cannot be silent: it is a file in the change, named in the output and in an annotation. That a person decides is guaranteed by mode `review`, by a required review on `.noback/` (code owners), or by mode `signed` with a key an agent cannot use (a passphrase, a hardware key).
+- In mode `record`, which a configuration now chooses by name, anyone who can commit can write a record, an AI agent included: the tool prints the command, and the name in the record is whatever git identity wrote it, checked by nothing. What that mode guarantees is that a loosening cannot be silent: it is a file in the change, named in the output and in an annotation. That a person decides is guaranteed by mode `review`, by a required review on `.noback/` (code owners, NB-45), or by mode `signed` with a key an agent cannot use (a passphrase, a hardware key).
+- Noback cannot see branch protection. A code owner of `.noback/` reviews a record only where the rule of the branch asks for a review from code owners, and an approval in mode `review` stops a merge only where the check is required. `init` prints these steps; only a person with admin rights on the repository can take them.
 - Mode `review` reads the reviews the action wrote into the approvals file. The tool checks the file's shape and binds it to the commit under check; it cannot tell a file written by hand from one the action wrote. In CI the file is written before the check by the action, in a step the change does not run, so it is as safe as the workflow: protect workflows as below.
 - Mode `review` knows people by GitHub login. A commit whose e-mail is linked to no account has no login, so its author cannot be excluded from approving.
 - In a merge queue the reviews of each pull request are not read again: a pending decision there is a warning, since every pull request entered the queue through its own check.

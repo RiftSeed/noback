@@ -64,7 +64,9 @@ export function renderSummary(result, { byWorkingTree = false } = {}) {
     .map((ratchet) => `- ${escapeSummary(ratchet.name)}: ${movedAmount(ratchet.moved)} moved from deleted files`);
   // NB-32: a run without a base says so here too, where a reviewer reads the result.
   const judged = byWorkingTree ? ['- judged by the working tree, with no base: a change to the rules, the lock or the records is not checked in this run'] : [];
-  const parts = ['## Noback', '', '| Ratchet | Verdict | Lock | Measured |', '| --- | --- | --- | --- |', ...rows, '', ...judged];
+  // NB-45: the reason mode record goes without a code owner, first.
+  const optOut = result.codeowners?.without_codeowners ? [`- mode record without code owners, as noback.json says: ${escapeSummary(result.codeowners.without_codeowners)}`, ''] : [];
+  const parts = ['## Noback', '', ...optOut, '| Ratchet | Verdict | Lock | Measured |', '| --- | --- | --- | --- |', ...rows, '', ...judged];
   // NB-07, NB-31: what the globs reached and was not searched is named here too, every path of it.
   const left = result.ratchets.filter((ratchet) => ratchet.not_searched.length > 0)
     .map((ratchet) => `- ${escapeSummary(ratchet.name)}: not searched (a submodule, or a link to a directory): ${ratchet.not_searched.map(escapeSummary).join(', ')}`);
@@ -76,7 +78,8 @@ export function renderSummary(result, { byWorkingTree = false } = {}) {
   // NB-34: a new record that is not valid fails the check.
   const invalid = result.invalid.map((entry) => `- NOT valid: record ${escapeSummary(entry.path)}: ${escapeSummary(entry.reason)}`);
   const idle = result.idle.map((id) => `- record ${escapeSummary(id)} covers nothing and renews nothing: delete it`);
-  return `${[...parts, ...loose, ...invalid, ...idle, ...moved, ...left, ...emptied, ...behind, ...judge, ...decisions, ...approvalSummary(result.approval)].join('\n')}\n`;
+  const unowned = result.codeowners?.state === 'unowned' ? ['- NOT reviewed: mode record, and no code owner of .noback/ in the CODEOWNERS of the base (Noback cannot see branch protection)'] : [];
+  return `${[...parts, ...loose, ...invalid, ...idle, ...moved, ...left, ...emptied, ...behind, ...judge, ...decisions, ...approvalSummary(result.approval), ...unowned].join('\n')}\n`;
 }
 
 const PLAIN_ID = /^[A-Za-z0-9._-]+$/;
@@ -114,5 +117,8 @@ export function renderAnnotations(result) {
     const where = PLAIN_ID.test(id) ? `file=.noback/deviations/${id}.json,line=1,` : '';
     return `::error ${where}title=noback::${escapeAnnotation(`record ${id} covers nothing and renews nothing: delete it`)}\n`;
   });
-  return [...errors, ...invalid, ...idle, ...pending, ...decisions, ...judge].join('');
+  const unowned = result.codeowners?.state === 'unowned'
+    ? ['::error file=noback.json,line=1,title=noback::mode record, and no code owner of .noback/ in the CODEOWNERS of the base: add one and make the branch rule ask for their review, move to mode review, or write the reason in approval.without_codeowners\n']
+    : [];
+  return [...errors, ...invalid, ...idle, ...pending, ...unowned, ...decisions, ...judge].join('');
 }
