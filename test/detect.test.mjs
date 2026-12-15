@@ -1,0 +1,97 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { ownersOf, parseCodeowners } from '../src/codeowners.mjs';
+import { cli, commitAll, git, makeRepo, write } from './helpers.mjs';
+
+const read = (repo, path) => readFileSync(join(repo, path), 'utf8');
+const judgeOf = (repo) => JSON.parse(read(repo, 'noback.json')).judge;
+const optional = (glob) => ({ glob, optional: true });
+
+test('NB-53 init: the configurations of the linter, the type checker, the test runner and coverage go under judge by path, with optional globs for one added later', () => {
+  const repo = makeRepo({
+    'src/a.ts': 'export const a = 1;\n',
+    'eslint.config.js': 'export default [];\n',
+    'tsconfig.json': '{}\n',
+    'packages/web/tsconfig.build.json': '{}\n',
+    'vitest.config.ts': 'export default {};\n',
+    '.golangci.yml': 'linters: {}\n',
+    'pytest.ini': '[pytest]\n',
+    '.nycrc.json': '{}\n',
+  });
+  const { status, stdout } = cli(repo, ['init', '--approver', 'alice']);
+  assert.equal(status, 0, stdout);
+  assert.deepEqual(judgeOf(repo), [
+    '.golangci.yml', '.nycrc.json', 'eslint.config.js', 'packages/web/tsconfig.build.json', 'pytest.ini', 'tsconfig.json', 'vitest.config.ts',
+    optional('**/.eslintrc*'), optional('**/.golangci.*'), optional('**/.nycrc*'), optional('**/eslint.config.*'), optional('**/jsconfig.json'),
+    optional('**/pytest.ini'), optional('**/tsconfig*.json'), optional('**/vitest.config.*'), optional('**/vitest.workspace.*'),
+  ]);
+  assert.match(stdout, /^judge: a change to one of these files is a loosening, a stricter one included\n {2}\.golangci\.yml\n {2}\.nycrc\.json\n {2}eslint\.config\.js\n {2}packages\/web\/tsconfig\.build\.json\n {2}pytest\.ini\n {2}tsconfig\.json\n {2}vitest\.config\.ts\n {2}optional, for one added later: \*\*\/\.eslintrc\*, /m);
+  const rules = parseCodeowners(read(repo, '.github/CODEOWNERS'), 'CODEOWNERS');
+  for (const path of ['eslint.config.js', 'packages/web/tsconfig.build.json', 'packages/api/.eslintrc.json']) assert.deepEqual(ownersOf(rules, path), ['@alice'], path);
+  assert.equal(cli(repo, ['check']).status, 0, 'the starter passes at once');
+});
+
+test('NB-53 init: then an eslint rule turned off exits 1, and so does a lint configuration added in a package', () => {
+  const repo = makeRepo({ 'src/a.js': 'export const a = 1;\n', 'eslint.config.js': 'export default [{ rules: { eqeqeq: "error" } }];\n' });
+  assert.equal(cli(repo, ['init']).status, 0);
+  commitAll(repo, 'hold quality with noback');
+  git(repo, 'checkout', '-q', '-b', 'feature');
+  write(repo, 'eslint.config.js', 'export default [{ rules: { eqeqeq: "off" } }];\n');
+  commitAll(repo, 'a rule off');
+  const off = cli(repo, ['check', '--base', 'main']);
+  assert.equal(off.status, 1, off.stdout);
+  assert.match(off.stdout, /judge file changed: eslint\.config\.js/);
+  git(repo, 'checkout', '-q', 'main');
+  git(repo, 'checkout', '-q', '-b', 'second');
+  write(repo, 'packages/api/.eslintrc.json', '{ "root": true }\n');
+  commitAll(repo, 'a package with rules of its own');
+  const added = cli(repo, ['check', '--base', 'main']);
+  assert.equal(added.status, 1, added.stdout);
+  assert.match(added.stdout, /judge file added: packages\/api\/\.eslintrc\.json/);
+});
+
+test('NB-53 init: a file that also holds dependencies goes under judge only when it holds the tool\'s own section, with a note', () => {
+  const plain = makeRepo({
+    'src/a.js': 'x\n',
+    'package.json': '{\n  "name": "a",\n  "devDependencies": { "jest": "^29.0.0", "c8": "^9.0.0" }\n}\n',
+    'pyproject.toml': '[project]\nname = "a"\n\n[tool.black]\nline-length = 100\n',
+    'setup.cfg': '[metadata]\nname = a\n',
+    'Cargo.toml': '[package]\nname = "a"\n',
+    'vite.config.ts': 'export default { build: { target: "es2022" } };\n',
+  });
+  const quiet = cli(plain, ['init']);
+  assert.equal(quiet.status, 0, quiet.stdout);
+  assert.deepEqual(judgeOf(plain), []);
+  assert.match(quiet.stdout, /^judge: no configuration of a linter, a type checker, a test runner or coverage found; list yours under "judge" in noback\.json$/m);
+
+  const mixed = makeRepo({
+    'src/a.js': 'x\n',
+    'package.json': '{\n  "name": "a",\n  "jest": {\n    "testEnvironment": "node"\n  }\n}\n',
+    'pyproject.toml': '[project]\nname = "a"\nversion = "1.0.0"\n\n[tool.pytest.ini_options]\naddopts = "-q"\n\n[tool.ruff.lint]\nselect = ["E"]\n',
+    'vite.config.ts': 'export default {\n  test: {\n    environment: "node",\n  },\n};\n',
+    'Cargo.toml': '[package]\nname = "a"\n\n[lints.clippy]\nunwrap_used = "deny"\n',
+  });
+  const told = cli(mixed, ['init']);
+  assert.equal(told.status, 0, told.stdout);
+  const judge = judgeOf(mixed);
+  for (const path of ['Cargo.toml', 'package.json', 'pyproject.toml', 'vite.config.ts']) assert.ok(judge.includes(path), path);
+  for (const glob of ['**/jest.config.*', '**/pytest.ini', '**/ruff.toml', '**/vitest.config.*', '**/clippy.toml']) assert.ok(judge.some((entry) => entry.glob === glob), glob);
+  assert.match(told.stdout, /^ {2}pyproject\.toml {3}holds \[tool\.pytest\] and \[tool\.ruff\]: every change to it, a version bump included, needs a record; moving them to pytest\.ini and ruff\.toml avoids that$/m);
+  assert.match(told.stdout, /^ {2}package\.json {3}holds "jest": every change to it, a version bump included, needs a record; moving it to jest\.config\.js avoids that$/m);
+  assert.match(told.stdout, /^ {2}vite\.config\.ts {3}holds test: every change to it, a version bump included, needs a record; moving it to vitest\.config\.ts avoids that$/m);
+});
+
+test('NB-53 init: vendored configurations are not judged, and an optional glob that would reach one is not written', () => {
+  const repo = makeRepo({
+    'src/a.js': 'x\n',
+    'eslint.config.js': 'export default [];\n',
+    'vendor/lib/.eslintrc.json': '{}\n',
+    'node_modules/dep/tsconfig.json': '{}\n',
+  });
+  const { status, stdout } = cli(repo, ['init']);
+  assert.equal(status, 0, stdout);
+  assert.deepEqual(judgeOf(repo), ['eslint.config.js', optional('**/eslint.config.*')]);
+  assert.match(stdout, /not written: \*\*\/\.eslintrc\* \(it reaches vendor\/lib\/\.eslintrc\.json, vendored code\)/);
+});

@@ -105,7 +105,7 @@ test('NB-28 network: the dynamic-code ratchet is locked at zero and catches what
 test('NB-29 traceability: every NB identifier of SPEC.md appears in a test title', async () => {
   const { specIds, testTitles } = await import('../scripts/measure/titles.mjs');
   const ids = specIds(ROOT);
-  assert.equal(ids.length, 46);
+  assert.equal(ids.length, 49);
   const titles = testTitles(ROOT);
   for (const id of ids) {
     assert.ok(titles.some((title) => title.startsWith(`${id} `)), `no test title starts with ${id}`);

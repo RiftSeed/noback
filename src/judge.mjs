@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { join, posix } from 'node:path';
 import { approversAt } from './approvals.mjs';
-import { CONFIG_FILE, DEVIATIONS_DIR, LOCK_FILE, approversPath, emptyLock, parseConfig, parseLock, signersPath } from './config.mjs';
+import { CONFIG_FILE, DEVIATIONS_DIR, LOCK_FILE, approversPath, emptyLock, judgeGlobs, optionalGlobs, parseConfig, parseLock, signersPath } from './config.mjs';
 import { loadBaseDeviations, loadWorkingDeviations } from './deviations.mjs';
 import { fail } from './errors.mjs';
 import { changedFields } from './fields.mjs';
@@ -61,9 +61,12 @@ export function loadBaseState(root, base) {
 
 // NB-17: a judge glob that reaches no tracked file is a typo that would switch the judge off.
 // The files are those of the tree that holds the configuration: the base commit, or the working tree.
+// NB-46: an optional glob may reach nothing; a file added under it is still a loosening.
+const requiredGlobs = (config) => judgeGlobs(config).filter((glob) => !optionalGlobs(config).includes(glob));
+
 export function assertJudgeReaches(root, base, working) {
   const holder = base?.config ? base : working;
-  const globs = holder.config.judge;
+  const globs = requiredGlobs(holder.config);
   const paths = globs.length === 0 ? [] : base?.config ? listAt(root, base.commit, undefined, { links: true }).map((entry) => entry.path) : trackedPaths(root);
   for (const glob of globs) {
     const matcher = compileGlob(glob);
@@ -109,10 +112,10 @@ function assertTracked(field, path, approval, before, paths) {
 // would stop every later check, the one that puts the file back included.
 function assertNextJudge(root, base, working) {
   const paths = trackedPaths(root);
-  for (const glob of working.config.judge) {
+  for (const glob of requiredGlobs(working.config)) {
     const matcher = compileGlob(glob);
     if (paths.some((path) => matcher.test(path))) continue;
-    if (!base.config.judge.includes(glob)) fail(`judge glob "${glob}", added by this change, reaches no tracked file: a typo cannot switch the judge off`);
+    if (!judgeGlobs(base.config).includes(glob)) fail(`judge glob "${glob}", added by this change, reaches no tracked file: a typo cannot switch the judge off`);
     fail(`judge glob "${glob}" reaches no tracked file in this change: remove the glob in the same change, or keep a file under it`);
   }
   assertApprovalFiles(working.config.approval, base.config.approval, paths);
@@ -176,13 +179,33 @@ function settingLoosenings(root, base, working) {
   const before = base.config.approval;
   const stricter = before.mode === 'record' && STRICTER_THAN_RECORD.includes(working.config.approval.mode);
   if (!deepEqual(before, working.config.approval) && !stricter) found.push(loosening('approval', 'the approval setting changed'));
-  const gone = base.config.judge.filter((glob) => !working.config.judge.includes(glob));
-  if (gone.length > 0) found.push(loosening('judge', `removed from the judge globs: ${gone.join(', ')}`));
+  const judge = judgeMoves(base.config, working.config);
+  const weaker = [
+    ...(judge.gone.length > 0 ? [`removed from the judge globs: ${judge.gone.join(', ')}`] : []),
+    ...(judge.madeOptional.length > 0 ? [`made optional in the judge globs: ${judge.madeOptional.join(', ')}`] : []),
+  ];
+  if (weaker.length > 0) found.push(loosening('judge', weaker.join('; ')));
   const approvers = approversChange(root, base, working);
   if (approvers !== null && approvers.start === null && approvers.added.length > 0) {
     found.push(loosening('approvers', `added to ${approvers.path}: ${approvers.added.join(', ')}`));
   }
   return found;
+}
+
+// NB-17, NB-46: how the judge globs moved. A glob removed, or made optional, guards less; a glob
+// added, or no longer optional, guards more.
+function judgeMoves(before, after) {
+  const was = judgeGlobs(before);
+  const now = judgeGlobs(after);
+  const wasOptional = optionalGlobs(before);
+  const nowOptional = optionalGlobs(after);
+  const kept = now.filter((glob) => was.includes(glob));
+  return {
+    gone: was.filter((glob) => !now.includes(glob)),
+    added: now.filter((glob) => !was.includes(glob)),
+    madeOptional: kept.filter((glob) => nowOptional.includes(glob) && !wasOptional.includes(glob)),
+    required: kept.filter((glob) => wasOptional.includes(glob) && !nowOptional.includes(glob)),
+  };
 }
 
 // NB-44: who may approve, before and after the change, when the change is in mode `review`. A login
@@ -228,8 +251,11 @@ export function judgeChanges(root, base, working) {
     found.push({ key: 'approval', message: `records must be signed from now on, by a key listed in ${signers}: check whose keys that file holds` });
   }
   found.push(...approversNotes(root, base, working));
-  const added = working.config.judge.filter((glob) => !base.config.judge.includes(glob));
-  if (added.length > 0) found.push({ key: 'judge', message: `added to the judge globs: ${added.join(', ')}` });
+  const { added, required } = judgeMoves(base.config, working.config);
+  const optional = optionalGlobs(working.config);
+  const shown = added.map((glob) => (optional.includes(glob) ? `${glob} (optional)` : glob));
+  if (added.length > 0) found.push({ key: 'judge', message: `added to the judge globs: ${shown.join(', ')}` });
+  if (required.length > 0) found.push({ key: 'judge', message: `no longer optional in the judge globs: ${required.join(', ')}` });
   return found;
 }
 
@@ -243,7 +269,7 @@ function signersMatcher(config) {
 }
 
 function judgeFileLoosenings(root, base) {
-  const regexes = [...base.config.judge.map(compileGlob), ...signersMatcher(base.config)];
+  const regexes = [...judgeGlobs(base.config).map(compileGlob), ...signersMatcher(base.config)];
   if (regexes.length === 0) return [];
   const changed = changedSince(root, base.commit).filter((entry) => matchesAny(entry.path, regexes));
   if (changed.length === 0) return [];

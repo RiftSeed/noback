@@ -15,7 +15,11 @@ A person approves every step back, by default where the configuration asks for i
 - `init` writes mode `review` by default. `--approver <login>`, repeatable, fills `.noback/approvers`; with none, the output says that nobody can approve yet. `--record` keeps mode `record` for a try on one machine.
 - `init` writes `.github/CODEOWNERS` for the files of the rules when the repository has none, and prints the lines an existing one misses. `init --github` writes `.github/workflows/noback.yml`. The output ends with the branch rule to set. `init` overwrites nothing, and a write that fails leaves no file behind.
 - In CI, mode `record` needs a code owner of `.noback/` in the CODEOWNERS of the base, or a reason in `approval.without_codeowners`, printed on every run. The change that brings either, or another mode, passes. The report has `codeowners`.
-- Requirements NB-42, NB-43, NB-44, NB-45 and NB-47.
+- `init` puts the configurations of the linter, the type checker, the test runner and coverage it finds under `judge`, by path, with an optional glob per tool for one added later. A file that also holds dependencies (`pyproject.toml`, `package.json`, `vite.config.*`, `Cargo.toml`, `setup.cfg`, `tox.ini`) goes there only when it holds the tool's own section, with a note. The output lists what went under `judge`.
+- A `judge` entry may be `{ "glob": "...", "optional": true }`: it may reach no file, and a file added under it is a loosening. Making a glob optional is a loosening.
+- Two starter ratchets on test files, written where such files exist: `focused-tests` (`.only`, `fit`, `fdescribe`) and `assertions` (counts per file, higher). An assertion deleted, a test emptied or a test file renamed out of the runner's globs exits 1.
+- `suppressions` counts a marker only in comment syntax: a plain string that names one is no longer counted.
+- Requirements NB-42, NB-43, NB-44, NB-45, NB-46, NB-47, NB-53 and NB-54.
 
 ## 0.1.0
 

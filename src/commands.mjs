@@ -15,6 +15,8 @@ import { brief, optOutLine, renderHuman } from './render.mjs';
 import { assertCleanStart, trackedState } from './tree.mjs';
 import { renderAnnotations, renderSummary } from './summary.mjs';
 import { buildReport } from './report.mjs';
+import { detectJudge } from './detect.mjs';
+import { starterConfig, TEST_PLACES, testGlobs } from './starter.mjs';
 import { ACTION, APPROVERS_FILE, approversText, CHECK_NAME, CODEOWNERS_FILE, codeownersText, defaultBranch, missingOwnerLines, WORKFLOW_FILE, workflowText, writeAll } from './setup.mjs';
 import { loadConfig, loadLock, lockEntry, writeLock } from './state.mjs';
 import { todayOf } from './today.mjs';
@@ -115,67 +117,12 @@ export function runTighten(io) {
   return worse > 0 ? 1 : 0;
 }
 
-// What the starter leaves out: code that is not the project's own, generated files, lock files,
-// prose that may name the patterns, and the configuration itself.
-const NOT_SOURCE = [
-  '!**/node_modules/**', '!**/vendor/**', '!**/third_party/**',
-  '!**/*.min.*', '!**/*.map', '!**/*.lock', '!**/package-lock.json', '!**/pnpm-lock.yaml',
-  '!**/*.md', '!**/*.mdx', '!**/*.rst', '!**/*.txt',
-];
-const SOURCE = ['**', ...NOT_SOURCE];
-
-const SUPPRESSIONS = [
-  'eslint-disable', '@ts-ignore', '@ts-expect-error', '@ts-nocheck', 'biome-ignore',
-  '#\\s*noqa', '#\\s*type:\\s*ignore', '#\\s*pylint:\\s*(?:disable|skip-file)', '#\\s*pyright:\\s*ignore',
-  '//\\s*nolint', '#!?\\[(?:allow|expect)\\(', '@SuppressWarnings', 'rubocop:(?:disable|todo)',
-  // A rule switched off for a whole file, and the comments of mypy, staticcheck, bandit and gosec.
-  '/\\*\\s*eslint\\s', '#\\s*mypy:\\s*ignore-errors', '//\\s*lint:(?:file-)?ignore', '#\\s*nosec\\b',
-  // A whole file left out of flake8 or ruff, and the comment of the linter of Deno.
-  '#\\s*(?:flake8|ruff):\\s*noqa', 'deno-lint-ignore', '\\bNOSONAR\\b',
-].join('|');
-const SKIPPED = [
-  // Not followed by a number: `it.skip(1)` is an iterator, not a test.
-  '\\b(?:it|test|describe)\\.(?:skip|todo|fixme)\\b(?!\\s*\\(\\s*\\d)', '\\bx(?:it|test|describe)\\(',
-  '@pytest\\.mark\\.skip\\b', '@unittest\\.skip', '\\bt\\.Skip(?:f|Now)?\\(',
-  '#\\[ignore', '@Disabled\\b', '@Ignore\\b',
-].join('|');
-// Anchored at the start of a line: a test commented out line by line no longer counts.
-// `concurrent` and `each` still run; `only`, `skip` and `todo` are not counted here.
-const TESTS = [
-  '^\\s*(?:it|test)(?:\\.(?:concurrent|sequential|each))*\\s*[(`]', '^\\s*(?:async\\s+)?def test_', '^func Test', '^\\s*#\\[(?:\\w+::)?test\\]', '^\\s*@Test\\b',
-].join('|');
-
-// Written as is, so the keys keep this human order (NB-14). The approval is set by runInit.
-const STARTER = {
-  version: 1,
-  approval: { mode: 'record' },
-  judge: [],
-  ratchets: {
-    suppressions: {
-      type: 'counts',
-      better: 'lower',
-      match: { pattern: SUPPRESSIONS, in: SOURCE },
-      why: 'A suppression hides a problem instead of fixing it.',
-    },
-    'skipped-tests': {
-      type: 'counts',
-      better: 'lower',
-      match: { pattern: SKIPPED, in: SOURCE },
-      why: 'A skipped test checks nothing.',
-    },
-    tests: {
-      type: 'number',
-      better: 'higher',
-      match: { pattern: TESTS, in: SOURCE },
-      why: 'A test may be added or moved, never removed without a decision.',
-    },
-  },
-};
-
-const INIT_ABOUT = [
-  'These three stop a silenced warning, a test switched off and a test removed.',
-  'They are text searches: adjust the patterns and the "in" globs to your project.',
-].join('\n');
+const ABOUT_THREE = 'These three stop a silenced warning, a test switched off and a test removed.';
+const ABOUT_FIVE = 'These five stop a silenced warning, a test switched off or marked only, a test removed and an assertion deleted.';
+const ABOUT_TEXT = 'They are text searches: adjust the patterns and the "in" globs to your project.';
+const NO_TESTS = `no test file found (${TEST_PLACES}): focused-tests and assertions are not written`;
+const JUDGE_HEAD = 'judge: a change to one of these files is a loosening, a stricter one included';
+const NO_JUDGE = `judge: no configuration of a linter, a type checker, a test runner or coverage found; list yours under "judge" in ${CONFIG_FILE}`;
 const RECORD_NEXT = 'next: commit both files, then run "noback check --base <your main branch>" on every change';
 const RECORD_LINE = 'mode record: anyone who can commit writes a record, and the check shows it as visible, not approved (noback init --approver <login> asks a person)';
 const NOBODY_YET = `nobody can approve yet: list GitHub logins in ${APPROVERS_FILE} and as owners in ${CODEOWNERS_FILE}, in a change of its own`;
@@ -200,6 +147,17 @@ function initLogins(options) {
   if (options.record && given.length > 0) fail('--record and --approver exclude each other');
   const seen = new Set();
   return given.map((word) => checkLogin(word, `--approver "${esc(word)}"`)).filter((login) => !seen.has(login.toLowerCase()) && seen.add(login.toLowerCase()));
+}
+
+// NB-53: what init put under the judge, and why a file that holds dependencies is there.
+function judgeLines(found) {
+  if (found.paths.length === 0) return [NO_JUDGE];
+  return [
+    JUDGE_HEAD,
+    ...found.paths.map(({ path, note }) => `  ${esc(path)}${note === null ? '' : `   ${note}`}`),
+    ...(found.optional.length > 0 ? [`  optional, for one added later: ${found.optional.map(esc).join(', ')}`] : []),
+    ...found.skipped.map(({ glob, reaches }) => `  not written: ${esc(glob)} (it reaches ${esc(reaches)}, vendored code)`),
+  ];
 }
 
 const listOf = (items) => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`);
@@ -232,14 +190,19 @@ export function runInit(io, options = {}) {
   const review = !options.record;
   const owners = review || options.github;
   const found = owners ? codeownersInTree(root) : null;
-  const starter = { ...STARTER, approval: review ? { mode: 'review', approvers: APPROVERS_FILE } : { mode: 'record' } };
+  const tracked = trackedPaths(root);
+  const tests = testGlobs(tracked);
+  // NB-53: the configurations of the tools, by path, then the optional globs.
+  const detected = detectJudge(root, tracked);
+  const judge = [...detected.paths.map(({ path }) => path), ...detected.optional.map((glob) => ({ glob, optional: true }))];
+  const starter = { ...starterConfig(tests), judge, approval: review ? { mode: 'review', approvers: APPROVERS_FILE } : { mode: 'record' } };
   const config = validateConfig(starter);
   const planned = [CONFIG_FILE, LOCK_FILE, ...(review ? [APPROVERS_FILE] : []), ...(owners && found === null ? [CODEOWNERS_FILE] : []), ...(options.github ? [WORKFLOW_FILE] : [])];
   for (const file of planned) {
     if (existsSync(join(root, file))) fail(`${file} already exists, init will not overwrite it`);
   }
   // NB-40: in an empty repository the starter globs reach nothing, and the reason is not the globs.
-  if (trackedPaths(root).length === 0) fail('git tracks no file here yet: add your files (git add), then run noback init');
+  if (tracked.length === 0) fail('git tracks no file here yet: add your files (git add), then run noback init');
   // Measure first: a failed measure must leave no file behind.
   const entries = Object.entries(config.ratchets).map(([name, def]) => [name, starterValue(name, def, root)]);
   const texts = {
@@ -254,7 +217,9 @@ export function runInit(io, options = {}) {
   const values = entries.map(([name, value]) => `  ${name.padEnd(width)}   ${brief(config.ratchets[name].type, value, true)}`);
   const who = logins.length > 0 ? `A step back needs the approval of ${logins.map((login) => `@${login}`).join(' or ')} on the pull request (mode review).` : NOBODY_YET;
   const lines = [
-    `wrote ${listOf(planned)}`, '', ...values, '', INIT_ABOUT,
+    `wrote ${listOf(planned)}`, '', ...values, '', tests.length > 0 ? ABOUT_FIVE : ABOUT_THREE, ABOUT_TEXT,
+    ...(tests.length > 0 ? [] : [NO_TESTS]),
+    ...judgeLines(detected),
     review ? who : RECORD_LINE,
     ...(!review && options.github && found === null ? [`the lines of ${CODEOWNERS_FILE} have no owner yet: mode record needs one in CI, add a login at the end of each line`] : []),
     ...ownerAdvice(found, logins),

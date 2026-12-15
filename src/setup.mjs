@@ -31,7 +31,8 @@ export function codeownersText(logins, judge) {
     '# once the default branch requires a review from code owners.',
     ...(logins.length > 0 ? [] : ['# Add the owners at the end of each line: a line without one gives the path to nobody.']),
   ];
-  const lines = [...OWNED.map(([pattern]) => pattern), ...judge.map(judgeLine)].map((pattern) => `${pattern}${owners}`);
+  const globs = judge.map((entry) => (typeof entry === 'string' ? entry : entry.glob));
+  const lines = [...OWNED.map(([pattern]) => pattern), ...globs.map(judgeLine)].map((pattern) => `${pattern}${owners}`);
   return `${[...head, ...lines].join('\n')}\n`;
 }
 

@@ -129,15 +129,39 @@ export const approversPath = (approval) => approvalPath(approval.approvers, 'app
 // NB-23: the list of signers, as a path inside the repository.
 export const signersPath = (approval) => approvalPath(approval.signers, 'signers');
 
+// NB-46: a judge entry is a glob, or { "glob": "...", "optional": true } for a glob that may reach
+// no file. The normal form keeps a plain glob as a string, so a judge without optional globs reads,
+// and is digested, as before; the entries are sorted by glob.
+function validateJudge(raw) {
+  if (!Array.isArray(raw)) fail('judge: must be an array of globs');
+  const optional = new Map();
+  for (const entry of raw) {
+    const isEntry = isText(entry) || (isPlainObject(entry) && isText(entry.glob));
+    if (!isEntry) fail('judge: each entry is a glob, or an object with a non-empty "glob" and "optional"');
+    if (isPlainObject(entry)) {
+      onlyKeys(entry, ['glob', 'optional'], 'judge');
+      if (entry.optional !== undefined && typeof entry.optional !== 'boolean') fail('judge: "optional" must be true or false');
+    }
+    const glob = isText(entry) ? entry : entry.glob;
+    // `!` leaves files out of a `match`. In the judge it would leave them unguarded, so it is kept free.
+    if (glob.startsWith('!')) fail(`judge: "${glob}" starts with !, and a judge glob cannot leave files out`);
+    const isOptional = isPlainObject(entry) && entry.optional === true;
+    if (optional.has(glob) && optional.get(glob) !== isOptional) fail(`judge: "${glob}" is listed both as optional and not`);
+    optional.set(glob, isOptional);
+  }
+  return sortedUnique([...optional.keys()]).map((glob) => (optional.get(glob) ? { glob, optional: true } : glob));
+}
+
+// NB-46: the globs of a judge, and those of them that may reach no file.
+export const judgeGlobs = (config) => config.judge.map((entry) => (typeof entry === 'string' ? entry : entry.glob));
+export const optionalGlobs = (config) => config.judge.filter((entry) => typeof entry !== 'string').map((entry) => entry.glob);
+
 // NB-08, NB-10: strict validation, returns a normalized copy.
 export function validateConfig(raw, { base = false } = {}) {
   requireObject(raw, CONFIG_FILE);
   onlyKeys(raw, ['version', 'judge', 'approval', 'ratchets'], CONFIG_FILE);
   if (raw.version !== 1) fail(`${CONFIG_FILE}: "version" must be 1`);
-  const judge = raw.judge === undefined ? [] : stringList(raw.judge, 'judge');
-  // `!` leaves files out of a `match`. In the judge it would leave them unguarded, so it is kept free.
-  const leftOut = judge.find((glob) => glob.startsWith('!'));
-  if (leftOut !== undefined) fail(`judge: "${leftOut}" starts with !, and a judge glob cannot leave files out`);
+  const judge = raw.judge === undefined ? [] : validateJudge(raw.judge);
   const ratchets = requireObject(raw.ratchets, 'ratchets');
   if (Object.keys(ratchets).length === 0) fail('ratchets: a configuration needs at least one ratchet');
   const entries = Object.keys(ratchets).map((name) => {
@@ -147,7 +171,7 @@ export function validateConfig(raw, { base = false } = {}) {
   });
   return {
     version: 1,
-    judge: sortedUnique(judge),
+    judge,
     approval: validateApproval(raw.approval, { base }),
     ratchets: Object.fromEntries(entries.sort((a, b) => (a[0] < b[0] ? -1 : 1))),
   };

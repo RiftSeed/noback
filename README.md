@@ -24,11 +24,11 @@ On GitHub, from a clone of your repository:
    npx noback init --approver your-login --github
    ```
 
-   `init` measures the repository as it is today and writes `noback.json` with three starter ratchets, `noback.lock.json` with their values, `.noback/approvers`, `.github/CODEOWNERS` and the workflow `.github/workflows/noback.yml`. It overwrites nothing: when a CODEOWNERS file exists, it prints the lines that file misses.
+   `init` measures the repository as it is today and writes `noback.json` with the starter ratchets and the configurations of your linter, type checker, test runner and coverage under `judge`, `noback.lock.json` with their values, `.noback/approvers`, `.github/CODEOWNERS` and the workflow `.github/workflows/noback.yml`. It overwrites nothing: when a CODEOWNERS file exists, it prints the lines that file misses.
 2. Commit the files on a branch, push it and open a pull request. The check `noback` runs on it.
 3. Protect the default branch: in the settings of the repository, add a rule that asks for a pull request with a review from code owners, dismisses stale approvals when new commits are pushed, and requires the status check `noback`.
 
-From then on a change that silences a warning or deletes a test fails its check, until it is undone, or a step back is recorded and a listed approver approves the pull request. Without `--approver`, nobody can approve yet: add the logins to `.noback/approvers` and to `.github/CODEOWNERS` in a change of its own.
+From then on a change that silences a warning, deletes a test or an assertion, or edits a lint configuration fails its check, until it is undone, or a step back is recorded and a listed approver approves the pull request. Without `--approver`, nobody can approve yet: add the logins to `.noback/approvers` and to `.github/CODEOWNERS` in a change of its own.
 
 ## Sixty seconds
 
@@ -43,12 +43,18 @@ npx noback init --record
 ```
 wrote noback.json and noback.lock.json
 
+  assertions      2 in 1 file
+  focused-tests   0 in 0 files
   skipped-tests   1 in 1 file
   suppressions    2 in 1 file
   tests           2
 
-These three stop a silenced warning, a test switched off and a test removed.
+These five stop a silenced warning, a test switched off or marked only, a test removed and an assertion deleted.
 They are text searches: adjust the patterns and the "in" globs to your project.
+judge: a change to one of these files is a loosening, a stricter one included
+  eslint.config.js
+  tsconfig.json
+  optional, for one added later: **/.eslintrc*, **/eslint.config.*, **/jsconfig.json, **/tsconfig*.json
 mode record: anyone who can commit writes a record, and the check shows it as visible, not approved (noback init --approver <login> asks a person)
 next: commit both files, then run "noback check --base <your main branch>" on every change
 ```
@@ -57,7 +63,13 @@ Commit the two files. From that moment a change that silences one more warning a
 
 ```
 $ npx noback check --base main
-noback: 2 of 3 ratchets slipped
+noback: 3 of 5 ratchets slipped
+
+✖ assertions
+    src/total.test.ts   2 → 1
+  why   An assertion is what a test checks: one deleted, or a test emptied, checks less.
+  fix   Undo it. Or a person accepts it, on record: noback deviate assertions --why "..."
+        (an AI agent asks the person first: this is not its decision to take)
 
 ✖ suppressions
     src/total.ts   0 → 1
@@ -71,6 +83,7 @@ noback: 2 of 3 ratchets slipped
   fix   Undo it. Or a person accepts it, on record: noback deviate tests --why "..."
         (an AI agent asks the person first: this is not its decision to take)
 
+✔ focused-tests   0 in 0 files
 ✔ skipped-tests   1 in 1 file
 ```
 
@@ -284,12 +297,16 @@ A `run` command is started by the system shell (`sh`, or `cmd.exe` on Windows). 
 | The common comments that silence a linter, a type checker or a compiler warning | `suppressions` |
 | The common ways to switch a test off or mark it todo | `skipped-tests` |
 | A test deleted, or commented out line by line | `tests` |
-| A lint rule switched off, or a threshold lowered, in a configuration file | Not by the starter. List the files you have under `judge`, for example `"judge": ["eslint.config.js"]` |
-| A test inside a block comment, a test emptied, a deleted test replaced by an empty one, a test skipped on a condition (`skipIf`, `pytest.mark.skipif`), the other tests left out with `.only`, a test file renamed so that the runner no longer loads it | Not by a text search. Hold the tests by name (below), and review what a test checks |
+| The other tests left out with `.only`, `fit` or `fdescribe` | `focused-tests`, on test files |
+| An assertion deleted, a test emptied, a test file renamed so that the runner no longer loads it | `assertions`, on test files |
+| A lint rule switched off, or a threshold lowered, in a configuration file | The judge: `init` lists the configurations it finds there |
+| A test inside a block comment, a deleted test replaced by an empty one, a test skipped on a condition (`skipIf`, `pytest.mark.skipif`), an assertion that checks nothing | Not by a text search. Hold the tests by name (below), and review what a test checks |
 
-The starter is a tripwire, not a parser. Its patterns know the common spellings of a suppression in JavaScript, TypeScript, Python, Go, Rust, Java and Ruby, and of a test in all of those but Ruby. They leave out vendored code, minified files, lock files of package managers and prose. Noback's own files are never searched, so a reason that names a suppression is not counted as one.
+The starter is a tripwire, not a parser. Its patterns know the common spellings of a suppression in JavaScript, TypeScript, Python, Go, Rust, Java and Ruby, each in comment syntax, so a plain string that names one is not counted; and of a test in all of those but Ruby. `focused-tests` and `assertions` read only the files a test runner loads by default (`*.test.*`, `*.spec.*`, `__tests__`, `test_*.py`, `*_test.go`, `tests/**/*.rs`), and are written only where such files exist. A rename between two test files passes; a rename out of those globs is an assertion lost. They leave out vendored code, minified files, lock files of package managers and prose. Noback's own files are never searched, so a reason that names a suppression is not counted as one.
 
-A text search also stops what only looks the same: the spelling inside a string, or a suppression moved from one existing file to another. Open `noback.json` and adjust the patterns and the globs: it is your file.
+A text search also stops what only looks the same: a suppression moved from one existing file to another, a test file deleted with its feature. Open `noback.json` and adjust the patterns and the globs: it is your file.
+
+`init` puts each configuration of eslint, biome, TypeScript, Vitest, Jest, pytest, ruff, mypy, pylint, flake8, pyright, golangci-lint, clippy and coverage tools it finds under `judge`, by path, with an optional glob per tool (`{ "glob": "**/eslint.config.*", "optional": true }`): an optional glob may reach no file, and a file added under it is a loosening too. A `pyproject.toml`, `package.json`, `vite.config.*` or `Cargo.toml` goes there only when it holds the tool's own section, since every version bump in it then needs a record; the output says so, and moving that section to the tool's own file avoids it.
 
 `tests` counts test declarations, so it sees a test that goes away, not which one. To hold the tests by name, replace it with a `set` fed by your test runner:
 
@@ -320,7 +337,7 @@ The change is still measured. But if it removes a ratchet, rewrites a measure, w
         (an AI agent asks the person first: this is not its decision to take)
 ```
 
-Any edit to a file under `judge` counts, a stricter one included: Noback cannot tell a better measure from a weaker one. What only adds protection needs no record: a new ratchet, a tighter lock, a glob added to `judge`, the move from `record` to `signed`. The last two are still shown in the output, since they change who judges the next change.
+Any edit to a file under `judge` counts, a stricter one included: Noback cannot tell a better measure from a weaker one. What only adds protection needs no record: a new ratchet, a tighter lock, a glob added to `judge`, the move from `record` to `signed`. Removing a glob from `judge`, or making it optional, is a loosening. The last two are still shown in the output, since they change who judges the next change.
 
 The base must be an ancestor of the change: a branch that is behind its base is asked to merge the base first.
 
@@ -403,7 +420,7 @@ The line to remember: a `match` ratchet runs no code of the change, so the chang
 - Mode `signed` is as strong as its list of signers. A change that moves from `record` to `signed` brings its own list: that is shown, in a note and in an annotation, and not stopped.
 - Without `--tight`, whatever is better than the lock is not held yet. A test added and never locked can be removed without a stop.
 - A `set` knows items by name. A test that is renamed is one item removed and one added: it needs a record, or the rename and the lock go in the same reviewed change.
-- The starter ratchets are text searches. They see a spelling, not what the code does: a test inside a block comment, a test body emptied, a deleted test replaced by an empty one, an option object that skips a test, a test skipped on a condition, the other tests left out with `.only`, a test file renamed so that the runner no longer loads it, a lint rule switched off in a configuration file or a threshold lowered there are not seen. They also stop honest edits that look the same: a suppression moved from one existing file to another, or the spelling written inside a string. List such files under `judge`, and measure with `run` what a search cannot see.
+- The starter ratchets are text searches. They see a spelling, not what the code does: a test inside a block comment, a deleted test replaced by an empty one, an option object that skips a test or marks it only (`{ only: true }`), a test skipped on a condition, an assertion deleted in a file that gained another, an assertion that checks nothing (`expect(true).toBe(true)`), a test file in a place no default glob reaches, and a configuration file `init` did not find are not seen. They also stop honest edits that look the same: a suppression moved from one existing file to another, a marker inside a string that itself looks like a comment (`"// eslint-disable"`), a test file deleted with its feature. List such files under `judge`, and measure with `run` what a search cannot see.
 - A file git does not track is not measured: `git add` comes before the check.
 - **One branch is the base.** Each change is checked against the branch it merges into. With two long-lived branches (`develop` and `main`, say), a promotion from the first to the second carries records and lock steps that were each checked when they entered the first branch. Checked again as one change against the second branch they may not fit: a record that was paid back does nothing any more, and it cannot be deleted from a branch that already holds it. So a promotion is checked with `--no-base`, which measures every ratchet against the lock and leaves the judging of each change to the check that ran when it entered the first branch. With `--no-base` a change is judged by its own lock and its own rules: use it only for the promotion (the pull request from the first branch of the same repository, and the push that merges it), and let the second branch take changes only that way. A fix that cannot wait goes into the first branch and is promoted like the rest. The action has the input `no-base` for this; anywhere else it is the flag of the command.
 - A deadline asks a value back, not a place. If a file was deleted in the meantime, what it held makes room: on a per-file count the deadline is met when the total is back to where the deviation started, even if the line that was accepted is still there.

@@ -1,0 +1,108 @@
+// NB-14, NB-54: the ratchets `init` writes. Text searches, so each pattern is anchored where the
+// thing it looks for can stand: a suppression in comment syntax, a test at the start of a line, and
+// the two that read tests only on the files a test runner loads.
+import { compileGlob, matchesAny } from './glob.mjs';
+
+// What the starter leaves out: code that is not the project's own, generated files, lock files,
+// prose that may name the patterns, and the configuration itself.
+export const NOT_SOURCE = [
+  '!**/node_modules/**', '!**/vendor/**', '!**/third_party/**',
+  '!**/*.min.*', '!**/*.map', '!**/*.lock', '!**/package-lock.json', '!**/pnpm-lock.yaml',
+  '!**/*.md', '!**/*.mdx', '!**/*.rst', '!**/*.txt',
+];
+const SOURCE = ['**', ...NOT_SOURCE];
+
+// How far back a match looks for a comment marker. Bounded, like every repeat that can run along a
+// line: unbounded, a file of one long line took seconds, since each match read the line again.
+const COMMENT_REACH = 240;
+
+// 15 Dec 2026, review of round 2: a plain string such as 'do not use eslint-disable here' counted as
+// a suppression. Each marker now stands in a comment (//, /*, <!--, #, or the * of a block comment),
+// and an attribute or annotation where code puts one.
+const SUPPRESSIONS = [
+  '(?://|/\\*+|<!--)[ \\t]*eslint-disable', '/\\*\\s*eslint\\s',
+  '(?:(?://|/\\*)[/*]{0,4}|^[ \\t]*\\*+)[ \\t]*@ts-(?:ignore|expect-error|nocheck)',
+  '(?://|/\\*)[/*]{0,4}[ \\t]*biome-ignore', '(?://|/\\*)[ \\t]*deno-lint-ignore',
+  '#\\s*noqa', '#\\s*type:\\s*ignore', '#\\s*pylint:\\s*(?:disable|skip-file)', '#\\s*pyright:\\s*ignore',
+  '#\\s*mypy:\\s*ignore-errors', '#\\s*nosec\\b', '#\\s*(?:flake8|ruff):\\s*noqa', '#\\s*rubocop:(?:disable|todo)',
+  '//\\s*nolint', '//\\s*lint:(?:file-)?ignore',
+  // An attribute of Rust at the start of a line or after another one; an annotation of Java there,
+  // after other annotations, or on a parameter.
+  '(?:^|\\])[ \\t]*#!?\\[(?:allow|expect)\\(',
+  '(?:^|[(,])[ \\t]*(?:@\\w+(?:\\([^)\\n]{0,200}\\))?[ \\t]+)*@SuppressWarnings\\b',
+  // Looked back for only where the word is: a comment marker shortly before it on its line.
+  `\\bNOSONAR\\b(?<=(?://|#|/\\*)[^\\n]{0,${COMMENT_REACH}})`,
+].join('|');
+const SKIPPED = [
+  // Not followed by a number: `it.skip(1)` is an iterator, not a test.
+  '\\b(?:it|test|describe)\\.(?:skip|todo|fixme)\\b(?!\\s*\\(\\s*\\d)', '\\bx(?:it|test|describe)\\(',
+  '@pytest\\.mark\\.skip\\b', '@unittest\\.skip', '\\bt\\.Skip(?:f|Now)?\\(',
+  '#\\[ignore', '@Disabled\\b', '@Ignore\\b',
+].join('|');
+// Anchored at the start of a line: a test commented out line by line no longer counts.
+// `concurrent` and `each` still run; `only`, `skip` and `todo` are not counted here.
+const TESTS = [
+  '^\\s*(?:it|test)(?:\\.(?:concurrent|sequential|each))*\\s*[(`]', '^\\s*(?:async\\s+)?def test_', '^func Test', '^\\s*#\\[(?:\\w+::)?test\\]', '^\\s*@Test\\b',
+].join('|');
+
+// NB-54: where test runners look by default. A glob is written only when it reaches a tracked file
+// the starter does not leave out, so that every glob of a new ratchet reaches one (NB-07).
+const JS_EXTENSIONS = ['js', 'jsx', 'ts', 'tsx', 'mjs', 'cjs', 'mts', 'cts'];
+export const TEST_GLOBS = [
+  ...JS_EXTENSIONS.map((ext) => `**/*.test.${ext}`), ...JS_EXTENSIONS.map((ext) => `**/*.spec.${ext}`), '**/__tests__/**',
+  '**/test_*.py', '**/*_test.py', '**/*_test.go', 'tests/**/*.rs',
+];
+export const TEST_PLACES = '*.test.*, *.spec.*, __tests__, test_*.py, *_test.go, tests/**/*.rs';
+
+// A test marked only, at the start of a line: `it.only`, `describe.only`, `test.only.each`, mocha's
+// `context` and `suite`, Jasmine's `fit("...")`, `fdescribe("...")`, and pytest-only. The name in
+// quotes keeps a call such as `fit(model, data)` out. `{ only: true }` in an options object is not seen.
+const FOCUSED = [
+  '^[ \\t]*(?:it|test|describe|context|suite)(?:\\.\\w+)*\\.only\\b',
+  '^[ \\t]*f(?:it|describe|test)[ \\t]*\\([ \\t]*[\'"`]',
+  '^[ \\t]*@pytest\\.mark\\.only\\b',
+].join('|');
+
+// What a test checks: `expect(`, `assert(`, `assert.x(`, `assertX(`, `self.assertX(`, a Python
+// `assert`, `pytest.raises(`, Go's `t.Error`, `t.Fatal` and testify, Rust's `assert!` and its kin. A line that
+// starts as a comment is not counted, nor a helper of that name being defined.
+const ASSERTIONS = `(?:${[
+  '\\b(?:debug_)?assert\\w*!',
+  '^[ \\t]*assert(?:[ \\t]+(?![ \\t]|as\\b)|\\()',
+  '\\b(?<!(?:def|function|func|fn)[ \\t]+)assert(?:\\.\\w+|[A-Z_]\\w*)?[ \\t]*\\(',
+  '\\bexpect(?:\\.soft|TypeOf)?[ \\t]*\\(',
+  '\\bpytest\\.raises[ \\t]*\\(',
+  '\\bt\\.(?:Error|Errorf|Fatal|Fatalf|Fail|FailNow)[ \\t]*\\(',
+  // testify, spelled with an escape: the sources of this tool never name that word (NB-28).
+  '\\brequ\u0069re\\.[A-Z]\\w*[ \\t]*\\(',
+].join('|')})(?<!^[ \\t]*(?://|#|/?\\*)[^\\n]{0,${COMMENT_REACH}})`;
+
+const ratchet = (type, better, pattern, globs, why) => ({ type, better, match: { pattern, in: globs }, why });
+
+// The test globs that reach a tracked file the starter reads.
+export function testGlobs(paths) {
+  const leftOut = NOT_SOURCE.map((glob) => compileGlob(glob.slice(1)));
+  const read = paths.filter((path) => !matchesAny(path, leftOut));
+  return TEST_GLOBS.filter((glob) => {
+    const matcher = compileGlob(glob);
+    return read.some((path) => matcher.test(path));
+  });
+}
+
+// Written as is, so the keys keep this human order (NB-14). The approval and the judge are set by `init`.
+export function starterConfig(tests) {
+  const onTests = tests.length > 0;
+  const inTests = [...tests, ...NOT_SOURCE];
+  return {
+    version: 1,
+    approval: { mode: 'record' },
+    judge: [],
+    ratchets: {
+      suppressions: ratchet('counts', 'lower', SUPPRESSIONS, SOURCE, 'A suppression hides a problem instead of fixing it.'),
+      'skipped-tests': ratchet('counts', 'lower', SKIPPED, SOURCE, 'A skipped test checks nothing.'),
+      ...(onTests ? { 'focused-tests': ratchet('counts', 'lower', FOCUSED, inTests, 'A test marked only leaves the other tests out of the run.') } : {}),
+      tests: ratchet('number', 'higher', TESTS, SOURCE, 'A test may be added or moved, never removed without a decision.'),
+      ...(onTests ? { assertions: ratchet('counts', 'higher', ASSERTIONS, inTests, 'An assertion is what a test checks: one deleted, or a test emptied, checks less.') } : {}),
+    },
+  };
+}

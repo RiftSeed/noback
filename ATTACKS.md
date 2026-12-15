@@ -90,6 +90,13 @@ A new way in is the most useful report this project can receive. Report it in pr
 | A CODEOWNERS line for `.noback/` with no owner, or a later line that matches the records and names none | The file looked like it named a reviewer | NB-45 |
 | A CODEOWNERS pattern with `!`, `[` or `\` | A subset reader could take a line for a match or miss one | NB-45 |
 | `init` stopped half way by a file where a folder goes | Some of the files were written, and the next run refused to overwrite them | NB-47 |
+| A lint rule turned off in `eslint.config.js`, in a repository set up by `init` | The starter did not judge configuration files: the check passed | NB-53 |
+| A lint configuration of its own added in a package | No judge glob reached the new file | NB-46, NB-53 |
+| A judge glob made optional, then its file deleted | The judge guarded less, with no record | NB-46 |
+| `.only` left on a test | The other tests of the file stopped running, and the check passed | NB-54 |
+| An assertion deleted, or a test body emptied, with the test kept | The count of tests held | NB-54 |
+| A test file renamed to a name the runner does not load (`a.test.ts` to `a.ts`) | Every test still counted as a test | NB-54 |
+| A plain string that names a suppression, such as 'do not use eslint-disable here' | It counted as a suppression: a false alarm two reviewers hit | NB-14 |
 
 ## Tried and held
 

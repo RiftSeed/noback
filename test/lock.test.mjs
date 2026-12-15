@@ -79,7 +79,8 @@ test('NB-14 init: writes a starter config with three match ratchets and locks th
   const cfg = JSON.parse(readFileSync(join(repo, 'noback.json'), 'utf8'));
   const ratchets = Object.values(cfg.ratchets);
   assert.ok(ratchets.every((w) => w.match && !w.run));
-  assert.deepEqual(Object.keys(cfg.ratchets).sort(), ['skipped-tests', 'suppressions', 'tests']);
+  // With a test file, the two that read test files only come too (NB-54).
+  assert.deepEqual(Object.keys(cfg.ratchets).sort(), ['assertions', 'focused-tests', 'skipped-tests', 'suppressions', 'tests']);
   assert.deepEqual([cfg.ratchets.suppressions.better, cfg.ratchets['skipped-tests'].better, cfg.ratchets.tests.better], ['lower', 'lower', 'higher']);
   const lock = JSON.parse(lockText(repo));
   assert.equal(lock.ratchets.suppressions['src/a.js'], 1);
