@@ -693,6 +693,8 @@
       "docs: the README lists what Noback cannot guarantee as SPEC.md does, in the same order and words",
       "docs: the README states the line to remember, what a record binds, and the lint of NB-28",
       "package: licence MIT, copyright 2026 RiftSeed",
+      "replay classify: a repository that already uses Noback is refused before anything moves",
+      "replay classify: each stop carries the lines that moved a ratchet and the diff of the judge file, and is counted once",
       "style: no em-dash in sources, tests, scripts or output"
     ],
     "untraced-requirements": []
