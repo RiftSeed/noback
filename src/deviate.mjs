@@ -1,7 +1,7 @@
 import { rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { digestLockEntry, digestOfItem, digestValue, prepareFileDigests, wasOfItem, ABSENT } from './digest.mjs';
-import { CHANGED, createRecord, isDateText, MIN_WHY, signRecord, WHOLE, writeRecord } from './deviations.mjs';
+import { CHANGED, createRecord, isDateText, isExpired, MIN_WHY, signRecord, WHOLE, writeRecord } from './deviations.mjs';
 import { escapeText as esc } from './escape.mjs';
 import { fail } from './errors.mjs';
 import { identity, repoIdentifier, repoRoot } from './git.mjs';
@@ -10,6 +10,7 @@ import { lapsedOn } from './evaluate.mjs';
 import { measureRatchet } from './measure.mjs';
 import { lockEntry, writeLock } from './state.mjs';
 import { todayOf } from './today.mjs';
+import { cmp } from './util.mjs';
 import { checkValue, isSame, normalizeValue, onlyChanged } from './values.mjs';
 
 // `at` is the time of the clock on the date `todayOf` gives: the two differ only when NOBACK_TODAY sets the date.
@@ -61,6 +62,18 @@ function nextLine(options, withLock) {
   return `next: commit ${listed} together with the change\n`;
 }
 
+// NB-40: the two ways someone lands here. A date cannot be moved before it comes (NB-22), and a
+// lock the change already moved leaves nothing to record.
+function nothingToAccept(name, records, today) {
+  const running = records
+    .filter((record) => record.ratchet === name && record.until !== null && !isExpired(record, today))
+    .sort((a, b) => cmp(a.until, b.until) || cmp(a.id, b.id))[0];
+  const hint = running
+    ? `The deviation ${esc(running.id)} on it runs until ${running.until}: it can be renewed after that day, not before`
+    : 'If this change moved the lock, take the lock of the base again first (git checkout <base> -- noback.lock.json)';
+  return `"${name}" is not worse than its lock, and no lapsed deviation holds it back: there is nothing to accept. ${hint}`;
+}
+
 // NB-19
 function deviateRatchet(io, root, name, options) {
   const common = commonFields(io, root, options);
@@ -80,9 +93,7 @@ function deviateRatchet(io, root, name, options) {
   // With a lock to compare with, a record is written only for something to accept: a value worse
   // than the lock, or a lapsed deviation that asks for an old value back. The second is a renewal.
   const now = held === null ? null : lapsedOn(root, name, def, lockEntry(state.lock, name), records, todayOf(io.env).date);
-  if (now !== null && now.ratchet.worse.length === 0 && now.expired.length === 0) {
-    fail(`"${name}" is not worse than its lock, and no lapsed deviation holds it back: there is nothing to accept. If this change moved the lock, take the lock of the base again first (git checkout <base> -- noback.lock.json)`);
-  }
+  if (now !== null && now.ratchet.worse.length === 0 && now.expired.length === 0) fail(nothingToAccept(name, records, todayOf(io.env).date));
   const to = now === null ? measureRatchet(name, def, root) : now.ratchet.measured;
   // NB-22: the record names the lapsed deviation it takes the place of. Nothing else moves a deadline.
   const renewed = now?.expired[0] ?? null;

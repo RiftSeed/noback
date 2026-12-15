@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import { main } from '../src/cli.mjs';
-import { cli, config, lockOf, makeRepo, numberRepo, posixOnly, ratchet, tmp, write } from './helpers.mjs';
+import { BIN, cleanEnv, cli, config, lockOf, makeRepo, numberRepo, posixOnly, ratchet, tmp, write } from './helpers.mjs';
 
 test('NB-05 report: a worse number prints the two numbers', () => {
   const repo = numberRepo({ value: 5, lock: 3 });
@@ -67,6 +68,21 @@ test('NB-09 exit: 0 when every ratchet holds', () => {
 
 test('NB-09 exit: 1 when a ratchet is slipped', () => {
   assert.equal(cli(numberRepo({ value: 4, lock: 3 }), ['check']).status, 1);
+});
+
+// A reader that goes away, as in `noback check | head -1`, is not an error of the check.
+const exitWithClosedOutput = (dir) => new Promise((resolve, reject) => {
+  const child = spawn(process.execPath, [BIN, 'check'], { cwd: dir, env: cleanEnv(), stdio: ['ignore', 'pipe', 'pipe'] });
+  let stderr = '';
+  child.stdout.destroy();
+  child.stderr.on('data', (chunk) => { stderr += chunk; });
+  child.on('error', reject);
+  child.on('close', (status) => resolve({ status, stderr }));
+});
+
+test('NB-09 exit: a reader that closes the output early does not change the status', async () => {
+  assert.deepEqual(await exitWithClosedOutput(numberRepo({ value: 3, lock: 3 })), { status: 0, stderr: '' });
+  assert.deepEqual(await exitWithClosedOutput(numberRepo({ value: 4, lock: 3 })), { status: 1, stderr: '' });
 });
 
 test('NB-09 exit: 2 for an invalid configuration', () => {

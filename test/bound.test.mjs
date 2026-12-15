@@ -114,6 +114,9 @@ test('NB-22 lapse: a ratchet that changed type does not drop a deadline: the lap
   assert.match(lapsed.note, /is not a value of this ratchet now/);
   const shown = cli(repo, ['check'], on('2026-03-02'));
   assert.match(shown.stdout, /expired on 2026-03-01: a value due back for this deviation is not a value of this ratchet now/);
+  // In CI the same note stands in the annotation.
+  const annotated = cli(repo, ['check'], { env: { NOBACK_TODAY: '2026-03-02', GITHUB_STEP_SUMMARY: join(tmp(), 'summary.md') } });
+  assert.match(annotated.stdout, /::error title=noback::ratchet "n" got worse: deviation \S+ expired on 2026-03-01: a value due back for this deviation is not a value of this ratchet now/);
   // A person answers with a renewal, which is a decision the next check shows. With a new date
   // it is due in its turn, and the old value still cannot be compared.
   git(repo, 'checkout', '-q', '-b', 'renewal');
@@ -161,6 +164,7 @@ test('NB-34 record: a record on a ratchet covers its lock entry and nothing else
   for (const [changes, message] of [
     [() => ({ covers: [] }), /a record on the ratchet "n" covers its lock entry \(lock:n\) and nothing else/],
     [(record) => ({ covers: [...record.covers, judgeItem] }), /a record on the ratchet "n" covers its lock entry \(lock:n\) and nothing else/],
+    [(record) => ({ covers: [{ ...record.covers[0], item: 'lock:m' }] }), /a record on the ratchet "n" covers its lock entry \(lock:n\) and nothing else/],
     [(record) => ({ covers: [{ ...record.covers[0], was: 'other' }, record.covers[0]] }), /"covers" names an item more than once/],
     [() => ({ ratchet: null, from: null, to: null, covers: [judgeItem] }), /a record on the judge has no end date/],
     [(record) => ({ ratchet: null, from: null, to: null, until: null, covers: record.covers }), /a record on the judge covers no lock entry/],

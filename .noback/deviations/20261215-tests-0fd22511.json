@@ -1,9 +1,9 @@
 {
-  "at": "2026-12-15T01:12:45.993Z",
+  "at": "2026-12-15T01:28:27.689Z",
   "by": "RiftSeed <noreply@riftseed.com>",
   "covers": [
     {
-      "digest": "0cf40bf0628ad202139c026fd97f9b9c3a575ac130d5bd397b2124a1e864cbbc",
+      "digest": "37ae6caf3b5f42f4a9cd29bd81ca392bb902a4af55e69ce904cb75b648aefc34",
       "item": "lock:tests",
       "was": "8249882bd34997b61355412093f276d79bfbd8198e9c9d9295193d7b9f6b3914"
     }
@@ -13,7 +13,7 @@
     "NB-14 init: writes a starter config with two match ratchets and locks them",
     "NB-22 lapse: a file deleted later for another reason does not pay for a lapsed deviation, even after tighten"
   ],
-  "id": "20261215-tests-8808e7c1",
+  "id": "20261215-tests-0fd22511",
   "ratchet": "tests",
   "refs": [],
   "repo": "39bb67ea19110bd916d62fc74ac98200c56e3c0f",
@@ -33,6 +33,7 @@
     "NB-07 own files: noback.json, the lock and .noback are never searched, whatever the globs say",
     "NB-07 pattern: a match of no length inside a file is a measure error, not a count of positions",
     "NB-07 pattern: a pattern that matches the empty text is refused",
+    "NB-09 exit: a reader that closes the output early does not change the status",
     "NB-10 config: a noback.json left with merge conflict markers says so",
     "NB-10 judge: a glob that starts with ! is refused, the judge has no exclusions",
     "NB-10 strict: a byte order mark in front of the configuration is not an error",
@@ -57,11 +58,13 @@
     "NB-17 next judge: a repository that starts in mode signed without its list of signers is an error at once",
     "NB-17 next judge: the first judge globs a change sets are tried too, when the base had none",
     "NB-17 own files: a folder, a link or a file that is no record under the deviations, and a link in the place of the lock or of the rules, are errors in the change that brings them",
+    "NB-17 own files: a lock marked as executable and a folder beside the deviations are left alone",
     "NB-17 stricter: the move to signed records passes, and is shown to whoever reviews the change",
     "NB-17 submodule: a change cannot tell git to ignore the submodule it moves",
     "NB-17 submodule: a judge glob that reaches only a submodule is accepted with a base as without one",
     "NB-17 submodule: a submodule under a judge glob that moves to another commit is a loosening a record can cover",
     "NB-18 line endings: a record checked out with CRLF line endings is not an altered record",
+    "NB-18 records: a file of the base that is no record, and came in before any check, can be removed as the check asks",
     "NB-18 stored: a check leaves nothing behind in the temporary directory",
     "NB-18 stored: a repository in a directory with a colon in its name reads its records",
     "NB-18 stored: with a split index a check leaves no file behind in the repository",
@@ -84,6 +87,7 @@
     "NB-21 decision: the way out of a stop is worded as a decision of a person",
     "NB-21 idle: a new record that covers nothing and renews nothing fails the check, and the fix is to delete it",
     "NB-21 idle: a promotion between two long-lived branches carries records it cannot delete, and is checked with --no-base",
+    "NB-22 lapse: a lapsed deviation holds its own ratchet and no other",
     "NB-22 lapse: a ratchet that changed type does not drop a deadline: the lapsed record is named and holds it",
     "NB-22 lapse: a record that names a file which is not there, and a file of that name added later, still owe the value",
     "NB-22 lapse: an accepted file renamed before the date, with an empty file put back under its name, still owes what it took",
@@ -104,6 +108,7 @@
     "NB-22 renews: a record written by hand that names the lapsed record is shown as the decision it is",
     "NB-22 renews: a renewal names the record it takes the place of, and the check shows it",
     "NB-22 renews: a renewal of a renewal frees the first record too",
+    "NB-22 renews: after three renewals the value is still due back to where the first record started",
     "NB-22 renews: only a record of the base whose end date has passed can be renewed",
     "NB-22 renews: something new gets worse while a deviation has lapsed, and one decision accepts both",
     "NB-22 renews: two lapsed records that name each other renew nothing, and the check still ends",
@@ -141,14 +146,18 @@
     "NB-36 decision: the reason and the author of a record cannot forge an annotation",
     "NB-38 order: a command the change rewrote, with a record that covers the rewrite, runs after the commands of the base",
     "NB-38 order: every text search is measured before any command runs, whatever the names",
+    "NB-38 order: with a base too, a text search only the change holds is measured before a command of the base",
     "NB-38 stored form: a file edited without changing its size or its time is still read as it is now",
     "NB-38 stored form: reading a file as git stores it leaves the index and the objects of the repository alone",
+    "NB-38 tree: a measure that moves a submodule which git is told to ignore is an error, before a later measure reads it",
     "NB-38 tree: a measure that tells git not to look at a file, and then rewrites it, is an error",
     "NB-39 moved: once the lock of the change names the new file, the check no longer asks for tighten",
     "NB-39 moved: the same total in another file is told as such, not as an improvement",
     "NB-40 help: --help names --version",
     "NB-40 messages: --until on a lock entry of another type says to record the new value first, and deviate does not run on a folder of records that is a file",
+    "NB-40 messages: a deviation of the change that lapsed before the change went in is recorded again, and the fix says how",
     "NB-40 messages: a lock entry that is not a value of its ratchet names the way on, in check and in tighten",
+    "NB-40 messages: asked to move the date of a deviation that still runs, deviate names it and says when it can be renewed",
     "NB-40 messages: deviate before the first commit says to commit first",
     "NB-40 messages: deviate names the files to commit, and the lock only when it moved",
     "NB-40 messages: init where git tracks only files the starter leaves out says to add a source file",
@@ -163,5 +172,5 @@
     "NB-41 tight: the report and the step summary name the ratchets whose lock is behind"
   ],
   "until": null,
-  "why": "Three test titles were replaced. Two of init were replaced by titles that state what it does now: it writes three starter ratchets, not two, and they leave out vendored code, generated files and prose. The test on a file deleted after a deviation was replaced by one that states the rule as it is now: when a deadline lapses the whole value is due back. No check was removed. Written by the AI session that made the change; the owner confirms it before the release."
+  "why": "Three test titles were replaced. Two of init were replaced by titles that state what it does now: it writes three starter ratchets, not two, and they leave out vendored code, generated files and prose. The test on a file deleted after a deviation was replaced by one that states the rule as it is now: when a deadline lapses the whole value is due back. What the old test held is no longer promised: a file deleted later for another reason frees what it held, and the README and ATTACKS.md state it as a limit. No other check was removed. Written by the AI session that made the change; the owner confirms it before the release."
 }

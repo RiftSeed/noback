@@ -72,6 +72,8 @@ A new way in is the most useful report this project can receive. Report it in pr
 | A test inside a block comment | Its title still counted | NB-29 |
 | A file name with a line break and `::error::` | Forged lines in the CI log and summary | NB-36 |
 | A file name with terminal escapes | The verdict line was overwritten on screen | NB-36 |
+| A deviation of the change whose end date passed before the change went in | The fix named `deviate`, which wrote a renewal the check refused, and deleting it led back to the start | NB-22, NB-40 |
+| A file that is no record, already in the folder of the records in the base | The check asked to remove it, and then refused the removal as a deleted record | NB-18 |
 
 ## Tried and held
 

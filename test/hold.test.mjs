@@ -63,6 +63,7 @@ test('NB-17 own files: a folder, a link or a file that is no record under the de
     [(repo) => asLink(repo, DIR), /\.noback\/deviations is tracked as a file, a link or a submodule, not as a folder/],
     [(repo) => { write(repo, DIR, 'no folder here\n'); git(repo, 'add', DIR); }, /\.noback\/deviations is tracked as a file, a link or a submodule, not as a folder/],
     [(repo) => { write(repo, `${DIR}/20260101-n-00000000.json.sig`, 'a signature of nothing\n'); git(repo, 'add', DIR); }, /20260101-n-00000000\.json\.sig is a signature with no record/],
+    [(repo) => { write(repo, `${DIR}/notes.sig`, 'no signature of a record\n'); git(repo, 'add', DIR); }, /notes\.sig is neither a record \(\.json\) nor its signature \(\.json\.sig\)/],
   ]) {
     const repo = numberRepo();
     git(repo, 'checkout', '-q', '-b', 'change');
@@ -72,6 +73,41 @@ test('NB-17 own files: a folder, a link or a file that is no record under the de
     assert.equal(status, 2, stderr);
     assert.match(stderr, message);
   }
+});
+
+test('NB-17 own files: a lock marked as executable and a folder beside the deviations are left alone', () => {
+  const repo = numberRepo();
+  git(repo, 'checkout', '-q', '-b', 'change');
+  git(repo, 'update-index', '--chmod=+x', 'noback.lock.json');
+  write(repo, '.noback/deviations-old/notes.txt', 'kept beside the records\n');
+  git(repo, 'add', '.noback/deviations-old');
+  git(repo, 'commit', '-q', '-m', 'nothing the judge reads');
+  const { status, stdout, stderr } = cli(repo, ['check', '--base', 'main']);
+  assert.equal(status, 0, stdout + stderr);
+});
+
+test('NB-38 tree: a measure that moves a submodule which git is told to ignore is an error, before a later measure reads it', () => {
+  const repo = makeRepo({ 'keep.txt': 'kept\n' });
+  const vendor = join(repo, 'vendor');
+  mkdirSync(vendor);
+  git(vendor, 'init', '-q', '-b', 'main');
+  git(vendor, 'config', 'user.name', 'Test Dev');
+  git(vendor, 'config', 'user.email', 'dev@example.com');
+  git(vendor, 'config', 'commit.gpgsign', 'false');
+  write(vendor, 'count', '1\n');
+  commitAll(vendor, 'one');
+  write(vendor, 'count', '9\n');
+  commitAll(vendor, 'nine');
+  write(repo, '.gitmodules', '[submodule "vendor"]\n\tpath = vendor\n\turl = ./vendor\n\tignore = all\n');
+  write(repo, 'noback.json', config({
+    a: ratchet({ type: 'number', better: 'lower', run: 'git -C vendor checkout -q HEAD~1 && echo 0' }),
+    b: ratchet({ type: 'number', better: 'lower', run: 'cat vendor/count' }),
+  }));
+  write(repo, 'noback.lock.json', lockOf({ a: 0, b: 1 }));
+  commitAll(repo, 'the lock says b is 1, the vendored code says 9');
+  const { status, stderr } = cli(repo, ['check']);
+  assert.equal(status, 2, stderr);
+  assert.match(stderr, /the measure of ratchet "a" changed tracked files: vendor/);
 });
 
 test('NB-38 tree: a measure that tells git not to look at a file, and then rewrites it, is an error', () => {

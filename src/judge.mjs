@@ -193,11 +193,20 @@ function judgeFileLoosenings(root, base) {
   });
 }
 
+// A record stands directly in the folder as `<id>.json`, and its signature beside it.
+function isRecordPath(path, all) {
+  const name = path.slice(DEVIATIONS_DIR.length + 1);
+  if (name.includes('/')) return false;
+  return name.endsWith('.json') || (name.endsWith('.json.sig') && all.has(path.slice(0, -4)));
+}
+
 // NB-18: a record of the base may never change, and nothing can cover that.
 function alteredRecords(root, base, working) {
   const found = [];
   for (const [path, before] of base.deviations.files) {
     const after = working.deviations.files.get(path);
+    // A file of the base that is no record came in before any check, and `assertOwnFiles` asks to remove it.
+    if (after === undefined && !isRecordPath(path, base.deviations.files)) continue;
     if (after === undefined || !before.equals(after)) {
       const what = after === undefined ? 'deleted' : 'changed';
       found.push(loosening(`deviation-altered:${path}`, `${path} is in the base and was ${what}; deviation records are append-only`, false));

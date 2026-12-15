@@ -57,13 +57,27 @@ const deviateCommand = (target) => `noback deviate ${esc(target)} --why "..."`;
 // Mode `record` cannot stop an agent from writing the record. It can say whose decision this is.
 const ASK_FIRST = '        (an AI agent asks the person first: this is not its decision to take)';
 
-function slippedBlock(ratchet, color) {
+// NB-22: only a record of the base can be renewed. One the change itself brought, and that lapsed
+// before the change went in, is written again: `deviate` here would write a renewal the check refuses.
+function lapsedFix(ratchet, ownIds) {
+  const own = ratchet.expired.find((item) => ownIds.has(item.id));
+  if (own !== undefined) {
+    return [
+      `  fix   Undo it. Or a person accepts it again. The record is new in this change, so it is written again: delete ${DEVIATIONS_DIR}/${esc(own.id)}.json,`,
+      `        take the lock of the base again (git checkout <base> -- noback.lock.json), then run ${deviateCommand(ratchet.name)} --until YYYY-MM-DD`,
+    ];
+  }
+  return [
+    `  fix   Undo it. Or a person accepts it, on record: ${deviateCommand(ratchet.name)}`,
+    // The command as printed accepts the value for good, which is not what a deadline was.
+    ...(ratchet.expired.length > 0 ? ['        (add --until YYYY-MM-DD to set a new date: without it the value is accepted for good)'] : []),
+  ];
+}
+
+function slippedBlock(ratchet, color, ownIds) {
   const lines = [`${bad(color)} ${esc(ratchet.name)}`, ...entryLines(ratchet), ...expiredLines(ratchet), `  why   ${esc(ratchet.why)}`];
   if (ratchet.refs.length > 0) lines.push(`  refs  ${esc(ratchet.refs.join(', '))}`);
-  lines.push(`  fix   Undo it. Or a person accepts it, on record: ${deviateCommand(ratchet.name)}`);
-  // NB-22: the command as printed accepts the value for good, which is not what a deadline was.
-  if (ratchet.expired.length > 0) lines.push('        (add --until YYYY-MM-DD to set a new date: without it the value is accepted for good)');
-  lines.push(ASK_FIRST);
+  lines.push(...lapsedFix(ratchet, ownIds), ASK_FIRST);
   return lines.join('\n');
 }
 
@@ -170,6 +184,8 @@ function emptiedNotes(ratchets) {
 
 export function renderHuman(result, { color }) {
   const slipped = result.ratchets.filter((ratchet) => ratchet.verdict === 'slipped');
+  // The records this change brings and the check counts: one of them that lapsed is written again, not renewed.
+  const ownIds = new Set(result.decisions.map((item) => item.id));
   const passing = result.ratchets.filter((ratchet) => ratchet.verdict !== 'slipped');
   const uncovered = result.loosenings.filter((l) => !l.covered);
   const width = Math.max(0, ...passing.map((ratchet) => esc(ratchet.name).length));
@@ -200,7 +216,7 @@ export function renderHuman(result, { color }) {
   ].join('\n'));
   const sections = [
     summaryLine(result, slipped, uncovered),
-    ...slipped.map((ratchet) => slippedBlock(ratchet, color)),
+    ...slipped.map((ratchet) => slippedBlock(ratchet, color, ownIds)),
     ...uncovered.map((l) => uncoveredBlock(l, color)),
     ...behind,
     ...result.invalid.map((entry) => invalidLine(entry, color)),

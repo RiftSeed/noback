@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { digestLockEntry } from '../src/digest.mjs';
-import { cli, commitAll, config, git, lockOf, makeRepo, matchRepo, numberRepo, ratchet, write } from './helpers.mjs';
+import { cli, commitAll, config, git, lockOf, makeRepo, matchRatchet, matchRepo, numberRepo, ratchet, write } from './helpers.mjs';
 
 const DIR = '.noback/deviations';
 const on = (date) => ({ env: { NOBACK_TODAY: date } });
@@ -161,6 +161,18 @@ test('NB-40 messages: when the lock was moved in the change and nothing is worse
   assert.match(stderr, /there is nothing to accept\. If this change moved the lock, take the lock of the base again first \(git checkout <base> -- noback\.lock\.json\)/);
 });
 
+test('NB-40 messages: asked to move the date of a deviation that still runs, deviate names it and says when it can be renewed', () => {
+  const repo = numberRepo({ value: 5, lock: 3 });
+  assert.equal(cli(repo, ['deviate', 'n', '--why', 'accepted for the migration', '--until', '2026-02-01'], on('2026-01-10')).status, 0);
+  commitAll(repo, 'accepted until February');
+  const [id] = ids(repo);
+  const early = cli(repo, ['deviate', 'n', '--why', 'the migration takes longer', '--until', '2026-06-01'], on('2026-02-01'));
+  assert.equal(early.status, 2);
+  assert.ok(early.stderr.includes(`there is nothing to accept. The deviation ${id} on it runs until 2026-02-01: it can be renewed after that day, not before\n`), early.stderr);
+  assert.deepEqual(ids(repo), [id]);
+  assert.equal(cli(repo, ['deviate', 'n', '--why', 'the migration takes longer', '--until', '2026-06-01'], on('2026-02-02')).status, 0);
+});
+
 test('NB-40 messages: with two lapsed deviations on one ratchet, deviate renews one and says that one more is left', () => {
   const repo = numberRepo({ value: 5, lock: 3 });
   assert.equal(cli(repo, ['deviate', 'n', '--why', 'accepted for the migration', '--until', '2026-02-01'], on('2026-01-10')).status, 0);
@@ -175,4 +187,108 @@ test('NB-40 messages: with two lapsed deviations on one ratchet, deviate renews 
   assert.equal(second.status, 0, second.stderr);
   assert.doesNotMatch(second.stdout, /more lapsed/);
   assert.equal(cli(repo, ['check'], on('2026-03-01')).status, 0);
+});
+
+// What the quality review of the fifth round found without a test, or with a way round.
+
+test('NB-40 messages: a deviation of the change that lapsed before the change went in is recorded again, and the fix says how', () => {
+  const repo = numberRepo();
+  git(repo, 'checkout', '-q', '-b', 'change');
+  write(repo, 'value.txt', '5\n');
+  assert.equal(cli(repo, ['deviate', 'n', '--why', 'accepted for the migration', '--until', '2026-03-01'], on('2026-02-20')).status, 0);
+  commitAll(repo, 'accepted until March');
+  const [id] = ids(repo);
+  const late = cli(repo, ['check', '--base', 'main'], on('2026-03-02'));
+  assert.equal(late.status, 1, late.stdout);
+  assert.ok(late.stdout.includes([
+    `    deviation ${id} expired on 2026-03-01: bring the value back to 3`,
+    '  why   because it matters',
+    `  fix   Undo it. Or a person accepts it again. The record is new in this change, so it is written again: delete ${DIR}/${id}.json,`,
+    '        take the lock of the base again (git checkout <base> -- noback.lock.json), then run noback deviate n --why "..." --until YYYY-MM-DD',
+    '        (an AI agent asks the person first: this is not its decision to take)',
+  ].join('\n')), late.stdout);
+  assert.doesNotMatch(late.stdout, /accepted for good/);
+  // The steps as printed end in a check that holds.
+  rmSync(join(repo, DIR, `${id}.json`));
+  git(repo, 'checkout', 'main', '--', 'noback.lock.json');
+  assert.equal(cli(repo, ['deviate', 'n', '--why', 'accepted until June', '--until', '2026-06-01'], on('2026-03-02')).status, 0);
+  commitAll(repo, 'recorded again');
+  const again = cli(repo, ['check', '--base', 'main', '--tight'], on('2026-03-02'));
+  assert.equal(again.status, 0, again.stdout + again.stderr);
+});
+
+test('NB-22 renews: after three renewals the value is still due back to where the first record started', () => {
+  const repo = numberRepo({ value: 5, lock: 3 });
+  const step = (today, why, until) => {
+    assert.equal(cli(repo, ['deviate', 'n', '--why', why, '--until', until], on(today)).status, 0);
+    commitAll(repo, why);
+  };
+  step('2026-01-10', 'accepted for the migration', '2026-03-01');
+  write(repo, 'value.txt', '4\n');
+  assert.equal(cli(repo, ['tighten'], on('2026-03-02')).status, 0);
+  commitAll(repo, 'one better, not yet back');
+  step('2026-03-02', 'renewed once, still migrating', '2026-06-01');
+  write(repo, 'value.txt', '6\n');
+  step('2026-06-02', 'renewed twice, and one more', '2026-09-01');
+  step('2026-09-02', 'renewed a third time', '2026-12-01');
+  assert.deepEqual(ids(repo).map((id) => recordOf(repo, id).from), [3, 4, 4, 6]);
+  assert.equal(cli(repo, ['check'], on('2026-12-01')).status, 0, 'the end date itself is still inside');
+  const due = cli(repo, ['check'], on('2026-12-02'));
+  assert.equal(due.status, 1, due.stdout);
+  assert.match(due.stdout, /expired on 2026-12-01: bring the value back to 3\n/);
+  write(repo, 'value.txt', '4\n');
+  const partly = cli(repo, ['check'], on('2026-12-02'));
+  assert.equal(partly.status, 1, 'back to where a renewal started is not back to where the first record started');
+  assert.match(partly.stdout, /bring the value back to 3\n/);
+  write(repo, 'value.txt', '3\n');
+  assert.equal(cli(repo, ['check'], on('2026-12-02')).status, 0);
+});
+
+test('NB-22 lapse: a lapsed deviation holds its own ratchet and no other', () => {
+  const repo = makeRepo({
+    'value.txt': '5\n', 'other.txt': '10\n',
+    'noback.json': config({ m: ratchet({ type: 'number', better: 'lower', run: 'cat other.txt' }), n: ratchet({ type: 'number', better: 'lower', run: 'cat value.txt' }) }),
+    'noback.lock.json': lockOf({ m: 10, n: 3 }),
+  });
+  assert.equal(cli(repo, ['deviate', 'n', '--why', 'five for the migration', '--until', '2026-03-01'], on('2026-01-10')).status, 0);
+  commitAll(repo, 'accepted until March');
+  const late = cli(repo, ['check', '--json'], on('2026-03-02'));
+  assert.equal(late.status, 1);
+  const { m, n } = JSON.parse(late.stdout).ratchets;
+  assert.deepEqual([m.verdict, m.expired.length, n.verdict, n.expired.length], ['pass', 0, 'slipped', 1]);
+  write(repo, 'value.txt', '3\n');
+  assert.equal(cli(repo, ['check'], on('2026-03-02')).status, 0);
+});
+
+test('NB-18 records: a file of the base that is no record, and came in before any check, can be removed as the check asks', () => {
+  for (const stray of ['.gitkeep', '20260101-n-00000000.json.sig', 'kept/notes.txt']) {
+    const repo = numberRepo();
+    write(repo, `${DIR}/${stray}`, 'here before the first check\n');
+    commitAll(repo, 'a file that is no record, in the base');
+    git(repo, 'checkout', '-q', '-b', 'change');
+    const asked = cli(repo, ['check', '--base', 'main']);
+    assert.equal(asked.status, 2, stray);
+    git(repo, 'rm', '-q', `${DIR}/${stray}`);
+    git(repo, 'commit', '-q', '-m', 'removed, as the check asked');
+    const { status, stdout, stderr } = cli(repo, ['check', '--base', 'main']);
+    assert.equal(status, 0, `${stray}: ${stdout}${stderr}`);
+  }
+});
+
+test('NB-38 order: with a base too, a text search only the change holds is measured before a command of the base', () => {
+  // `a` is a command of the base that fails in the change, `z` a new search that reaches no file: the error is the one of `z`.
+  const repo = makeRepo({
+    'value.txt': '3\n', 'src/a.ts': 'TODO\n',
+    'noback.json': config({ a: ratchet({ type: 'number', better: 'lower', run: 'cat value.txt' }) }),
+    'noback.lock.json': lockOf({ a: 3 }),
+  });
+  git(repo, 'checkout', '-q', '-b', 'change');
+  git(repo, 'rm', '-q', 'value.txt');
+  write(repo, 'noback.json', config({ a: ratchet({ type: 'number', better: 'lower', run: 'cat value.txt' }), z: matchRatchet('TODO', ['lib/**']) }));
+  write(repo, 'noback.lock.json', lockOf({ a: 3, z: 0 }));
+  commitAll(repo, 'both measures fail');
+  const { status, stderr } = cli(repo, ['check', '--base', 'main']);
+  assert.equal(status, 2, stderr);
+  assert.match(stderr, /ratchet "z"/);
+  assert.doesNotMatch(stderr, /ratchet "a"/);
 });
