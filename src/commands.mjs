@@ -48,7 +48,7 @@ export function runCheck(io, options) {
   const result = evaluate({ root, working, base, today: today.date, before, tight: Boolean(options.tight) });
   const report = buildReport({ root, base, result, today });
   if (options.report) writeFileSync(resolve(io.cwd, options.report), stringify(report));
-  if (io.env.GITHUB_STEP_SUMMARY) appendFileSync(io.env.GITHUB_STEP_SUMMARY, renderSummary(result));
+  if (io.env.GITHUB_STEP_SUMMARY) appendFileSync(io.env.GITHUB_STEP_SUMMARY, renderSummary(result, { byWorkingTree: !base?.config }));
   if (options.json) {
     io.out(stringify(report));
     return report.exit;

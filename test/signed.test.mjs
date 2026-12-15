@@ -278,3 +278,17 @@ test('NB-20 deviate --judge: leaving mode signed is a loosening that a signed re
   assert.deepEqual(record.covers.map((entry) => entry.item), ['approval']);
   assert.equal(verdict(repo).status, 0);
 });
+
+test('NB-18 signed: the signature of a record of the base cannot be deleted', () => {
+  const key = makeKey(tmp(), 'key');
+  const repo = signedRepo(key);
+  assert.equal(cli(repo, ['deviate', 'n', '--why', REASON, '--sign', '--key', key.path]).status, 0);
+  commitAll(repo, 'accepted, and signed');
+  const [signature] = records(repo).filter((name) => name.endsWith('.json.sig'));
+  git(repo, 'checkout', '-q', '-b', 'change');
+  git(repo, 'rm', '-q', `.noback/deviations/${signature}`);
+  git(repo, 'commit', '-q', '-m', 'the signature goes');
+  const { status, stdout } = verdict(repo);
+  assert.equal(status, 1, stdout);
+  assert.ok(stdout.includes(`.noback/deviations/${signature} is in the base and was deleted; deviation records are append-only`), stdout);
+});

@@ -153,6 +153,7 @@ test('NB-22 renews: only a record of the base whose end date has passed can be r
   const early = cli(running, ['check', '--base', 'main'], on('2026-02-01'));
   assert.equal(early.status, 1, early.stdout);
   assert.ok(early.stdout.includes(`it renews ${dated}, which is no record of the base on the same ratchet whose end date has passed`), early.stdout);
+  assert.doesNotMatch(early.stdout, /Both records are new/, 'the renewed record is in the base');
   // A deadline and its renewal in one change: the date shown would never come due.
   const together = numberRepo({ value: 5, lock: 3 });
   git(together, 'checkout', '-q', '-b', 'change');

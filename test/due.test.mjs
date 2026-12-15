@@ -89,6 +89,19 @@ test('NB-34 record: a renewal whose cover is not what the change does to the loc
   assert.equal(cli(repo, ['deviate', 'n', '--why', 'one more quarter is needed', '--until', '2026-06-01'], on('2026-03-02')).status, 0);
   commitAll(repo, 'renewed with the command');
   assert.equal(cli(repo, ['check', '--base', 'main'], on('2026-03-02')).status, 0);
+  // Paid back in the base: a forged renewal is then refused for its cover and would be for its date too. It is named once.
+  const paid = numberRepo({ value: 5, lock: 3 });
+  assert.equal(cli(paid, ['deviate', 'n', '--why', 'accepted for the migration', '--until', '2026-03-01'], on('2026-01-10')).status, 0);
+  write(paid, 'value.txt', '3\n');
+  assert.equal(cli(paid, ['tighten'], on('2026-02-01')).status, 0);
+  commitAll(paid, 'accepted, and paid back');
+  git(paid, 'checkout', '-q', '-b', 'change');
+  plant(paid, recordOf(paid, ids(paid)[0]), '20260302-n-aaaa0001', { from: 999, to: 999, until: '2026-06-01', renews: ids(paid)[0] });
+  commitAll(paid, 'a renewal of nothing');
+  const twice = cli(paid, ['check', '--base', 'main'], on('2026-03-02'));
+  assert.equal(twice.status, 1, twice.stdout);
+  assert.match(twice.stdout, /^noback: .*1 new record is not valid$/m);
+  assert.equal(twice.stdout.split('is invalid and covers nothing').length - 1, 1, twice.stdout);
 });
 
 test('NB-38 order: a command the change rewrote, with a record that covers the rewrite, runs after the commands of the base', () => {
@@ -168,7 +181,7 @@ test('NB-40 messages: asked to move the date of a deviation that still runs, dev
   const [id] = ids(repo);
   const early = cli(repo, ['deviate', 'n', '--why', 'the migration takes longer', '--until', '2026-06-01'], on('2026-02-01'));
   assert.equal(early.status, 2);
-  assert.ok(early.stderr.includes(`there is nothing to accept. The deviation ${id} on it runs until 2026-02-01: it can be renewed after that day, not before\n`), early.stderr);
+  assert.ok(early.stderr.includes(`there is nothing to accept. The deviation ${id} on it runs until 2026-02-01: it can be renewed after that day, not before. `), early.stderr);
   assert.deepEqual(ids(repo), [id]);
   assert.equal(cli(repo, ['deviate', 'n', '--why', 'the migration takes longer', '--until', '2026-06-01'], on('2026-02-02')).status, 0);
 });
@@ -205,6 +218,7 @@ test('NB-40 messages: a deviation of the change that lapsed before the change we
     '  why   because it matters',
     `  fix   Undo it. Or a person accepts it again. The record is new in this change, so it is written again: delete ${DIR}/${id}.json,`,
     '        take the lock of the base again (git checkout <base> -- noback.lock.json), then run noback deviate n --why "..." --until YYYY-MM-DD',
+    '        (that takes back the lock of every ratchet: another decision of this change is recorded again too)',
     '        (an AI agent asks the person first: this is not its decision to take)',
   ].join('\n')), late.stdout);
   assert.doesNotMatch(late.stdout, /accepted for good/);
@@ -261,7 +275,7 @@ test('NB-22 lapse: a lapsed deviation holds its own ratchet and no other', () =>
 });
 
 test('NB-18 records: a file of the base that is no record, and came in before any check, can be removed as the check asks', () => {
-  for (const stray of ['.gitkeep', '20260101-n-00000000.json.sig', 'kept/notes.txt']) {
+  for (const stray of ['.gitkeep', '20260101-n-00000000.json.sig', 'kept/notes.txt', 'kept/20260101-n-00000000.json']) {
     const repo = numberRepo();
     write(repo, `${DIR}/${stray}`, 'here before the first check\n');
     commitAll(repo, 'a file that is no record, in the base');
@@ -291,4 +305,91 @@ test('NB-38 order: with a base too, a text search only the change holds is measu
   assert.equal(status, 2, stderr);
   assert.match(stderr, /ratchet "z"/);
   assert.doesNotMatch(stderr, /ratchet "a"/);
+});
+
+// What the sixth round found: a renewal and a tighten in one change. The record no longer fits the
+// lock, and the reason names the steps that work.
+test('NB-34 record: a renewal and a tighten in the same change, in either order, are refused with the steps that end in a check that holds', () => {
+  const STEPS = 'its cover is not a step from the lock the base holds to the lock of this change, as after a tighten in the same change. Delete the record, take the lock of the base again (git checkout <base> -- noback.lock.json), then run noback deviate once';
+  const AFTER = on('2026-02-05');
+  for (const order of ['renew, then tighten', 'tighten, then renew']) {
+    const repo = numberRepo({ value: 5, lock: 3 });
+    assert.equal(cli(repo, ['deviate', 'n', '--why', 'accepted for the migration', '--until', '2026-02-01'], on('2026-01-10')).status, 0);
+    commitAll(repo, 'accepted until February');
+    const [lapsed] = ids(repo);
+    git(repo, 'checkout', '-q', '-b', 'change');
+    const renew = () => assert.equal(cli(repo, ['deviate', 'n', '--why', 'one more month for the migration', '--until', '2026-03-01'], AFTER).status, 0);
+    const improve = () => { write(repo, 'value.txt', '4\n'); assert.equal(cli(repo, ['tighten'], AFTER).status, 0); };
+    for (const act of order === 'renew, then tighten' ? [renew, improve] : [improve, renew]) act();
+    commitAll(repo, order);
+    const [renewal] = ids(repo).filter((id) => id !== lapsed);
+    const refused = cli(repo, ['check', '--base', 'main', '--tight'], AFTER);
+    assert.equal(refused.status, 1, `${order}: ${refused.stdout}`);
+    assert.ok(refused.stdout.includes(`deviation record ${DIR}/${renewal}.json is invalid and covers nothing: ${STEPS}\n`), `${order}: ${refused.stdout}`);
+    // A refused renewal renews nothing: it is no decision, and the lapsed deviation is still named.
+    assert.doesNotMatch(refused.stdout, /decision in this change/);
+    assert.ok(refused.stdout.includes(`deviation ${lapsed} expired on 2026-02-01: bring the value back to 3`), refused.stdout);
+    // The steps, followed as printed.
+    rmSync(join(repo, DIR, `${renewal}.json`));
+    git(repo, 'checkout', 'main', '--', 'noback.lock.json');
+    renew();
+    commitAll(repo, 'recorded once, from the lock of the base');
+    const held = cli(repo, ['check', '--base', 'main', '--tight'], AFTER);
+    assert.equal(held.status, 0, `${order}: ${held.stdout}${held.stderr}`);
+    assert.match(held.stdout, new RegExp(`in place of ${lapsed}, until 2026-03-01`));
+  }
+});
+
+test('NB-40 messages: with nothing to accept while a deviation runs, deviate also says what to do when the change moved the lock', () => {
+  const repo = numberRepo({ value: 5, lock: 3 });
+  assert.equal(cli(repo, ['deviate', 'n', '--why', 'accepted for the migration', '--until', '2026-06-01'], on('2026-01-10')).status, 0);
+  const { status, stderr } = cli(repo, ['deviate', 'n', '--why', 'accepted for the migration, again'], on('2026-01-11'));
+  assert.equal(status, 2);
+  assert.match(stderr, /it can be renewed after that day, not before\. If this change moved the lock, take the lock of the base again first \(git checkout <base> -- noback\.lock\.json\)\n$/);
+});
+
+test('NB-34 record: a date on a step that only moves counts from one file to another is refused, since deleting the emptied file later would free it', () => {
+  const NOTES = 'TODO\nTODO\nTODO\n';
+  const attempt = (moved) => {
+    const repo = matchRepo({ 'src/total.ts': 'TODO\n', 'src/other.ts': 'clean\n' }, 'TODO', ['src/**'], { 'src/total.ts': 1 }, { type: 'counts' });
+    git(repo, 'checkout', '-q', '-b', 'change');
+    // Three notes are parked in a scratch file and accepted for good, with the command and no hand.
+    write(repo, 'src/scratch.ts', NOTES);
+    git(repo, 'add', 'src');
+    assert.equal(cli(repo, ['deviate', 't', '--why', 'bookkeeping for the record below'], on('2026-12-14')).status, 0);
+    // Then they move where they are wanted, and that step gets a date.
+    write(repo, 'src/scratch.ts', 'clean\n');
+    write(repo, 'src/other.ts', moved);
+    assert.equal(cli(repo, ['deviate', 't', '--why', 'three notes until the price list is typed, by March', '--until', '2027-03-01'], on('2026-12-14')).status, 0);
+    commitAll(repo, 'the price list');
+    return cli(repo, ['check', '--base', 'main', '--tight'], on('2026-12-14'));
+  };
+  const hollow = attempt(NOTES);
+  assert.equal(hollow.status, 1, hollow.stdout);
+  assert.ok(hollow.stdout.includes(`is invalid and covers nothing: ${HOLLOW}, counting all files together\n`), hollow.stdout);
+  assert.doesNotMatch(hollow.stdout, /until 2027-03-01/);
+  // With one note more than was accepted for good, the date has something to ask back.
+  const real = attempt(`${NOTES}TODO\n`);
+  assert.equal(real.status, 0, real.stdout + real.stderr);
+  assert.match(real.stdout, /until 2027-03-01/);
+});
+
+test('NB-40 messages: with nothing to accept, deviate names as running only a dated deviation of this ratchet that has not lapsed', () => {
+  const repo = makeRepo({
+    'value.txt': '4\n', 'other.txt': '12\n',
+    'noback.json': config({ m: ratchet({ type: 'number', better: 'lower', run: 'cat other.txt' }), n: ratchet({ type: 'number', better: 'lower', run: 'cat value.txt' }) }),
+    'noback.lock.json': lockOf({ m: 10, n: 3 }),
+  });
+  // On n: a record with no end date, then one that lapsed and was paid back. On m: one that still runs.
+  assert.equal(cli(repo, ['deviate', 'n', '--why', 'four, accepted for good'], on('2026-01-05')).status, 0);
+  write(repo, 'value.txt', '5\n');
+  assert.equal(cli(repo, ['deviate', 'n', '--why', 'five for the migration', '--until', '2026-02-01'], on('2026-01-10')).status, 0);
+  assert.equal(cli(repo, ['deviate', 'm', '--why', 'twelve until the end of the year', '--until', '2026-12-01'], on('2026-01-10')).status, 0);
+  write(repo, 'value.txt', '4\n');
+  assert.equal(cli(repo, ['tighten'], on('2026-01-20')).status, 0);
+  commitAll(repo, 'three records, one paid back');
+  const { status, stderr } = cli(repo, ['deviate', 'n', '--why', 'nothing is worse than the lock'], on('2026-03-01'));
+  assert.equal(status, 2);
+  assert.match(stderr, /there is nothing to accept\. If this change moved the lock/);
+  assert.doesNotMatch(stderr, /runs until/);
 });

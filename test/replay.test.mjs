@@ -23,3 +23,16 @@ test('NB-14 replay: the script replays a history with the starter and counts eac
   assert.deepEqual(rows.filter((row) => row.slipped).map((row) => Object.keys(row.slipped)), [['suppressions'], ['skipped-tests', 'tests']]);
   assert.equal(rows.filter((row) => row.improved).length, 1);
 });
+
+test('NB-14 replay: the script stops before it touches a repository that already uses Noback', () => {
+  const repo = makeRepo({ 'src/a.ts': 'export const a = 1;\n', 'noback.json': '{ "version": 1, "ratchets": {} }\n' });
+  write(repo, 'src/b.ts', 'export const b = 1;\n');
+  commitAll(repo, 'second');
+  write(repo, 'src/c.ts', 'export const c = 1;\n');
+  const head = commitAll(repo, 'third');
+  const done = spawnSync(process.execPath, [join(ROOT, 'scripts', 'replay.mjs'), repo], { encoding: 'utf8', env: cleanEnv() });
+  assert.equal(done.status, 2);
+  assert.match(done.stderr, /this repository already uses Noback \(it tracks noback\.json, its lock or \.noback\)/);
+  const git = (...args) => spawnSync('git', args, { cwd: repo, encoding: 'utf8' }).stdout.trim();
+  assert.deepEqual([git('status', '--short'), git('rev-parse', 'HEAD')], ['', head.trim()]);
+});

@@ -53,6 +53,9 @@ const expiredLines = (ratchet) => ratchet.expired.flatMap((item) => {
   return [`${head}: bring these back to where they were`, ...worseLines(item.worse, '      ', BEFORE)];
 });
 
+// The lock is one file: taking it from the base takes back the entry of every ratchet.
+const BASE_LOCK = 'take the lock of the base again';
+const ALL_BACK = '        (that takes back the lock of every ratchet: another decision of this change is recorded again too)';
 const deviateCommand = (target) => `noback deviate ${esc(target)} --why "..."`;
 // Mode `record` cannot stop an agent from writing the record. It can say whose decision this is.
 const ASK_FIRST = '        (an AI agent asks the person first: this is not its decision to take)';
@@ -65,6 +68,7 @@ function lapsedFix(ratchet, ownIds) {
     return [
       `  fix   Undo it. Or a person accepts it again. The record is new in this change, so it is written again: delete ${DEVIATIONS_DIR}/${esc(own.id)}.json,`,
       `        take the lock of the base again (git checkout <base> -- noback.lock.json), then run ${deviateCommand(ratchet.name)} --until YYYY-MM-DD`,
+      ALL_BACK,
     ];
   }
   return [
@@ -97,6 +101,7 @@ const uncoveredBlock = (loosening, color) => [
   ...loosening.refused.flatMap((entry) => [
     `  record ${esc(entry.id)} covers nothing: ${entry.reason}`,
     `        ${AGAIN}`,
+    ALL_BACK,
   ]),
   ...(loosening.refused.length > 0 ? [LONG_LIVED] : []),
   `  fix   ${looseningFix(loosening)}`,
@@ -108,7 +113,7 @@ const INVALID_FIX = '  fix   Delete the file. A decision is recorded with noback
 const LONG_LIVED = '  note  If the record came from another long-lived branch it cannot be deleted: see "One branch is the base" in the README';
 const invalidLine = (entry, color) => [
   `${bad(color)} deviation record ${esc(entry.path)} is invalid and covers nothing: ${esc(entry.reason)}`,
-  ...(entry.reason.includes('ssh-keygen -Y sign') ? [] : [INVALID_FIX, LONG_LIVED]),
+  ...(entry.reason.includes('ssh-keygen -Y sign') ? [] : [INVALID_FIX, ...(entry.reason.includes(BASE_LOCK) ? [ALL_BACK] : []), LONG_LIVED]),
 ].join('\n');
 const improvedNote = (ratchet) => `${GAP}improved${ratchet.stated ? '' : ': run noback tighten'}`;
 // The total is the same and it sits under other keys: nothing improved, and the lock names what moved.

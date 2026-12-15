@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cli, commitAll, config, git, lockOf, makeRepo, numberRepo, ratchet, write } from './helpers.mjs';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { cli, commitAll, config, git, lockOf, makeRepo, numberRepo, ratchet, tmp, write } from './helpers.mjs';
 
 const JUDGE_LINE = 'judge: working tree (a change can edit its own judge here: in CI every change is checked with --base)';
 
@@ -53,6 +55,16 @@ test('NB-32 judge: a working tree judge is said so on the first line and in the 
   assert.equal(human.stdout.split('\n')[0], JUDGE_LINE);
   const report = JSON.parse(cli(repo, ['check', '--json']).stdout);
   assert.equal(report.judge, 'working-tree');
+});
+
+test('NB-32 judge: the step summary of a check without a base says that the working tree judged', () => {
+  const repo = featureRepo();
+  const summary = join(tmp(), 'summary.md');
+  assert.equal(cli(repo, ['check', '--no-base'], { env: { CI: 'true', GITHUB_STEP_SUMMARY: summary } }).status, 0);
+  assert.match(readFileSync(summary, 'utf8'), /\n- judged by the working tree, with no base: a change to the rules, the lock or the records is not checked in this run\n/);
+  const based = join(tmp(), 'summary.md');
+  assert.equal(cli(repo, ['check', '--base', 'main'], { env: { CI: 'true', GITHUB_STEP_SUMMARY: based } }).status, 0);
+  assert.doesNotMatch(readFileSync(based, 'utf8'), /judged by the working tree/);
 });
 
 test('NB-32 judge: with a base the report names the full base commit and no judge line is printed', () => {

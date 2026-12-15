@@ -122,7 +122,11 @@ test('NB-33 line endings: a record on the judge written where files have CRLF co
   write(clone, 'scripts/measure.sh', 'cat value.txt\r\n# one more line\r\n');
   assert.equal(cli(clone, ['deviate', '--judge', '--base', 'origin/main', '--why', 'the measure gains a comment']).status, 0);
   commitAll(clone, 'edit the measure');
-  assert.equal(cli(clone, ['check', '--base', 'origin/main']).status, 0);
+  const shown = cli(clone, ['check', '--base', 'origin/main']);
+  assert.equal(shown.status, 0);
+  // NB-21: a record on the judge has no end date to speak of, so the decision line names none.
+  assert.match(shown.stdout, /decision in this change: \S+ on the judge, by [^\n]*\(name not verified\): the measure gains a comment/);
+  assert.doesNotMatch(shown.stdout, /with no end date/);
   // The same commit on a machine that converts nothing.
   const plain = join(tmp(), 'plain');
   git(clone, 'clone', '-q', clone, plain);

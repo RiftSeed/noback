@@ -40,7 +40,7 @@ const expiredText = (ratchet) => ratchet.expired.map(
   (item) => `deviation ${item.id} expired on ${item.until}: ${item.note ?? lapsedText(item.worse[0])}`,
 );
 
-export function renderSummary(result) {
+export function renderSummary(result, { byWorkingTree = false } = {}) {
   const rows = result.ratchets.map(
     (ratchet) => `| ${escapeSummary(ratchet.name)} | ${ratchet.verdict} | ${cell(ratchet.lock)} | ${cell(ratchet.measured)} |`,
   );
@@ -48,7 +48,9 @@ export function renderSummary(result) {
   // NB-39: a pass that rests on a moved file says so.
   const moved = result.ratchets.filter((ratchet) => ratchet.verdict !== 'slipped' && movedAmount(ratchet.moved) > 0)
     .map((ratchet) => `- ${escapeSummary(ratchet.name)}: ${movedAmount(ratchet.moved)} moved from deleted files`);
-  const parts = ['## Noback', '', '| Ratchet | Verdict | Lock | Measured |', '| --- | --- | --- | --- |', ...rows, ''];
+  // NB-32: a run without a base says so here too, where a reviewer reads the result.
+  const judged = byWorkingTree ? ['- judged by the working tree, with no base: a change to the rules, the lock or the records is not checked in this run'] : [];
+  const parts = ['## Noback', '', '| Ratchet | Verdict | Lock | Measured |', '| --- | --- | --- | --- |', ...rows, '', ...judged];
   // NB-07, NB-31: what the globs reached and was not searched is named here too, every path of it.
   const left = result.ratchets.filter((ratchet) => ratchet.not_searched.length > 0)
     .map((ratchet) => `- ${escapeSummary(ratchet.name)}: not searched (a submodule, or a link to a directory): ${ratchet.not_searched.map(escapeSummary).join(', ')}`);

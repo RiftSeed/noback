@@ -68,10 +68,9 @@ function nothingToAccept(name, records, today) {
   const running = records
     .filter((record) => record.ratchet === name && record.until !== null && !isExpired(record, today))
     .sort((a, b) => cmp(a.until, b.until) || cmp(a.id, b.id))[0];
-  const hint = running
-    ? `The deviation ${esc(running.id)} on it runs until ${running.until}: it can be renewed after that day, not before`
-    : 'If this change moved the lock, take the lock of the base again first (git checkout <base> -- noback.lock.json)';
-  return `"${name}" is not worse than its lock, and no lapsed deviation holds it back: there is nothing to accept. ${hint}`;
+  const dated = running ? `The deviation ${esc(running.id)} on it runs until ${running.until}: it can be renewed after that day, not before. ` : '';
+  const moved = 'If this change moved the lock, take the lock of the base again first (git checkout <base> -- noback.lock.json)';
+  return `"${name}" is not worse than its lock, and no lapsed deviation holds it back: there is nothing to accept. ${dated}${moved}`;
 }
 
 // NB-19

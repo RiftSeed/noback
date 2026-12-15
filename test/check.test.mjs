@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { closeSync, existsSync, openSync } from 'node:fs';
 import { main } from '../src/cli.mjs';
 import { BIN, cleanEnv, cli, config, lockOf, makeRepo, numberRepo, posixOnly, ratchet, tmp, write } from './helpers.mjs';
 
@@ -83,6 +84,14 @@ const exitWithClosedOutput = (dir) => new Promise((resolve, reject) => {
 test('NB-09 exit: a reader that closes the output early does not change the status', async () => {
   assert.deepEqual(await exitWithClosedOutput(numberRepo({ value: 3, lock: 3 })), { status: 0, stderr: '' });
   assert.deepEqual(await exitWithClosedOutput(numberRepo({ value: 4, lock: 3 })), { status: 1, stderr: '' });
+});
+
+test('NB-09 exit: an output that cannot be written is an error, never a pass', { skip: existsSync('/dev/full') ? false : 'needs /dev/full' }, () => {
+  const full = openSync('/dev/full', 'w');
+  const done = spawnSync(process.execPath, [BIN, 'check'], { cwd: numberRepo({ value: 3, lock: 3 }), env: cleanEnv(), stdio: ['ignore', full, 'pipe'], encoding: 'utf8' });
+  closeSync(full);
+  assert.equal(done.status, 2);
+  assert.match(done.stderr, /noback: error: .*ENOSPC/);
 });
 
 test('NB-09 exit: 2 for an invalid configuration', () => {

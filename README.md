@@ -34,7 +34,7 @@ They are text searches: adjust the patterns and the "in" globs to your project.
 next: commit both files, then run "noback check --base <your main branch>" on every change
 ```
 
-Commit the two files. From that moment a change that silences one more warning and deletes a test is stopped, and the check says where:
+Commit the two files. From that moment a change that silences one more warning and deletes a test is stopped, within the [limits below](#what-noback-cannot-guarantee), and the check says where:
 
 ```
 $ npx noback check --base main
@@ -131,12 +131,13 @@ jobs:
 
 The action finds the base by itself on a pull request, in a merge queue and on a push. A run started by hand or on a schedule has no base: there the check stops with exit status 2, unless you pass one with `base`.
 
-With two long-lived branches (`develop` and `main`, say), a promotion from one to the other is checked without a base. Why, and what that asks of the branches, is under "One branch is the base" in the limits below. With the action:
+With two long-lived branches (`develop` and `main`, say), a promotion from one to the other is checked without a base. Why, and what that asks of the branches, is under "One branch is the base" in the limits below. With the action, in place of the last step above:
 
 ```yaml
       - uses: RiftSeed/noback@v0.1.0
         with:
-          # true only for the promotion: the pull request from develop of this repository into main, and the push that merges it
+          # true for the pull request from develop of this repository into main, and for every push to main:
+          # protect main so that it takes changes only through that pull request
           no-base: ${{ github.ref == 'refs/heads/main' || (github.base_ref == 'main' && github.head_ref == 'develop' && github.event.pull_request.head.repo.full_name == github.repository) }}
 ```
 
@@ -275,6 +276,7 @@ With `--until`, the debt is tracked instead of forgotten:
 - The day after the date, the whole value is due back to where the record started. If another decision was taken on the same ratchet in the meantime, the check asks about it again on that day.
 - The same command answers, once the date has passed. It writes a renewal: a record that names the one it takes the place of, and a decision like the first. With `--until` it sets a new date; without it, the value is accepted for good.
 - A renewal moves the date and never the value: when it lapses, what the first record asked back is still due. No other decision on the same ratchet moves a deadline.
+- A date needs a debt. On a per-file count it is judged by the total, so a step that only moves findings from one file to another is recorded without `--until`.
 
 The check then passes for that ratchet, and it shows the decision to whoever reviews the change:
 
@@ -306,7 +308,7 @@ git add noback.lock.json
 
 Then commit the merge: the check compares commits. If `tighten` answers `worse` for a ratchet, your branch had accepted that value with a record written against the old lock. Run `noback deviate` for it again. The check then fails on the record that is no longer needed and names it: delete it.
 
-The same steps answer a record that no longer fits its own change: a `tighten` after a `deviate` on the same ratchet, or a deviation whose date passed before the change was merged. The check names the record and prints the steps: delete it, take the lock of the base again, run `noback deviate` once.
+The same steps answer a record that no longer fits its own change: a `tighten` after a `deviate` on the same ratchet, or a deviation whose date passed before the change was merged. The check names the record and prints the steps: delete it, take the lock of the base again, run `noback deviate` once. The lock is one file, so taking it from the base takes back every ratchet: if the same change holds a decision on another ratchet, record that one again too.
 
 ## Evidence
 

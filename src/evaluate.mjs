@@ -116,6 +116,15 @@ function expiredFor(root, ratchet, records, today, counted) {
 // names files that are not there, or its lock is not what is measured), and the record is refused.
 // A value that cannot be compared is left to the lapse, which stops on it.
 const HOLLOW = 'on its end date nothing would be due back: what is measured now is not worse than where it started';
+const hollowReason = (ratchet) => (ratchet?.fileKeys ? `${HOLLOW}, counting all files together` : HOLLOW);
+
+// On a per-file count a deleted file frees what it held (NB-22), and any file a starting value
+// names can be gone on the day with no record at all, an emptied one above all. So the date is
+// judged as if each of them were: by the total.
+function dueOnItsDay(ratchet, from) {
+  const anyGone = ratchet.fileKeys ? new Set(Object.keys(from)) : undefined;
+  return worsening(ratchet.type, ratchet.better, ratchet.measured, from, anyGone);
+}
 
 function hollowRecords(root, ratchets, approved, counted) {
   return approved.filter((record) => {
@@ -123,14 +132,14 @@ function hollowRecords(root, ratchets, approved, counted) {
     if (ratchet === undefined) return false;
     const line = lineOf(record, counted);
     if (line.some((member) => member.from === null || checkValue(ratchet.type, member.from) !== null)) return false;
-    return line.every((member) => worseAtLapse(root, ratchet, normalizeValue(ratchet.type, member.from, member.id)).length === 0);
+    return line.every((member) => dueOnItsDay(ratchet, normalizeValue(ratchet.type, member.from, member.id)).length === 0);
   });
 }
 
 // NB-34: a renewal is shown as a decision whether or not the lock moved, so its cover is checked
 // here: it is a step on the way from the lock the base holds to the lock of the change (the whole
 // way, or no way at all when the lock did not move). Otherwise its values state nothing real.
-const UNREAL = 'its cover is not a step from the lock the base holds to the lock of this change';
+const UNREAL = 'its cover is not a step from the lock the base holds to the lock of this change, as after a tighten in the same change. Delete the record, take the lock of the base again (git checkout <base> -- noback.lock.json), then run noback deviate once';
 
 function isOnTheWay(record, approved, was, digest) {
   const key = `lock:${record.ratchet}`;
@@ -229,7 +238,7 @@ export function evaluate({ root, working, base, today, before, tight = false }) 
   const unreal = base ? unrealRenewals(root, base, working, first.approved) : [];
   const hollow = hollowRecords(root, measured, first.approved, standing(working, base, first.approved)).filter((record) => !unreal.includes(record));
   const approved = first.approved.filter((record) => !hollow.includes(record) && !unreal.includes(record));
-  const refusedLate = [...unreal.map((record) => [record, UNREAL]), ...hollow.map((record) => [record, HOLLOW])]
+  const refusedLate = [...unreal.map((record) => [record, UNREAL]), ...hollow.map((record) => [record, hollowReason(measured.find((ratchet) => ratchet.name === record.ratchet))])]
     .map(([record, reason]) => ({ path: `${DEVIATIONS_DIR}/${record.id}.json`, id: record.id, reason }));
   const invalid = [...first.invalid, ...refusedLate].sort((a, b) => cmp(a.path, b.path));
   const loosenings = refusedLate.length > 0 ? coverLoosenings(found, approved, working, root, base) : covered;

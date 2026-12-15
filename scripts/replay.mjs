@@ -34,6 +34,11 @@ if (commits.length < 2) {
   process.stderr.write('replay: this history is too short to replay\n');
   process.exit(2);
 }
+// The replay writes its own rules and lock: where the repository has them, it would delete them.
+if (git('ls-files', '--', ...OWN, '.noback').stdout.trim() !== '') {
+  process.stderr.write('replay: this repository already uses Noback (it tracks noback.json, its lock or .noback): the replay runs only where there is none\n');
+  process.exit(2);
+}
 for (const file of OWN) rmSync(join(repo, file), { force: true });
 git('checkout', '-q', '--detach', commits[0]);
 const init = noback('init');

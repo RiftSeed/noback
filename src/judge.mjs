@@ -30,7 +30,7 @@ export function assertOwnFiles(root) {
     const name = path.slice(DEVIATIONS_DIR.length + 1);
     if (name.includes('/')) fail(`${path}: a record stands directly in ${DEVIATIONS_DIR}, not in a folder under it`);
     if (!name.endsWith('.json') && !name.endsWith('.json.sig')) fail(`${path} is neither a record (.json) nor its signature (.json.sig): nothing in ${DEVIATIONS_DIR} can be removed later, so remove it now`);
-    if (name.endsWith('.json.sig') && !tracked.has(path.slice(0, -4))) fail(`${path} is a signature with no record: nothing in ${DEVIATIONS_DIR} can be removed later, so remove it now`);
+    if (name.endsWith('.json.sig') && !tracked.has(path.slice(0, -4))) fail(`${path} is a signature with no record: nothing in ${DEVIATIONS_DIR} can be removed later, so remove it now, or git add the record beside it`);
   }
 }
 
