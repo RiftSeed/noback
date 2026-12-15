@@ -120,7 +120,7 @@ export function runTighten(io) {
 }
 
 const ABOUT_THREE = 'These three stop a silenced warning, a test switched off and a test removed.';
-const ABOUT_FIVE = 'These five stop a silenced warning, a test switched off or marked only, a test removed and an assertion deleted.';
+const ABOUT_SIX = 'These six stop a silenced warning (a @ts-expect-error only outside the tests), a test switched off or marked only, a test removed and an assertion deleted.';
 const ABOUT_TEXT = 'They are text searches: adjust the patterns and the "in" globs to your project.';
 const NO_TESTS = `no test file found (${TEST_PLACES}): focused-tests and assertions are not written`;
 const JUDGE_HEAD = 'judge: a change to one of these files is a loosening, a stricter one included';
@@ -217,7 +217,7 @@ export function runInit(io, options = {}) {
   const tests = testGlobs(tracked);
   // NB-53: the configurations of the tools, by path, then the optional globs.
   const detected = detectJudge(root, tracked);
-  const judge = [...detected.paths.map(({ path }) => path), ...detected.optional.map((glob) => ({ glob, optional: true }))];
+  const judge = [...detected.paths.map(({ path, sections }) => (sections === undefined ? path : { glob: path, sections })), ...detected.optional.map((glob) => ({ glob, optional: true }))];
   const runners = detectRunners(root, tracked);
   const base = starterConfig(tests);
   const ratchets = { ...base.ratchets, ...byNameRatchets(runners, options) };
@@ -244,7 +244,7 @@ export function runInit(io, options = {}) {
   const values = entries.map(([name, value]) => `  ${name.padEnd(width)}   ${brief(config.ratchets[name].type, value, true)}`);
   const who = logins.length > 0 ? `A step back needs the approval of ${logins.map((login) => `@${login}`).join(' or ')} on the pull request (mode review).` : NOBODY_YET;
   const lines = [
-    `wrote ${listOf(planned)}`, '', ...values, '', tests.length > 0 ? ABOUT_FIVE : ABOUT_THREE, ABOUT_TEXT,
+    `wrote ${listOf(planned)}`, '', ...values, '', tests.length > 0 ? ABOUT_SIX : ABOUT_THREE, ABOUT_TEXT,
     ...(tests.length > 0 ? [] : [NO_TESTS]),
     ...judgeLines(detected),
     ...byNameLines(runners, options),

@@ -2,6 +2,7 @@ import { posix } from 'node:path';
 import { fail } from './errors.mjs';
 import { FORMATS } from './formats.mjs';
 import { isPlainObject, parseJson, sortedUnique } from './util.mjs';
+import { SECTION_FILE, SECTION_NAME } from './sections.mjs';
 
 export const CONFIG_FILE = 'noback.json';
 export const LOCK_FILE = 'noback.lock.json';
@@ -140,14 +141,29 @@ export const signersPath = (approval) => approvalPath(approval.signers, 'signers
 // NB-46: a judge entry is a glob, or { "glob": "...", "optional": true } for a glob that may reach
 // no file. The normal form keeps a plain glob as a string, so a judge without optional globs reads,
 // and is digested, as before; the entries are sorted by glob.
+// NB-60: an entry may name the sections of the file that are judged ({ "glob": "pyproject.toml",
+// "sections": ["tool.ruff"] }), sorted and without repeats; without them the whole file is judged.
+const sameList = (a, b) => (a === null ? b === null : b !== null && a.length === b.length && a.every((item, index) => item === b[index]));
+
+function judgeSections(entry, glob) {
+  if (!isPlainObject(entry) || entry.sections === undefined) return null;
+  const { sections } = entry;
+  if (!Array.isArray(sections) || sections.length === 0 || !sections.every((name) => typeof name === 'string' && SECTION_NAME.test(name))) {
+    fail(`judge: "sections" must be a non-empty list of section names (letters, digits, _ . : -) for "${glob}"`);
+  }
+  if (!SECTION_FILE.test(glob)) fail(`judge: sections are read only from .toml, .cfg, .ini and .json files, and "${glob}" names none`);
+  return sortedUnique(sections);
+}
+
 function validateJudge(raw) {
   if (!Array.isArray(raw)) fail('judge: must be an array of globs');
   const optional = new Map();
+  const sectionsOf = new Map();
   for (const entry of raw) {
     const isEntry = isText(entry) || (isPlainObject(entry) && isText(entry.glob));
     if (!isEntry) fail('judge: each entry is a glob, or an object with a non-empty "glob" and "optional"');
     if (isPlainObject(entry)) {
-      onlyKeys(entry, ['glob', 'optional'], 'judge');
+      onlyKeys(entry, ['glob', 'optional', 'sections'], 'judge');
       if (entry.optional !== undefined && typeof entry.optional !== 'boolean') fail('judge: "optional" must be true or false');
     }
     const glob = isText(entry) ? entry : entry.glob;
@@ -155,14 +171,24 @@ function validateJudge(raw) {
     if (glob.startsWith('!')) fail(`judge: "${glob}" starts with !, and a judge glob cannot leave files out`);
     const isOptional = isPlainObject(entry) && entry.optional === true;
     if (optional.has(glob) && optional.get(glob) !== isOptional) fail(`judge: "${glob}" is listed both as optional and not`);
+    const sections = judgeSections(entry, glob);
+    if (sectionsOf.has(glob) && !sameList(sectionsOf.get(glob), sections)) fail(`judge: "${glob}" is listed with different sections`);
     optional.set(glob, isOptional);
+    sectionsOf.set(glob, sections);
   }
-  return sortedUnique([...optional.keys()]).map((glob) => (optional.get(glob) ? { glob, optional: true } : glob));
+  return sortedUnique([...optional.keys()]).map((glob) => {
+    const sections = sectionsOf.get(glob);
+    if (!optional.get(glob) && sections === null) return glob;
+    return { glob, ...(optional.get(glob) ? { optional: true } : {}), ...(sections === null ? {} : { sections }) };
+  });
 }
+
+// NB-60: the sections judged in the files of a glob, or null when the whole file is.
+export const sectionsByGlob = (config) => new Map(config.judge.map((entry) => [typeof entry === 'string' ? entry : entry.glob, typeof entry === 'string' ? null : entry.sections ?? null]));
 
 // NB-46: the globs of a judge, and those of them that may reach no file.
 export const judgeGlobs = (config) => config.judge.map((entry) => (typeof entry === 'string' ? entry : entry.glob));
-export const optionalGlobs = (config) => config.judge.filter((entry) => typeof entry !== 'string').map((entry) => entry.glob);
+export const optionalGlobs = (config) => config.judge.filter((entry) => typeof entry !== 'string' && entry.optional === true).map((entry) => entry.glob);
 
 // NB-08, NB-10: strict validation, returns a normalized copy.
 export function validateConfig(raw, { base = false } = {}) {

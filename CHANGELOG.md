@@ -32,7 +32,12 @@ A person approves every step back, by default where the configuration asks for i
 - `noback merge-lock --resolve`, after `git merge` stops on `noback.lock.json`: it reads the three stages of the index, so it works with `main` and with `origin/main`, keeps the side that moved and the less strict where both did, measures, writes the records of the branch again against the lock of the base with the same reason and end date, and stages the result; `git commit` ends the merge. It never takes a value worse than the base that no record of the branch accepted: it names `noback deviate` instead. In mode `signed` it prints the command that signs each record.
 - `noback merge-lock %O %A %B` is the same as a git merge driver, for one clone: it settles the ratchets that one side moved, and leaves the others to a conflict.
 - `init` writes `.gitattributes` with `noback.lock.json merge=binary` where there is none, so that two branches that both moved the lock meet in a conflict; an existing file gets the line printed. The README has the merge recipe, tested against real git, and says what is not confirmed on GitHub's merge button.
-- Requirements NB-42, NB-43, NB-44, NB-45, NB-46, NB-47, NB-48, NB-50, NB-51, NB-52, NB-53, NB-54, NB-55, NB-56, NB-57 and NB-58.
+- A judge entry may name `sections`: `{ "glob": "pyproject.toml", "sections": ["tool.pytest", "tool.ruff"] }`. A change to the file is a loosening only when one of those sections changes, so a version bump needs no record. `init` writes them for `pyproject.toml`, `setup.cfg`, `tox.ini`, `package.json` and `Cargo.toml`. Removing a section, or judging a whole file by sections only, is a loosening.
+- Where test files exist, `@ts-expect-error` is counted by a ratchet of its own, `expect-error`, which leaves the test files out: in a test it is a negative type test. The type tests of Vitest (`*.test-d.ts`) and tstyche (`*.tst.ts`) are test files for the starter.
+- `init` writes the optional judge globs of a tool the project names without a configuration file: in the dependencies of `package.json`, found as a test runner, or TypeScript found by its sources.
+- A ratchet that may only grow, whose globs all reached a file in the commit before and reach none now, measures an empty value, so a test file renamed out of the globs is a slip, not an error.
+- A loosening that no record covers is an `::error` annotation on the file it names.
+- Requirements NB-42, NB-43, NB-44, NB-45, NB-46, NB-47, NB-48, NB-50, NB-51, NB-52, NB-53, NB-54, NB-55, NB-56, NB-57, NB-58, NB-59, NB-60 and NB-61.
 
 ## 0.1.0
 

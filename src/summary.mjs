@@ -102,6 +102,26 @@ export function renderSummary(result, { byWorkingTree = false } = {}) {
 
 const PLAIN_ID = /^[A-Za-z0-9._-]+$/;
 const PLAIN_PATH = /^\.noback\/deviations\/[A-Za-z0-9._-]+$/;
+// A path of plain characters only: a property of a workflow command is not escaped text.
+const PLAIN_FILE = /^(?!.*(?:^|\/)\.\.?(?:\/|$))[A-Za-z0-9._/-]+$/;
+
+// What a loosening is about, named once: a message that does not name it gets its key in front.
+function looseningText({ key, message }) {
+  const at = key.indexOf(':');
+  const [kind, rest] = at < 0 ? [key, ''] : [key.slice(0, at), key.slice(at + 1)];
+  if (kind === 'lock') return `the lock of "${rest}": ${message}`;
+  return rest === '' || message.includes(rest) ? message : `${key}: ${message}`;
+}
+
+// The file a loosening is about, for the annotation of NB-25.
+function looseningFile(key) {
+  const [kind, ...rest] = key.split(':');
+  const path = rest.join(':');
+  if ((kind === 'judge' || kind === 'deviation-altered') && path !== '') return PLAIN_FILE.test(path) ? path : null;
+  if (kind === 'lock') return 'noback.lock.json';
+  if (kind === 'approvers') return null;
+  return 'noback.json';
+}
 
 export function renderAnnotations(result) {
   const slipped = result.ratchets.filter((ratchet) => ratchet.verdict === 'slipped');
@@ -119,6 +139,13 @@ export function renderAnnotations(result) {
     // anything but plain characters names no file here: a property of a workflow command is not escaped text.
     const where = PLAIN_ID.test(item.id) ? `file=.noback/deviations/${item.id}.json,line=1,` : '';
     return `::warning ${where}title=noback decision to review::${escapeAnnotation(text)}\n`;
+  });
+  // 15 Dec 2026, simulated field trial: a loosening not covered fails the check, and the reviewer
+  // saw nothing on the pull request. It is an error on the file it names.
+  const loose = result.loosenings.filter((item) => !item.covered).map((item) => {
+    const file = looseningFile(item.key);
+    const where = file === null ? '' : `file=${file},line=1,`;
+    return `::error ${where}title=noback::${escapeAnnotation(`loosening not covered: ${looseningText(item)}`)}\n`;
   });
   // NB-42: a decision that waits for an approval fails the check, and says whom to ask.
   const ask = result.approval.approvers.length > 0 ? `ask an approver (${result.approval.approvers.map((login) => `@${login}`).join(', ')}) to approve the pull request at its last commit` : 'nobody is listed as an approver at the base yet';
@@ -146,5 +173,5 @@ export function renderAnnotations(result) {
   });
   // NB-52
   const warned = result.behind_warned.map((name) => `::warning title=noback lock behind::${escapeAnnotation(`the lock of "${name}" is behind what is measured: run noback tighten in the next change`)}\n`);
-  return [...errors, ...invalid, ...idle, ...pending, ...unowned, ...decisions, ...deferred, ...warned, ...judge].join('');
+  return [...errors, ...loose, ...invalid, ...idle, ...pending, ...unowned, ...decisions, ...deferred, ...warned, ...judge].join('');
 }

@@ -1,7 +1,9 @@
 import { existsSync } from 'node:fs';
 import { join, posix } from 'node:path';
 import { approversAt } from './approvals.mjs';
-import { CONFIG_FILE, DEVIATIONS_DIR, LOCK_FILE, approversPath, emptyLock, judgeGlobs, optionalGlobs, parseConfig, parseLock, signersPath } from './config.mjs';
+import { CONFIG_FILE, DEVIATIONS_DIR, LOCK_FILE, approversPath, emptyLock, judgeGlobs, optionalGlobs, parseConfig, parseLock, sectionsByGlob, signersPath } from './config.mjs';
+import { judgedPart } from './sections.mjs';
+import { storedForm } from './stored.mjs';
 import { loadBaseDeviations, loadWorkingDeviations } from './deviations.mjs';
 import { fail } from './errors.mjs';
 import { changedFields } from './fields.mjs';
@@ -184,6 +186,8 @@ function settingLoosenings(root, base, working) {
   const weaker = [
     ...(judge.gone.length > 0 ? [`removed from the judge globs: ${judge.gone.join(', ')}`] : []),
     ...(judge.madeOptional.length > 0 ? [`made optional in the judge globs: ${judge.madeOptional.join(', ')}`] : []),
+    ...(judge.sectioned.length > 0 ? [`judged by sections only from now on: ${judge.sectioned.join(', ')}`] : []),
+    ...judge.fewerSections.map(({ glob, gone }) => `sections no longer judged in ${glob}: ${gone.join(', ')}`),
   ];
   if (weaker.length > 0) found.push(loosening('judge', weaker.join('; ')));
   const approvers = approversChange(root, base, working);
@@ -201,11 +205,26 @@ function judgeMoves(before, after) {
   const wasOptional = optionalGlobs(before);
   const nowOptional = optionalGlobs(after);
   const kept = now.filter((glob) => was.includes(glob));
+  // NB-60: a whole file judged by sections only, or a section no longer judged, guards less.
+  const wasSections = sectionsByGlob(before);
+  const nowSections = sectionsByGlob(after);
   return {
     gone: was.filter((glob) => !now.includes(glob)),
     added: now.filter((glob) => !was.includes(glob)),
     madeOptional: kept.filter((glob) => nowOptional.includes(glob) && !wasOptional.includes(glob)),
     required: kept.filter((glob) => wasOptional.includes(glob) && !nowOptional.includes(glob)),
+    sectioned: kept.filter((glob) => wasSections.get(glob) === null && nowSections.get(glob) !== null),
+    fewerSections: kept.flatMap((glob) => {
+      const [then, next] = [wasSections.get(glob), nowSections.get(glob)];
+      const gone = then === null || next === null ? [] : then.filter((name) => !next.includes(name));
+      return gone.length > 0 ? [{ glob, gone }] : [];
+    }),
+    wholeAgain: kept.filter((glob) => wasSections.get(glob) !== null && nowSections.get(glob) === null),
+    moreSections: kept.flatMap((glob) => {
+      const [then, next] = [wasSections.get(glob), nowSections.get(glob)];
+      const added = then === null || next === null ? [] : next.filter((name) => !then.includes(name));
+      return added.length > 0 ? [{ glob, added }] : [];
+    }),
   };
 }
 
@@ -252,11 +271,13 @@ export function judgeChanges(root, base, working) {
     found.push({ key: 'approval', message: `records must be signed from now on, by a key listed in ${signers}: check whose keys that file holds` });
   }
   found.push(...approversNotes(root, base, working));
-  const { added, required } = judgeMoves(base.config, working.config);
+  const { added, required, wholeAgain, moreSections } = judgeMoves(base.config, working.config);
   const optional = optionalGlobs(working.config);
   const shown = added.map((glob) => (optional.includes(glob) ? `${glob} (optional)` : glob));
   if (added.length > 0) found.push({ key: 'judge', message: `added to the judge globs: ${shown.join(', ')}` });
   if (required.length > 0) found.push({ key: 'judge', message: `no longer optional in the judge globs: ${required.join(', ')}` });
+  if (wholeAgain.length > 0) found.push({ key: 'judge', message: `judged whole again: ${wholeAgain.join(', ')}` });
+  for (const { glob, added: names } of moreSections) found.push({ key: 'judge', message: `sections judged in ${glob} from now on: ${names.join(', ')}` });
   return found;
 }
 
@@ -269,6 +290,26 @@ function signersMatcher(config) {
   return [{ test: (candidate) => candidate === path }];
 }
 
+// NB-60: the sections judged in a file, or null when the whole file is: a glob of the base that
+// reaches it without sections, or the list of signers, judges it whole.
+function sectionsOfPath(config, path) {
+  const found = [...sectionsByGlob(config)].filter(([glob]) => compileGlob(glob).test(path));
+  if (found.length === 0 || found.some(([, sections]) => sections === null)) return null;
+  return sortedUnique(found.flatMap(([, sections]) => sections));
+}
+
+const textOrNull = (buffer) => (buffer === null ? null : buffer.toString('utf8'));
+
+// NB-60: a file judged by sections whose sections read the same on both sides was not loosened.
+function sameSections(root, base, { path, bytes }, inTree) {
+  if (signersMatcher(base.config).some((matcher) => matcher.test(path))) return false;
+  const sections = sectionsOfPath(base.config, path);
+  if (sections === null) return false;
+  const before = textOrNull(showAt(root, base.commit, path));
+  const after = inTree && existsSync(underRoot(root, bytes)) ? storedForm(root, bytes).toString('utf8') : null;
+  return judgedPart(path, before, sections) === judgedPart(path, after, sections);
+}
+
 function judgeFileLoosenings(root, base) {
   const regexes = [...judgeGlobs(base.config).map(compileGlob), ...signersMatcher(base.config)];
   if (regexes.length === 0) return [];
@@ -276,7 +317,8 @@ function judgeFileLoosenings(root, base) {
   if (changed.length === 0) return [];
   // Paths are compared as bytes: two different byte names can share one escaped text.
   const inBaseTree = new Set(listAt(root, base.commit, undefined, { links: true }).map((entry) => entry.bytes.toString('latin1')));
-  return changed.map(({ path, bytes }) => {
+  const loosened = changed.filter((entry) => !sameSections(root, base, entry, gitlinkAt(root, entry.path) === undefined));
+  return loosened.map(({ path, bytes }) => {
     const inBase = inBaseTree.has(bytes.toString('latin1'));
     const inTree = existsSync(underRoot(root, bytes)) || gitlinkAt(root, path) !== undefined;
     const what = !inBase ? 'added' : !inTree ? 'deleted' : 'changed';

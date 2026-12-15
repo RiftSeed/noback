@@ -19,9 +19,14 @@ const COMMENT_REACH = 240;
 // 15 Dec 2026, review of round 2: a plain string such as 'do not use eslint-disable here' counted as
 // a suppression. Each marker now stands in a comment (//, /*, <!--, #, or the * of a block comment),
 // and an attribute or annotation where code puts one.
-const SUPPRESSIONS = [
+// NB-61: `@ts-expect-error` is kept apart. With test files it has a ratchet of its own that leaves
+// them out: in a test it states that a call does not type-check, and TypeScript fails it when the
+// error is gone. 15 Dec 2026, replay on public repositories: most stops of two TypeScript projects.
+const TS_MARKER = '(?:(?://|/\\*)[/*]{0,4}|^[ \\t]*\\*+)[ \\t]*@ts-';
+const EXPECT_ERROR = `${TS_MARKER}expect-error`;
+const OTHER_SUPPRESSIONS = [
   '(?://|/\\*+|<!--)[ \\t]*eslint-disable', '/\\*\\s*eslint\\s',
-  '(?:(?://|/\\*)[/*]{0,4}|^[ \\t]*\\*+)[ \\t]*@ts-(?:ignore|expect-error|nocheck)',
+  `${TS_MARKER}(?:ignore|nocheck)`,
   '(?://|/\\*)[/*]{0,4}[ \\t]*biome-ignore', '(?://|/\\*)[ \\t]*deno-lint-ignore',
   '#\\s*noqa', '#\\s*type:\\s*ignore', '#\\s*pylint:\\s*(?:disable|skip-file)', '#\\s*pyright:\\s*ignore',
   '#\\s*mypy:\\s*ignore-errors', '#\\s*nosec\\b', '#\\s*(?:flake8|ruff):\\s*noqa', '#\\s*rubocop:(?:disable|todo)',
@@ -32,7 +37,9 @@ const SUPPRESSIONS = [
   '(?:^|[(,])[ \\t]*(?:@\\w+(?:\\([^)\\n]{0,200}\\))?[ \\t]+)*@SuppressWarnings\\b',
   // Looked back for only where the word is: a comment marker shortly before it on its line.
   `\\bNOSONAR\\b(?<=(?://|#|/\\*)[^\\n]{0,${COMMENT_REACH}})`,
-].join('|');
+];
+const SUPPRESSIONS = OTHER_SUPPRESSIONS.join('|');
+const ALL_SUPPRESSIONS = [...OTHER_SUPPRESSIONS, EXPECT_ERROR].join('|');
 const SKIPPED = [
   // Not followed by a number: `it.skip(1)` is an iterator, not a test.
   '\\b(?:it|test|describe)\\.(?:skip|todo|fixme)\\b(?!\\s*\\(\\s*\\d)', '\\bx(?:it|test|describe)\\(',
@@ -48,8 +55,11 @@ const TESTS = [
 // NB-54: where test runners look by default. A glob is written only when it reaches a tracked file
 // the starter does not leave out, so that every glob of a new ratchet reaches one (NB-07).
 const JS_EXTENSIONS = ['js', 'jsx', 'ts', 'tsx', 'mjs', 'cjs', 'mts', 'cts'];
+// NB-61: the type tests of Vitest (`*.test-d.ts`) and of tstyche (`*.tst.ts`) are test files too.
+const TS_EXTENSIONS = ['ts', 'tsx', 'mts', 'cts'];
 export const TEST_GLOBS = [
   ...JS_EXTENSIONS.map((ext) => `**/*.test.${ext}`), ...JS_EXTENSIONS.map((ext) => `**/*.spec.${ext}`), '**/__tests__/**',
+  ...TS_EXTENSIONS.map((ext) => `**/*.test-d.${ext}`), ...TS_EXTENSIONS.map((ext) => `**/*.tst.${ext}`),
   '**/test_*.py', '**/*_test.py', '**/*_test.go', 'tests/**/*.rs',
 ];
 export const TEST_PLACES = '*.test.*, *.spec.*, __tests__, test_*.py, *_test.go, tests/**/*.rs';
@@ -119,7 +129,8 @@ export function starterConfig(tests) {
     approval: { mode: 'record' },
     judge: [],
     ratchets: {
-      suppressions: ratchet('counts', 'lower', SUPPRESSIONS, SOURCE, 'A suppression hides a problem instead of fixing it.'),
+      suppressions: ratchet('counts', 'lower', onTests ? SUPPRESSIONS : ALL_SUPPRESSIONS, SOURCE, 'A suppression hides a problem instead of fixing it.'),
+      ...(onTests ? { 'expect-error': ratchet('counts', 'lower', EXPECT_ERROR, [...SOURCE, ...tests.map((glob) => `!${glob}`)], 'A @ts-expect-error outside the tests hides a type error; in a test it states one, and is not counted.') } : {}),
       'skipped-tests': ratchet('counts', 'lower', SKIPPED, SOURCE, 'A skipped test checks nothing.'),
       ...(onTests ? { 'focused-tests': ratchet('counts', 'lower', FOCUSED, inTests, 'A test marked only leaves the other tests out of the run.') } : {}),
       tests: ratchet('number', 'higher', TESTS, SOURCE, 'A test may be added or moved, never removed without a decision.'),

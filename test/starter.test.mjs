@@ -50,7 +50,8 @@ test('NB-54 init: on test files only, focused-tests counts a test marked only an
   const { status, stdout } = cli(repo, ['init']);
   assert.equal(status, 0, stdout);
   const ratchets = read(repo, 'noback.json').ratchets;
-  assert.deepEqual(Object.keys(ratchets), ['suppressions', 'skipped-tests', 'focused-tests', 'tests', 'assertions']);
+  // NB-61: with test files, @ts-expect-error has a ratchet of its own that leaves them out.
+  assert.deepEqual(Object.keys(ratchets), ['suppressions', 'expect-error', 'skipped-tests', 'focused-tests', 'tests', 'assertions']);
   assert.deepEqual([ratchets['focused-tests'].type, ratchets['focused-tests'].better, ratchets.assertions.type, ratchets.assertions.better], ['counts', 'lower', 'counts', 'higher']);
   const globs = ratchets.assertions.match.in.filter((glob) => !glob.startsWith('!'));
   assert.deepEqual(globs, ['**/*.test.ts', '**/test_*.py', '**/*_test.go', 'tests/**/*.rs'], 'only the globs that reach a tracked file');

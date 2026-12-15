@@ -78,10 +78,12 @@ test('NB-53 init: a file that also holds dependencies goes under judge only when
   const told = cli(mixed, ['init']);
   assert.equal(told.status, 0, told.stdout);
   const judge = judgeOf(mixed);
-  for (const path of ['Cargo.toml', 'package.json', 'pyproject.toml', 'vite.config.ts']) assert.ok(judge.includes(path), path);
+  // NB-60: a file whose sections can be read is judged by the sections of the tools.
+  for (const path of ['Cargo.toml', 'package.json', 'pyproject.toml']) assert.ok(judge.some((entry) => entry.glob === path && Array.isArray(entry.sections)), path);
+  assert.ok(judge.includes('vite.config.ts'), 'vite.config.ts');
   for (const glob of ['**/jest.config.*', '**/pytest.ini', '**/ruff.toml', '**/vitest.config.*', '**/clippy.toml']) assert.ok(judge.some((entry) => entry.glob === glob), glob);
-  assert.match(told.stdout, /^ {2}pyproject\.toml {3}holds \[tool\.pytest\] and \[tool\.ruff\]: every change to it, a version bump included, needs a record; moving them to pytest\.ini and ruff\.toml avoids that$/m);
-  assert.match(told.stdout, /^ {2}package\.json {3}holds "jest": every change to it, a version bump included, needs a record; moving it to jest\.config\.js avoids that$/m);
+  assert.match(told.stdout, /^ {2}pyproject\.toml {3}holds \[tool\.pytest\] and \[tool\.ruff\]: a change to the sections of the tools needs a record, a version bump does not$/m);
+  assert.match(told.stdout, /^ {2}package\.json {3}holds "jest": a change to the sections of the tools needs a record, a version bump does not$/m);
   assert.match(told.stdout, /^ {2}vite\.config\.ts {3}holds test: every change to it, a version bump included, needs a record; moving it to vitest\.config\.ts avoids that$/m);
 });
 

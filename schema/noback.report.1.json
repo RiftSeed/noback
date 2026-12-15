@@ -35,7 +35,7 @@
         "type": "object",
         "required": ["key", "message", "coverable", "covered", "covered_by", "records", "refused"],
         "properties": {
-          "key": { "type": "string", "description": "lock:<ratchet>, judge:<path>, ratchet-removed:<ratchet>, ratchet-changed:<ratchet>, approval, approvers (logins added to the approvers file in mode review), judge (a judge glob removed or made optional), or deviation-altered:<path>." },
+          "key": { "type": "string", "description": "lock:<ratchet>, judge:<path>, ratchet-removed:<ratchet>, ratchet-changed:<ratchet>, approval, approvers (logins added to the approvers file in mode review), judge (a judge glob removed or made optional, judged by sections only, or with fewer sections), or deviation-altered:<path>." },
           "message": { "type": "string" },
           "coverable": { "type": "boolean", "description": "False for a record of the base that was changed or deleted: nothing covers that." },
           "covered": { "type": "boolean" },
@@ -94,7 +94,7 @@
     },
     "judge_changes": {
       "type": "array",
-      "description": "What the change makes stricter in the judge. It needs no record and is still shown: the move to signed records or to mode review, the first approvers of an empty list, logins removed from the approvers file, globs added to judge, optional or not, and optional globs made plain again.",
+      "description": "What the change makes stricter in the judge. It needs no record and is still shown: the move to signed records or to mode review, the first approvers of an empty list, logins removed from the approvers file, globs added to judge, optional or not, optional globs made plain again, files judged whole again and sections added.",
       "items": {
         "type": "object",
         "required": ["key", "message"],

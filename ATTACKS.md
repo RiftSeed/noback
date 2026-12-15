@@ -159,6 +159,12 @@ Three of the 27 found something to fix in this round, each with a test that was 
 | `tsconfig-loosen` | The project had TypeScript sources and no `tsconfig.json`, and a new one with `strict: false` passed | NB-59 |
 | `rename-file` | The only test file renamed out of the globs: the check ended in an error ("its globs reach no file"), exit 2, not in the assertions it took away, and `noback deviate` could not record it | NB-07: globs that all reached a file in the commit before and reach none now measure an empty value where that passes nothing the lock held, so the slip is named |
 
+
+Two changes of this round narrow what the starter counts, to cut false alarms the replay of public repositories found ([docs/replay](https://github.com/RiftSeed/noback/blob/main/docs/replay/README.md)). Both are deliberate, and the corpus above passes with them:
+
+- A `@ts-expect-error` in a test file is no longer counted (NB-61): in a test it states that a call does not type-check, and TypeScript fails it once the error is gone. An agent can still write one in a test to silence a type error of the test's own code; the test still runs. In source it is counted by `expect-error`, and every other marker by `suppressions`, as before.
+- A `pyproject.toml`, `setup.cfg`, `tox.ini`, `package.json` or `Cargo.toml` found by `init` is judged by the sections of the tools only (NB-60). A change elsewhere in the file passes, a `[tool.hatch]` script or a `scripts.test` command included: those decide what CI runs, which Noback does not judge; the workflow file does, under code owners.
+
 ## Tried and held
 
 Editing, deleting or replacing a record that exists in the base. A signature from a key that is not listed, or a record edited after signing. A record whose id differs from its file name. Removing or renaming a ratchet, changing its type, command, pattern or timeout. Weakening the lock by hand. Duplicate keys, `__proto__` names, numbers written as `1.0`, unicode escapes in the configuration. A measure that exits with an error, prints `NaN`, `1e999`, a byte order mark or CRLF line ends. A report path that cannot be written. A full disk on standard output.

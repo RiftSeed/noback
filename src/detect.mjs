@@ -2,7 +2,8 @@
 // coverage tool is, found by name among the tracked paths. `init` puts each one under the judge by
 // its path, and an optional glob per tool so that one added later is a loosening too (NB-46).
 // A file that also holds dependencies is taken only when it holds the tool's own section, found by a
-// plain text test: judged, every version bump in it would need a record.
+// plain text test. NB-60: it is judged by the sections of the tools, so that a version bump in it
+// needs no record; a file whose sections cannot be read (vite.config.*) is judged whole.
 import { readFileSync } from 'node:fs';
 import { extname, join } from 'node:path';
 import { compileGlob, matchesAny } from './glob.mjs';
@@ -36,21 +37,24 @@ const PYTHON_INI = [
   ['pytest', /^\[(?:tool:)?pytest\]/m, '[pytest]'], ['flake8', /^\[flake8\]/m, '[flake8]'],
   ['mypy', /^\[mypy\b/m, '[mypy]'], ['coverage.py', /^\[coverage:/m, '[coverage:*]'],
 ];
+// `judged`: the sections written in the judge (NB-60), every tool's, so that one added later counts.
 const MIXED = [
   {
     names: ['pyproject.toml'],
+    judged: ['tool.coverage', 'tool.mypy', 'tool.pylint', 'tool.pyright', 'tool.pytest', 'tool.ruff'],
     sections: ['pytest', 'ruff', 'mypy', 'pylint', 'pyright', 'coverage'].map((name) => [
       name === 'coverage' ? 'coverage.py' : name, new RegExp(`^\\[\\[?tool\\.${name}\\b`, 'm'), `[tool.${name}]`,
     ]),
   },
-  { names: ['setup.cfg', 'tox.ini'], sections: PYTHON_INI },
+  { names: ['setup.cfg', 'tox.ini'], judged: ['coverage:', 'flake8', 'mypy', 'pytest', 'tool:pytest'], sections: PYTHON_INI },
   {
     names: ['package.json'],
+    judged: ['c8', 'eslintConfig', 'jest', 'nyc'],
     // An object, not a version: `"jest": "^29.0.0"` among the dependencies is no configuration.
     sections: [['eslintConfig', 'eslint'], ['jest', 'jest'], ['nyc', 'nyc'], ['c8', 'c8']].map(([key, tool]) => [tool, new RegExp(`^\\s*"${key}"\\s*:\\s*\\{`, 'm'), `"${key}"`]),
   },
   { names: ['vite.config.*'], sections: [['vitest', /^\s*test\s*:\s*\{/m, 'test']] },
-  { names: ['Cargo.toml'], sections: [['clippy', /^\[(?:workspace\.)?lints\b/m, '[lints]']] },
+  { names: ['Cargo.toml'], judged: ['lints', 'workspace.lints'], sections: [['clippy', /^\[(?:workspace\.)?lints\b/m, '[lints]']] },
 ];
 
 // NB-55: the test runners of the project, from the files at its root (where the check runs the
@@ -117,8 +121,9 @@ function readText(root, path) {
   }
 }
 
-function mixedNote(path, found) {
+function mixedNote(path, found, judged) {
   const shown = listOf(found.map(([, , section]) => section));
+  if (judged !== undefined) return `holds ${shown}: a change to the sections of the tools needs a record, a version bump does not`;
   const own = found.map(([tool]) => TOOLS[tool].own).filter((file) => file !== undefined)
     .map((file) => (file === 'vitest.config' ? `${file}${extname(path)}` : file));
   const head = `holds ${shown}: every change to it, a version bump included, needs a record`;
@@ -138,14 +143,14 @@ export function detectJudge(root, tracked) {
     if (found.length > 0) tools.add(tool);
     paths.push(...found.map((path) => ({ path, note: null })));
   }
-  for (const { names, sections } of MIXED) {
+  for (const { names, judged, sections } of MIXED) {
     const matchers = byName(names);
     for (const path of own.filter((candidate) => matchesAny(candidate, matchers))) {
       const text = readText(root, path);
       const found = text === null ? [] : sections.filter(([, test]) => test.test(text));
       if (found.length === 0) continue;
       for (const [tool] of found) tools.add(tool);
-      paths.push({ path, note: mixedNote(path, found) });
+      paths.push({ path, note: mixedNote(path, found, judged), ...(judged === undefined ? {} : { sections: judged }) });
     }
   }
   for (const tool of namedTools(root, tracked, own)) tools.add(tool);
