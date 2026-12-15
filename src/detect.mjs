@@ -78,6 +78,34 @@ export function detectRunners(root, tracked) {
   return ['vitest', 'jest', 'pytest', 'go', 'cargo'].filter((runner) => found.has(runner));
 }
 
+// NB-59: a tool the project names without a file of its own: in the dependencies of the package.json
+// at the root, by its test files (detectRunners), or TypeScript by its sources. Its configuration added
+// later would change how strict it is, so its optional globs are written all the same.
+// 15 Dec 2026, attack corpus (vitest-exclude, tsconfig-loosen): a new vitest.config.ts that loaded no
+// test, and a new tsconfig.json that turned strict off, passed where vitest was named only in
+// package.json and the TypeScript sources had no tsconfig.
+const DEPENDENCY_TOOLS = { eslint: 'eslint', typescript: 'typescript', vitest: 'vitest', jest: 'jest', '@biomejs/biome': 'biome' };
+const TYPESCRIPT_SOURCE = /\.(?:ts|tsx|mts|cts)$/;
+const DECLARATIONS = /\.d\.(?:ts|mts|cts)$/;
+
+function namedTools(root, tracked, own) {
+  const named = new Set(detectRunners(root, tracked).filter((runner) => Object.hasOwn(TOOLS, runner)));
+  if (tracked.includes('package.json')) {
+    let manifest = null;
+    try {
+      manifest = JSON.parse(readText(root, 'package.json') ?? 'null');
+    } catch {
+      manifest = null;
+    }
+    for (const field of ['dependencies', 'devDependencies']) {
+      const listed = manifest !== null && typeof manifest === 'object' && manifest[field] !== null && typeof manifest[field] === 'object' ? Object.keys(manifest[field]) : [];
+      for (const name of listed) if (Object.hasOwn(DEPENDENCY_TOOLS, name)) named.add(DEPENDENCY_TOOLS[name]);
+    }
+  }
+  if (own.some((path) => TYPESCRIPT_SOURCE.test(path) && !DECLARATIONS.test(path))) named.add('typescript');
+  return named;
+}
+
 const byName = (names) => names.map((name) => compileGlob(`**/${name}`));
 const listOf = (items) => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`);
 
@@ -120,6 +148,7 @@ export function detectJudge(root, tracked) {
       paths.push({ path, note: mixedNote(path, found) });
     }
   }
+  for (const tool of namedTools(root, tracked, own)) tools.add(tool);
   const vendored = tracked.filter((path) => matchesAny(path, VENDORED));
   const optional = [];
   const skipped = [];

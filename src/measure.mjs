@@ -44,8 +44,9 @@ function realRoots(root) {
 }
 
 // The value, and what a `match` reached and did not search: submodules (NB-07) and links to directories (NB-31).
-export function measureDetailed(name, ratchet, root, settled = []) {
-  if (ratchet.match) return matchFiles(name, ratchet, root, settled);
+// `held` is the lock entry and the commit before the change, for a match whose files all left (NB-07).
+export function measureDetailed(name, ratchet, root, settled = [], held = {}) {
+  if (ratchet.match) return matchFiles(name, ratchet, root, settled, held);
   const stdout = runCommand(name, ratchet, root);
   try {
     const value = ratchet.format ? parseFormat(ratchet.format, stdout, root, realRoots(root)) : parseValue(ratchet.type, stdout);

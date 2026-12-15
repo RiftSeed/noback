@@ -7,6 +7,7 @@ import { compileGlob, matchesAny } from './glob.mjs';
 import { blobsOf, listAt, listTrackedEntries } from './git.mjs';
 import { underRoot } from './paths.mjs';
 import { countsFromEntries } from './values.mjs';
+import { isPlainObject } from './util.mjs';
 
 const WORKER = fileURLToPath(new URL('./match-worker.mjs', import.meta.url));
 const MAX_BUFFER = 256 * 1024 * 1024;
@@ -84,7 +85,24 @@ export const NOTHING_REACHED = 'its globs reach no file, so nothing was measured
 // `settled` are the globs that reached a file when the rule was last accepted: the base holds them,
 // or the lock was written with them. One of those may reach nothing now, when its last file was
 // deleted, and that is told in a note. A glob that is new must reach a file, or it is a typo.
-export function matchFiles(name, ratchet, root, settled = []) {
+// 15 Dec 2026, attack corpus (rename-file): the only test file renamed so that no glob reached it
+// ended in an error, not in the assertions it took away. Globs that are all settled, that each reached
+// a file in the commit before the change (the base, or HEAD locally) and reach none now, measure an
+// empty value where empty passes nothing the lock held: on a ratchet that may only grow, where it is
+// the worst value and is judged as a slip, and on one that may only fall whose lock holds nothing.
+// A lock that holds findings, a glob that never reached a file, or no commit to look in keep the error.
+function isEmptied(ratchet, asked, idle, settled, { root, lockRaw, before }) {
+  const holdsNothing = lockRaw === 0 || (isPlainObject(lockRaw) && Object.keys(lockRaw).length === 0);
+  if (before === null || !(ratchet.better === 'higher' || holdsNothing)) return false;
+  if (idle.length !== asked.length || !idle.every((glob) => settled.includes(glob))) return false;
+  const paths = listAt(root, before).map((entry) => entry.path);
+  return idle.every((glob) => {
+    const matcher = compileGlob(glob);
+    return paths.some((path) => matcher.test(path));
+  });
+}
+
+export function matchFiles(name, ratchet, root, settled = [], { lockRaw, before = null } = {}) {
   // A glob that starts with `!` leaves out what it matches, wherever it stands in the list.
   const asked = ratchet.match.in.filter((glob) => !glob.startsWith('!'));
   const wanted = asked.map(compileGlob);
@@ -104,7 +122,7 @@ export function matchFiles(name, ratchet, root, settled = []) {
   const linkedDirectories = reached.filter((file) => file.real === LINKED_DIRECTORY).map((file) => file.rel);
   const found = reached.filter((file) => Buffer.isBuffer(file.real));
   // A glob that reaches nothing is a typo or a moved directory: it must not read as "zero matches".
-  if (found.length === 0) fail(`ratchet "${name}": ${NOTHING_REACHED}`);
+  if (found.length === 0 && !isEmptied(ratchet, asked, idle, settled, { root, lockRaw, before })) fail(`ratchet "${name}": ${NOTHING_REACHED}`);
   const counts = countAll(name, ratchet, root, found.map((file) => file.real));
   const entries = found.map((file, index) => [file.rel, counts[index]]);
   const value = ratchet.type === 'number' ? entries.reduce((sum, [, count]) => sum + count, 0) : countsFromEntries(entries);

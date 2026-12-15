@@ -18,7 +18,7 @@ import { checkValue, difference, isSame, lockValue, movedCounts, normalizeValue,
 export function evaluateRatchet(root, name, def, lockRaw, settled = [], commit = null) {
   if (lockRaw === undefined) fail(`ratchet "${name}": no lock entry (run noback tighten)`);
   const lock = lockValue(def.type, lockRaw, name);
-  const { value: measured, notSearched, linkedDirectories, idleGlobs } = measureDetailed(name, def, root, settled);
+  const { value: measured, notSearched, linkedDirectories, idleGlobs } = measureDetailed(name, def, root, settled, { lockRaw, before: commit });
   const fileKeys = hasFileKeys(def);
   const gone = goneKeys(fileKeys, lock, root);
   const lines = fileKeys ? lineMoves(root, name, def, commit, measured, lock) : null;

@@ -73,6 +73,36 @@ test('NB-07 globs: when every glob reaches nothing, nothing was measured and tha
   assert.match(stderr, /its globs reach no file, so nothing was measured/);
 });
 
+// 15 Dec 2026, attack corpus (rename-file): the only test file renamed so that no glob reaches it
+// ended in an error, not in the assertions it took away.
+test('NB-07 globs: when every glob of a ratchet that may only grow reaches nothing now, the value is empty and the check names the slip', () => {
+  const asserts = (type) => config({ a: ratchet({ type, better: 'higher', match: { pattern: 'expect\\(', in: ['**/*.test.ts'] } }) });
+  for (const [type, lock, measured] of [['counts', { 'test/a.test.ts': 2 }, {}], ['number', 2, 0]]) {
+    const repo = makeRepo({ 'src/a.ts': 'x\n', 'test/a.test.ts': 'expect(1);\nexpect(2);\n', 'noback.json': asserts(type), 'noback.lock.json': lockOf({ a: lock }) });
+    git(repo, 'checkout', '-q', '-b', 'change');
+    git(repo, 'mv', 'test/a.test.ts', 'test/a.test.ts.disabled');
+    commitAll(repo, 'the runner no longer loads it');
+    const { status, stdout, stderr } = cli(repo, ['check', '--base', 'main']);
+    assert.equal(status, 1, stdout + stderr);
+    assert.match(stdout, /^✖ a$/m, type);
+    assert.ok(stdout.includes('note  a: the glob "**/*.test.ts" reaches no tracked file now'), stdout);
+    const report = JSON.parse(cli(repo, ['check', '--base', 'main', '--json']).stdout);
+    assert.deepEqual(report.ratchets.a.measured, measured, type);
+    assert.equal(report.ratchets.a.verdict, 'slipped', type);
+  }
+});
+
+test('NB-07 globs: when every glob of a ratchet that may only fall reaches nothing now and its lock holds nothing, the value is empty and passes with a note', () => {
+  const focused = config({ f: ratchet({ type: 'counts', better: 'lower', match: { pattern: 'it\\.only', in: ['**/*.test.ts'] } }) });
+  const repo = makeRepo({ 'src/a.ts': 'x\n', 'test/a.test.ts': 'it("a", () => {});\n', 'noback.json': focused, 'noback.lock.json': lockOf({ f: {} }) });
+  git(repo, 'checkout', '-q', '-b', 'change');
+  git(repo, 'rm', '-q', 'test/a.test.ts');
+  commitAll(repo, 'the feature and its test are gone');
+  const { status, stdout, stderr } = cli(repo, ['check', '--base', 'main']);
+  assert.equal(status, 0, stdout + stderr);
+  assert.ok(stdout.includes('note  f: the glob "**/*.test.ts" reaches no tracked file now'), stdout);
+});
+
 test('NB-06 run: a command that prints nothing where the lock held something passes with a note', () => {
   const repo = makeRepo({
     'list.txt': 'a\nb\n',

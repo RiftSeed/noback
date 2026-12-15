@@ -63,7 +63,9 @@ test('NB-53 init: a file that also holds dependencies goes under judge only when
   });
   const quiet = cli(plain, ['init']);
   assert.equal(quiet.status, 0, quiet.stdout);
-  assert.deepEqual(judgeOf(plain), []);
+  // NB-59: jest is named among the dependencies and vite.config.ts is TypeScript, so a configuration
+  // of their own added later is judged; no file is.
+  assert.deepEqual(judgeOf(plain), [optional('**/jest.config.*'), optional('**/jsconfig.json'), optional('**/tsconfig*.json')]);
   assert.match(quiet.stdout, /^judge: no configuration of a linter, a type checker, a test runner or coverage found; list yours under "judge" in noback\.json$/m);
 
   const mixed = makeRepo({
@@ -94,4 +96,38 @@ test('NB-53 init: vendored configurations are not judged, and an optional glob t
   assert.equal(status, 0, stdout);
   assert.deepEqual(judgeOf(repo), ['eslint.config.js', optional('**/eslint.config.*')]);
   assert.match(stdout, /not written: \*\*\/\.eslintrc\* \(it reaches vendor\/lib\/\.eslintrc\.json, vendored code\)/);
+});
+
+// 15 Dec 2026, attack corpus (vitest-exclude, tsconfig-loosen): in a project that named vitest only
+// in package.json and had TypeScript files but no tsconfig, a new vitest.config.ts that loads no test
+// and a new tsconfig.json that turns strict off both passed.
+test('NB-59 init: a tool the project names without a configuration file of its own gets its optional globs, so that one added later is a loosening', () => {
+  const repo = makeRepo({
+    'package.json': '{\n  "name": "a",\n  "devDependencies": { "vitest": "^3.2.0", "typescript": "^5.6.0", "eslint": "^9.0.0", "@biomejs/biome": "^1.9.0", "c8": "^9.0.0" }\n}\n',
+    'src/a.ts': 'export const a = 1;\n',
+    'src/a.test.ts': 'test("a", () => {\n  expect(1).toBe(1);\n});\n',
+    'tests/test_b.py': 'def test_b():\n    assert True\n',
+  });
+  const { status, stdout } = cli(repo, ['init', '--approver', 'alice']);
+  assert.equal(status, 0, stdout);
+  assert.deepEqual(judgeOf(repo), [
+    optional('**/.eslintrc*'), optional('**/biome.json*'), optional('**/eslint.config.*'), optional('**/jsconfig.json'),
+    optional('**/pytest.ini'), optional('**/tsconfig*.json'), optional('**/vitest.config.*'), optional('**/vitest.workspace.*'),
+  ]);
+  assert.match(stdout, /^judge: no configuration of a linter, a type checker, a test runner or coverage found; list yours under "judge" in noback\.json\n {2}optional, for one added later: \*\*\/\.eslintrc\*, /m);
+  commitAll(repo, 'hold quality with noback');
+  for (const [path, text] of [['vitest.config.ts', "export default { test: { exclude: ['src/**'] } };\n"], ['tsconfig.json', '{ "compilerOptions": { "strict": false } }\n']]) {
+    git(repo, 'checkout', '-q', '-B', 'change', 'main');
+    write(repo, path, text);
+    commitAll(repo, `add ${path}`);
+    const added = cli(repo, ['check', '--base', 'main']);
+    assert.equal(added.status, 1, added.stdout);
+    assert.ok(added.stdout.includes(`judge file added: ${path}`), added.stdout);
+  }
+  const typescriptOnly = makeRepo({ 'src/a.ts': 'export const a = 1;\n' });
+  assert.equal(cli(typescriptOnly, ['init']).status, 0);
+  assert.deepEqual(judgeOf(typescriptOnly), [optional('**/jsconfig.json'), optional('**/tsconfig*.json')]);
+  const declarationsOnly = makeRepo({ 'src/a.js': 'x\n', 'types/a.d.ts': 'export declare const a: number;\n' });
+  assert.equal(cli(declarationsOnly, ['init']).status, 0);
+  assert.deepEqual(judgeOf(declarationsOnly), [], 'type declarations next to JavaScript are no TypeScript project');
 });

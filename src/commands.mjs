@@ -98,7 +98,7 @@ export function runTighten(io) {
   const names = Object.keys(config.ratchets);
   // A ratchet that has a lock entry was measured with its globs before: one of them may reach nothing now.
   const settled = (name) => (lockEntry(lock, name) === undefined ? [] : globsOf(config.ratchets[name]));
-  const detailed = names.map((name) => measureDetailed(name, config.ratchets[name], root, settled(name)));
+  const detailed = names.map((name) => measureDetailed(name, config.ratchets[name], root, settled(name), { lockRaw: lockEntry(lock, name), before: headCommit(root) }));
   const measured = detailed.map((detail) => detail.value);
   const ratchets = { ...lock.ratchets };
   const lines = [];
@@ -153,9 +153,8 @@ function initLogins(options) {
 
 // NB-53: what init put under the judge, and why a file that holds dependencies is there.
 function judgeLines(found) {
-  if (found.paths.length === 0) return [NO_JUDGE];
   return [
-    JUDGE_HEAD,
+    found.paths.length === 0 ? NO_JUDGE : JUDGE_HEAD,
     ...found.paths.map(({ path, note }) => `  ${esc(path)}${note === null ? '' : `   ${note}`}`),
     ...(found.optional.length > 0 ? [`  optional, for one added later: ${found.optional.map(esc).join(', ')}`] : []),
     ...found.skipped.map(({ glob, reaches }) => `  not written: ${esc(glob)} (it reaches ${esc(reaches)}, vendored code)`),
