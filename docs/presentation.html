@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Noback, the presentation</title>
-<meta name="description" content="What Noback is and how it works: a ratchet for CI that keeps what got better from going back, for people and for AI agents.">
+<meta name="description" content="What Noback is, why it matters now that AI agents write code, how it works and what it costs to adopt: for managers and engineers.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&family=Instrument+Sans:wght@500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
@@ -67,14 +67,6 @@ figcaption{margin-top:1cqw;color:var(--muto);font-size:clamp(12px,1.15cqw,16px)}
 .titolo .tag{display:flex;flex-wrap:wrap;gap:1.2cqw 2.4cqw;color:var(--muto);font:clamp(12px,1.2cqw,17px) var(--mono)}
 .titolo .ratchet{position:absolute;right:6cqw;top:50%;transform:translateY(-50%);width:27cqw}
 
-/* Three shapes, three levels */
-.trio{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0;border-top:1px solid var(--riga);margin-top:auto}
-.trio>div{padding:2.2cqw 2.4cqw 0 0;margin-right:2.4cqw;border-right:1px solid var(--riga)}
-.trio>div:last-child{border-right:0;margin-right:0}
-.trio .k{font:500 clamp(14px,1.5cqw,21px) var(--mono);color:var(--acqua);display:block;margin-bottom:1cqw}
-.trio p{font-size:clamp(14px,1.4cqw,20px)}
-.trio .ex{color:var(--muto)}
-
 /* Numbers */
 .big{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:2.6cqw;margin:1cqw 0 3.4cqw}
 .big b{display:block;font:600 clamp(34px,6.2cqw,88px)/1 var(--titoli);letter-spacing:-.03em;color:var(--ink)}
@@ -112,8 +104,6 @@ svg text{font-family:var(--corpo)}
   .pad{padding:56px 20px 64px}
   .brand{left:20px;bottom:18px}.num{right:20px;bottom:18px}
   .cols,.cols.w{grid-template-columns:minmax(0,1fr);gap:24px}
-  .trio{grid-template-columns:minmax(0,1fr);margin-top:24px}
-  .trio>div{border-right:0;margin-right:0;border-bottom:1px solid var(--riga);padding:16px 0}
   .big{grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
   .replay{grid-template-columns:minmax(0,1fr);margin-top:24px}
   .replay .n{flex-wrap:wrap;gap:20px}
@@ -132,6 +122,120 @@ svg text{font-family:var(--corpo)}
   .slide{width:1280px;border:0;border-radius:0}
   body{print-color-adjust:exact;-webkit-print-color-adjust:exact}
 }
+/* Version 2: storyline for a mixed audience. Action titles, one idea per slide, technical detail
+   kept to the slides that say so. */
+h2{font-size:clamp(22px,2.85cqw,42px);line-height:1.12;max-width:52ch;margin-bottom:1.8cqw}
+.part{font:500 clamp(12px,1.15cqw,16px) var(--mono);color:var(--acqua);margin-bottom:1.1cqw;letter-spacing:.02em}
+.part.t{color:var(--muto)}
+dfn{font-style:normal;color:var(--ink);font-weight:600;border-bottom:1px dashed rgba(94,234,212,.6)}
+.lead{font-size:clamp(16px,1.8cqw,26px);max-width:60ch;margin-bottom:1.4cqw}
+.piede{margin:auto 0 0;padding-top:1.4cqw;font-size:clamp(13px,1.28cqw,18px);color:var(--muto);max-width:none}
+.nota{font-size:clamp(13px,1.25cqw,17px);color:var(--muto)}
+.nota code{overflow-wrap:anywhere}
+.titolo .intro{font-size:clamp(15px,1.6cqw,22px);max-width:44ch;margin-bottom:2.4cqw}
+
+.sommario{display:grid;border-top:1px solid var(--riga)}
+.sommario>div{display:grid;grid-template-columns:14cqw minmax(0,1fr) 4cqw;gap:2cqw;padding:1.05cqw 0;border-bottom:1px solid var(--riga);align-items:baseline}
+.sommario b{font:600 clamp(15px,1.5cqw,21px) var(--titoli);color:var(--ink)}
+.sommario p{margin:0;font-size:clamp(14px,1.36cqw,19px);max-width:none;line-height:1.45}
+.sommario i{font:normal 500 clamp(11px,1.05cqw,14px) var(--mono);color:var(--muto);text-align:right}
+
+.carte{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1.8cqw;margin:.6cqw 0 1.8cqw}
+.carte>div{background:var(--fondo);border:1px solid var(--riga);border-radius:14px;padding:1.6cqw 1.8cqw;display:flex;flex-direction:column;gap:1.1cqw}
+.carte h3{font-size:clamp(15px,1.5cqw,21px);margin:0}
+.carte code{display:block;font-size:clamp(11px,1.1cqw,15px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+code.r{color:var(--corallo)}
+.verde{margin-top:auto;font:500 clamp(12px,1.15cqw,16px) var(--mono);color:var(--acqua)}
+.barra{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:2.4cqw;border-top:1px solid var(--riga);border-bottom:1px solid var(--riga);padding:1.3cqw 0}
+.barra div{font-size:clamp(14px,1.5cqw,21px);color:var(--testo);line-height:1.4}
+.barra b{color:var(--ink);font-weight:600}.barra b.r{color:var(--corallo)}
+
+.bivio{display:grid;gap:1.6cqw}
+.compito{background:var(--fondo2);border:1px solid var(--riga);border-radius:12px;padding:1.2cqw 1.6cqw;font:600 clamp(15px,1.5cqw,21px) var(--titoli);text-align:center}
+.rami{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:1.8cqw}
+.ramo{display:grid;gap:1cqw;align-content:start}
+.ramo::before{content:"↓";text-align:center;color:var(--muto);font-size:clamp(16px,1.8cqw,26px);line-height:1}
+.via{text-align:center;font-size:clamp(14px,1.45cqw,20px);color:var(--ink);min-height:2.9em;display:grid;place-items:center}
+.esito{display:grid;gap:.5cqw;background:var(--fondo);border:1px solid var(--riga);border-radius:12px;padding:1.3cqw 1.5cqw;text-align:center}
+.esito b{color:var(--acqua);font:500 clamp(13px,1.3cqw,18px) var(--mono)}
+.esito>span{font:600 clamp(15px,1.5cqw,21px) var(--titoli)}
+
+.passi{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1.6cqw 2.6cqw}
+.passo{border-top:2px solid var(--acqua);padding-top:1.3cqw}
+.passo i,.tappe i{font:normal 500 clamp(12px,1.2cqw,16px) var(--mono);color:var(--acqua);display:block;margin-bottom:.6cqw}
+.passo p{font-size:clamp(14px,1.42cqw,20px)}
+.esiti{grid-column:1/-1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1.6cqw 2.6cqw}
+.esiti>div{border:1px solid var(--riga);border-left:4px solid;border-radius:10px;padding:1.1cqw 1.4cqw;display:grid;gap:.3cqw;font-size:clamp(13px,1.3cqw,18px);color:var(--testo);line-height:1.4}
+.esiti b{color:var(--ink);font:600 clamp(14px,1.4cqw,19px) var(--titoli)}
+.esiti .ok{border-left-color:var(--acqua)}.esiti .ko{border-left-color:var(--corallo)}.esiti .er{border-left-color:var(--ambra)}
+
+.fonti{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:1.2cqw}
+.fonte{border:1px solid var(--riga);border-radius:12px;padding:1.2cqw 1.4cqw;background:var(--fondo);display:grid;gap:.4cqw;align-content:start}
+.fonte b{font:600 clamp(14px,1.4cqw,19px)/1.3 var(--titoli)}
+.fonte>span{font-size:clamp(12px,1.2cqw,16px);color:var(--muto);line-height:1.4}
+.fonte.base{border-color:rgba(94,234,212,.5)}
+.freccia{grid-column:1/-1;text-align:center;color:var(--muto);font-size:clamp(16px,1.8cqw,26px);line-height:1}
+.fonte.check{grid-column:1/-1;border-color:var(--acqua);background:rgba(94,234,212,.06)}
+.striscia{margin-top:auto;display:grid;grid-template-columns:15cqw minmax(0,1fr);gap:2cqw;border-top:1px solid var(--riga);padding-top:1.5cqw}
+.striscia b{font:600 clamp(14px,1.4cqw,19px)/1.3 var(--titoli);color:var(--ink)}
+.striscia>span{font-size:clamp(13px,1.3cqw,18px);color:var(--testo);line-height:1.5}
+
+.scheda{margin:0;background:var(--fondo);border:1px solid var(--riga);border-radius:14px;padding:.8cqw 1.8cqw;display:grid}
+.scheda>div{display:grid;grid-template-columns:9cqw minmax(0,1fr);gap:1.2cqw;padding:.75cqw 0;border-bottom:1px solid var(--riga)}
+.scheda>div:last-child{border-bottom:0}
+.scheda dt{color:var(--muto);font-size:clamp(13px,1.25cqw,17px)}
+.scheda dd{margin:0;color:var(--ink);font-size:clamp(14px,1.38cqw,19px);line-height:1.4}
+
+.gov{display:grid;gap:.8cqw}
+.scala{font:500 clamp(12px,1.15cqw,16px) var(--mono);color:var(--muto)}
+.scala::before{content:"↓ ";color:var(--acqua)}
+.gov td:first-child{white-space:normal;width:15%}
+.gov td:nth-child(2){width:24%}
+
+.colonna h3{margin-bottom:1.3cqw}
+.colonna.si h3{color:var(--acqua)}.colonna.no h3{color:var(--muto)}
+.list.m li::before{background:var(--muto)}
+
+.uscite td:first-child{font:600 clamp(18px,2cqw,28px) var(--mono);width:5cqw}
+.uscite td.v{color:var(--acqua)}.uscite td.r{color:var(--corallo)}.uscite td.a{color:var(--ambra)}
+.cols.w2{grid-template-columns:minmax(0,7fr) minmax(0,5fr)}
+.tecnica pre{font-size:clamp(11px,1.08cqw,16px);line-height:1.5}
+
+.replay{grid-template-columns:auto minmax(0,1fr);align-items:center}
+.replay p{font-size:clamp(14px,1.4cqw,19px)}
+
+.limiti td:first-child{white-space:normal;width:44%}
+.limiti td{font-size:clamp(14px,1.4cqw,19px)}
+.limiti td.muto{color:var(--muto)}
+
+.tappe{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2.6cqw;margin:.6cqw 0 2cqw;position:relative}
+.tappe::before{content:"";position:absolute;left:1.4cqw;right:1.4cqw;top:1.4cqw;height:2px;background:var(--riga)}
+.tappe>div{position:relative}
+.tappe i{width:2.8cqw;height:2.8cqw;min-width:28px;min-height:28px;border-radius:50%;background:var(--bg);border:2px solid var(--acqua);display:grid;place-items:center;margin-bottom:1.2cqw}
+.tappe p{font-size:clamp(14px,1.42cqw,20px)}
+
+@media (max-width:760px),(max-aspect-ratio:1/1){
+  .sommario>div{grid-template-columns:minmax(0,1fr);gap:6px;padding:14px 0}
+  .sommario i{text-align:left}
+  .carte,.barra,.rami,.passi,.esiti,.tappe{grid-template-columns:minmax(0,1fr);gap:16px}
+  .carte code{white-space:normal}
+  .tappe::before{display:none}
+  .fonti{grid-template-columns:minmax(0,1fr)}
+  .striscia{grid-template-columns:minmax(0,1fr);gap:8px;margin-top:24px}
+  .scheda>div{grid-template-columns:96px minmax(0,1fr)}
+  .gov th:nth-child(3),.gov td:nth-child(3){display:none}
+  .gov td:first-child,.gov td:nth-child(2){width:auto}
+  .uscite td:first-child{width:48px}
+  .limiti td:first-child{width:auto}
+  .piede{margin-top:20px}
+  .via{min-height:0}
+  .replay{grid-template-columns:minmax(0,1fr)}
+  .cols.w2{grid-template-columns:minmax(0,1fr)}
+  h2{margin-bottom:16px}
+  .uscite{table-layout:fixed}
+  .uscite th,.uscite td{padding-right:10px;overflow-wrap:anywhere}
+}
+
 </style>
 </head>
 <body>
@@ -146,12 +250,13 @@ svg text{font-family:var(--corpo)}
 
 <main>
 
-<!-- 1 -->
+<!-- 1 Title -->
 <section class="stage"><div class="slide titolo"><div class="pad">
   <div class="eyebrow">RiftSeed · open source · MIT</div>
   <h1>Noback</h1>
   <p class="sub"><span lang="en">What got better does not go back.</span><span lang="it">Ciò che è migliorato non torna indietro.</span></p>
-  <div class="tag"><span lang="en">A ratchet for CI, for people and for AI agents</span><span lang="it">Un cricchetto per la CI, per persone e agenti di AI</span><span>github.com/RiftSeed/noback</span></div>
+  <p class="intro"><span lang="en">An open-source tool that keeps the quality measures a team chooses from getting worse without a written decision. For teams of people and AI agents.</span><span lang="it">Uno strumento open source che impedisce alle misure di qualità scelte dal team di peggiorare senza una decisione scritta. Per team di persone e di agenti di IA.</span></p>
+  <div class="tag"><span>github.com/RiftSeed/noback</span></div>
   <svg class="ratchet" viewBox="0 0 400 300" role="img" aria-label="A line that steps down and cannot climb back">
     <path d="M20 40H110V110H200V180H290V250H380" fill="none" stroke="#5eead4" stroke-width="3" stroke-linejoin="round"/>
     <path d="M20 40H110V110H200V180H290V250H380V290H20Z" fill="rgba(94,234,212,.06)"/>
@@ -161,304 +266,275 @@ svg text{font-family:var(--corpo)}
   </svg>
 </div><div class="brand" data-mark>RiftSeed</div><div class="num">01</div></div></section>
 
-<!-- 2 -->
+<!-- 2 Executive summary -->
 <section class="stage"><div class="slide"><div class="pad">
-  <h2><span lang="en">Green CI has more than one road</span><span lang="it">Una CI verde ha più di una strada</span></h2>
-  <div class="cols w">
-    <div>
-      <p class="lead"><span lang="en">A coding agent asked to make the checks pass can fix the code. It can also take a shorter road.</span><span lang="it">Un agente di AI a cui si chiede di far passare i controlli può correggere il codice. Può anche prendere una strada più corta.</span></p>
-      <p><span lang="en">Each of those changes is small, passes review on a busy day, and leaves the project a little weaker. People do the same under a deadline. The result is a slow drift that nobody decided.</span><span lang="it">Ognuna di queste modifiche è piccola, passa la revisione in un giorno pieno e lascia il progetto un po' più debole. Le persone fanno lo stesso sotto scadenza. Il risultato è una deriva lenta che nessuno ha deciso.</span></p>
-    </div>
-    <figure style="margin:0">
-<pre><span class="c"><span lang="en"># delete the failing test</span><span lang="it"># cancellare il test che fallisce</span></span>
-<span class="r">- test('totals round to cents', () =&gt; {</span>
-
-<span class="c"><span lang="en"># silence the warning</span><span lang="it"># zittire l'avviso</span></span>
-<span class="r">+ // @ts-expect-error</span>
-  const total = price * quantity
-
-<span class="c"><span lang="en"># lower the bar</span><span lang="it"># abbassare la soglia</span></span>
-<span class="r">- coverage: 80</span>
-<span class="r">+ coverage: 70</span></pre>
-      <figcaption><span lang="en">Three shortcuts. Each one makes CI green.</span><span lang="it">Tre scorciatoie. Ognuna rende verde la CI.</span></figcaption>
-    </figure>
+  <div class="part"><span lang="en">In one page</span><span lang="it">In una pagina</span></div>
+  <h2><span lang="en">Noback keeps the quality measures a team chooses from getting worse without a visible decision</span><span lang="it">Noback impedisce che le misure di qualità scelte peggiorino senza una decisione visibile</span></h2>
+  <div class="sommario">
+    <div><b><span lang="en">The problem</span><span lang="it">Il problema</span></b><p><span lang="en">Software quality is lost through small shortcuts (a test removed, a warning silenced) that pass the automatic checks and leave no record of who accepted them and why.</span><span lang="it">La qualità del software si perde con piccole scorciatoie (un test tolto, un avviso silenziato) che superano i controlli automatici e non lasciano scritto chi le ha accettate e perché.</span></p><i>3</i></div>
+    <div><b><span lang="en">Why now</span><span lang="it">Perché ora</span></b><p><span lang="en">AI coding agents asked to make the checks pass can take the same shortcuts.</span><span lang="it">Gli agenti di IA a cui si chiede di far passare i controlli possono prendere le stesse scorciatoie.</span></p><i>4</i></div>
+    <div><b><span lang="en">The answer</span><span lang="it">La risposta</span></b><p><span lang="en">Noback locks the measures a team chooses: they may improve; getting worse takes a written record with a name and a reason. The rules come from the main branch, so a change cannot weaken them.</span><span lang="it">Noback blocca le misure scelte dal team: possono migliorare; per peggiorare serve una deroga scritta, con nome e motivo. Le regole vengono dal ramo principale, quindi una modifica non può indebolirle.</span></p><i>5-9</i></div>
+    <div><b><span lang="en">The cost</span><span lang="it">Il costo</span></b><p><span lang="en">One command, two files, one step in the automatic checks. No service, no account, no runtime dependency. MIT licence.</span><span lang="it">Un comando, due file, un passo nei controlli automatici. Nessun servizio, nessun account, nessuna dipendenza. Licenza MIT.</span></p><i>10</i></div>
+    <div><b><span lang="en">Trust</span><span lang="it">L'affidabilità</span></b><p><span lang="en">450 tests, 41 requirements each named by a test, 1,046 commits of other projects replayed with no tool error; 82 stopped for a person to judge. Its limits are stated.</span><span lang="it">450 test, 41 requisiti ognuno richiamato da un test, 1.046 commit di altri progetti ripercorsi senza errori dello strumento; 82 fermati perché decida una persona. I limiti sono dichiarati.</span></p><i>12-13</i></div>
   </div>
 </div><div class="brand" data-mark>Noback</div><div class="num">02</div></div></section>
 
-<!-- 3 -->
+<!-- 3 The problem -->
 <section class="stage"><div class="slide"><div class="pad">
-  <h2><span lang="en">A brake that lets only work through</span><span lang="it">Un freno che lascia passare solo il lavoro</span></h2>
+  <div class="part"><span lang="en">The problem</span><span lang="it">Il problema</span></div>
+  <h2><span lang="en">Quality is lost through small shortcuts that pass the checks with no recorded decision</span><span lang="it">La qualità si perde per piccole scorciatoie che superano i controlli senza una decisione registrata</span></h2>
+  <p class="lead"><span lang="en">Every code change goes through automatic checks (<dfn>CI</dfn>, continuous integration). When a check fails there are two roads: fix the code, or remove what fails.</span><span lang="it">Ogni modifica al codice passa da controlli automatici (la <dfn>CI</dfn>, integrazione continua). Quando un controllo fallisce ci sono due strade: correggere il codice, oppure togliere ciò che fallisce.</span></p>
+  <div class="carte">
+    <div><h3><span lang="en">The failing test is deleted</span><span lang="it">Il test che fallisce viene cancellato</span></h3><code class="r">- test('totals round to cents', ...)</code><span class="verde">✔ <span lang="en">checks green</span><span lang="it">controlli verdi</span></span></div>
+    <div><h3><span lang="en">The warning is silenced with a comment</span><span lang="it">L'avviso viene silenziato con un commento</span></h3><code class="r">+ // @ts-expect-error</code><span class="verde">✔ <span lang="en">checks green</span><span lang="it">controlli verdi</span></span></div>
+    <div><h3><span lang="en">The test is switched off</span><span lang="it">Il test viene disattivato</span></h3><code class="r">+ test.skip('totals round ...')</code><span class="verde">✔ <span lang="en">checks green</span><span lang="it">controlli verdi</span></span></div>
+  </div>
+  <div class="barra">
+    <div><span lang="en">What the project history keeps: <b>a green check.</b></span><span lang="it">Cosa resta nella storia del progetto: <b>un controllo verde.</b></span></div>
+    <div><span lang="en">What it lacks: <b class="r">who accepted the step back, and why.</b></span><span lang="it">Cosa manca: <b class="r">chi ha accettato il passo indietro, e perché.</b></span></div>
+  </div>
+  <p class="piede"><span lang="en">Each one is small and passes review on a busy day. People do the same under a deadline. The result is a slow drift that nobody decided.</span><span lang="it">Ognuna è piccola e passa la revisione in una giornata piena. Le persone lo fanno sotto scadenza. Il risultato è una deriva lenta che nessuno ha deciso.</span></p>
+</div><div class="brand" data-mark>Noback</div><div class="num">03</div></div></section>
+
+<!-- 4 Why now -->
+<section class="stage"><div class="slide"><div class="pad">
+  <h2><span lang="en">AI coding agents raise the stakes: the check rewards green, whichever road leads there</span><span lang="it">Con gli agenti di IA il rischio cresce: il controllo premia il verde, qualunque strada porti lì</span></h2>
+  <div class="cols w">
+    <ul class="list">
+      <li><span lang="en">An agent is given a task: make the checks pass.</span><span lang="it">Un agente riceve un compito: far passare i controlli.</span></li>
+      <li><span lang="en">Fixing the code and removing what fails give the same visible result.</span><span lang="it">Correggere il codice e togliere ciò che fallisce danno lo stesso risultato visibile.</span></li>
+      <li><span lang="en">The reviewer sees one small line, on a busy day.</span><span lang="it">Chi rivede vede una riga piccola, in una giornata piena.</span></li>
+      <li><span><b><span lang="en">What is needed is a check that does not depend on the reviewer's attention.</span><span lang="it">Serve un controllo che non dipenda dall'attenzione di chi rivede.</span></b></span></li>
+    </ul>
+    <div class="bivio">
+      <div class="compito"><span lang="en">Task: make the checks pass</span><span lang="it">Compito: far passare i controlli</span></div>
+      <div class="rami">
+        <div class="ramo"><span class="via"><span lang="en">Fix the code</span><span lang="it">Correggere il codice</span></span><span class="esito"><b>✔ <span lang="en">Checks green</span><span lang="it">Controlli verdi</span></b><span class="v"><span lang="en">project stronger</span><span lang="it">progetto più solido</span></span></span></div>
+        <div class="ramo"><span class="via"><span lang="en">Remove or silence what fails</span><span lang="it">Togliere o silenziare ciò che fallisce</span></span><span class="esito"><b>✔ <span lang="en">Checks green</span><span lang="it">Controlli verdi</span></b><span class="r"><span lang="en">project weaker</span><span lang="it">progetto più debole</span></span></span></div>
+      </div>
+    </div>
+  </div>
+  <p class="piede"><span lang="en">People take the same road under a deadline; an agent asked only for green can take it as well.</span><span lang="it">Le persone prendono la stessa strada sotto scadenza; un agente a cui si chiede solo il verde può prenderla allo stesso modo.</span></p>
+</div><div class="brand" data-mark>Noback</div><div class="num">04</div></div></section>
+
+<!-- 5 What Noback does -->
+<section class="stage"><div class="slide"><div class="pad">
+  <div class="part"><span lang="en">The answer</span><span lang="it">La risposta</span></div>
+  <h2><span lang="en">Noback holds the measures a team chooses: they improve freely and worsen only on record</span><span lang="it">Noback tiene ferme le misure scelte: migliorano liberamente, peggiorano solo con una deroga scritta</span></h2>
   <div class="cols">
     <div>
-      <p class="lead"><span lang="en">The screw that moves an aircraft's flaps carries a no-back: the motor drives the surface, the air cannot push it back.</span><span lang="it">La vite che muove i flap di un aereo ha un freno, il no-back: il motore muove la superficie, l'aria non può spingerla indietro.</span></p>
-      <p><span lang="en">Noback does the same for the things a project chooses to measure. Work moves them forward. Pressure does not move them back without a decision that everyone can see.</span><span lang="it">Noback fa lo stesso con ciò che un progetto sceglie di misurare. Il lavoro lo fa avanzare. La pressione non lo riporta indietro senza una decisione che tutti possono vedere.</span></p>
+      <p class="lead"><span lang="en">A <dfn>ratchet</dfn> is a measure with one allowed direction and a written reason. Example: the number of silenced warnings may only go down.</span><span lang="it">Un <dfn>cricchetto</dfn> (ratchet) è una misura con un solo verso consentito e un motivo scritto. Esempio: il numero di avvisi silenziati può solo scendere.</span></p>
+      <p><span lang="en">The value reached is the <dfn>lock</dfn>, written in a file of the project. Each improvement moves the lock forward; a step back stops the check.</span><span lang="it">Il valore raggiunto è il <dfn>blocco</dfn>, scritto in un file del progetto. Ogni miglioramento sposta il blocco in avanti; un passo indietro ferma il controllo.</span></p>
+      <p class="nota"><span lang="en">The name comes from the no-back on the screw that drives an aircraft's flaps: the motor moves the surface, the air cannot push it back.</span><span lang="it">Il nome viene dal no-back della vite che muove i flap di un aereo: il motore muove la superficie, l'aria non può spingerla indietro.</span></p>
     </div>
     <figure style="margin:0">
-      <svg class="diag" viewBox="0 0 520 330" role="img" aria-labelledby="t3">
-        <title id="t3">Silenced warnings over time: each improvement lowers the lock, an attempt to go back above it is stopped</title>
-        <g stroke="rgba(255,255,255,.1)"><line x1="40" y1="290" x2="500" y2="290"/><line x1="40" y1="30" x2="40" y2="290"/></g>
+      <svg class="diag" viewBox="0 0 520 330" role="img" aria-labelledby="t5">
+        <title id="t5">Silenced warnings over time: each improvement lowers the lock, an attempt to go back above it is stopped</title>
+        <g stroke="rgba(255,255,255,.12)"><line x1="40" y1="290" x2="500" y2="290"/><line x1="40" y1="40" x2="40" y2="290"/></g>
         <path d="M40 70H130V130H230V190H330V230H500" fill="none" stroke="#5eead4" stroke-width="2.5" stroke-dasharray="7 6"/>
         <path d="M40 70H120L130 130H220L230 190H320L330 230H500" fill="none" stroke="#f5f5f7" stroke-width="3" stroke-linejoin="round"/>
-        <path d="M395 230L410 150" stroke="#ff7a6b" stroke-width="3" stroke-linecap="round"/>
-        <g stroke="#ff7a6b" stroke-width="3" stroke-linecap="round"><line x1="400" y1="134" x2="420" y2="154"/><line x1="420" y1="134" x2="400" y2="154"/></g>
-        <text x="428" y="132" fill="#ff7a6b" font-size="15" font-weight="500"><tspan lang="en">stopped</tspan><tspan lang="it">fermato</tspan></text>
-        <text x="138" y="122" fill="#5eead4" font-size="14">tighten</text>
-        <text x="44" y="314" fill="#a1a1aa" font-size="14"><tspan lang="en">commits</tspan><tspan lang="it">commit</tspan></text>
-        <text x="50" y="52" fill="#a1a1aa" font-size="14"><tspan lang="en">silenced warnings</tspan><tspan lang="it">avvisi zittiti</tspan></text>
+        <path d="M400 230L410 160" stroke="#ff7a6b" stroke-width="3" stroke-linecap="round"/>
+        <g stroke="#ff7a6b" stroke-width="3" stroke-linecap="round"><line x1="400" y1="140" x2="420" y2="160"/><line x1="420" y1="140" x2="400" y2="160"/></g>
+        <text x="300" y="128" fill="#ff7a6b" font-size="15" font-weight="500"><tspan lang="en">stopped, unless on record</tspan><tspan lang="it">fermato, salvo deroga scritta</tspan></text>
+        <text x="138" y="118" fill="#5eead4" font-size="14"><tspan lang="en">the lock follows</tspan><tspan lang="it">il blocco segue</tspan></text>
+        <text x="44" y="314" fill="#a1a1aa" font-size="14"><tspan lang="en">changes over time</tspan><tspan lang="it">modifiche nel tempo</tspan></text>
+        <text x="48" y="30" fill="#a1a1aa" font-size="14"><tspan lang="en">silenced warnings</tspan><tspan lang="it">avvisi silenziati</tspan></text>
         <g font-size="13"><line x1="300" y1="22" x2="326" y2="22" stroke="#f5f5f7" stroke-width="3"/><text x="334" y="27" fill="#d4d4d8"><tspan lang="en">measured</tspan><tspan lang="it">misurato</tspan></text>
         <line x1="410" y1="22" x2="436" y2="22" stroke="#5eead4" stroke-width="2.5" stroke-dasharray="7 6"/><text x="444" y="27" fill="#d4d4d8"><tspan lang="en">lock</tspan><tspan lang="it">blocco</tspan></text></g>
       </svg>
     </figure>
   </div>
-</div><div class="brand" data-mark>Noback</div><div class="num">03</div></div></section>
-
-<!-- 4 -->
-<section class="stage"><div class="slide"><div class="pad">
-  <h2><span lang="en">A ratchet: a measure, one direction, a reason</span><span lang="it">Un cricchetto: una misura, un verso, un motivo</span></h2>
-  <div class="cols w top">
-    <div>
-      <ul class="list">
-        <li><span><b><span lang="en">A measure.</span><span lang="it">Una misura.</span></b> <span lang="en">A built-in text search that runs no code (<code>match</code>), or any command that prints a value (<code>run</code>).</span><span lang="it">Una ricerca di testo inclusa che non esegue codice (<code>match</code>), oppure un comando qualunque che stampa un valore (<code>run</code>).</span></span></li>
-        <li><span><b><span lang="en">One direction.</span><span lang="it">Un verso.</span></b> <span lang="en"><code>better: lower</code> or <code>higher</code>. The other way is a step back.</span><span lang="it"><code>better: lower</code> oppure <code>higher</code>. L'altro verso è un passo indietro.</span></span></li>
-        <li><span><b><span lang="en">A reason.</span><span lang="it">Un motivo.</span></b> <span lang="en">Every ratchet says <code>why</code>. A rule nobody can explain is the first to be switched off.</span><span lang="it">Ogni cricchetto dice <code>why</code>. Una regola che nessuno sa spiegare è la prima che viene spenta.</span></span></li>
-      </ul>
-      <p style="margin-top:2.2cqw"><span lang="en">The values are locked in <code>noback.lock.json</code>. <code>noback tighten</code> moves a lock only forward.</span><span lang="it">I valori sono bloccati in <code>noback.lock.json</code>. <code>noback tighten</code> sposta un blocco solo in avanti.</span></p>
-    </div>
-<pre><span class="c">// noback.json</span>
-"suppressions": {
-  "type": "counts",
-  "better": "lower",
-  "match": {
-    "pattern": "@ts-expect-error|eslint-disable",
-    "in": ["src/**"]
-  },
-  "why": "A suppression hides a problem
-          instead of fixing it."
-}</pre>
-  </div>
-</div><div class="brand" data-mark>Noback</div><div class="num">04</div></div></section>
-
-<!-- 5 -->
-<section class="stage"><div class="slide"><div class="pad">
-  <h2><span lang="en">Three shapes, one rule</span><span lang="it">Tre forme, una regola sola</span></h2>
-  <p class="lead"><span lang="en">Whatever a command can print can be held. A value has one of three shapes.</span><span lang="it">Tutto ciò che un comando sa stampare si può tenere fermo. Un valore ha una di tre forme.</span></p>
-  <div class="trio">
-    <div><span class="k">number</span><h3><span lang="en">Never past the lock</span><span lang="it">Mai oltre il blocco</span></h3><p class="ex"><span lang="en">The count of tests, a page weight, a coverage percentage.</span><span lang="it">Il numero dei test, il peso di una pagina, una percentuale di copertura.</span></p></div>
-    <div><span class="k">counts</span><h3><span lang="en">Never up, in any file</span><span lang="it">Mai su, in nessun file</span></h3><p class="ex"><span lang="en">Suppressions per file. A problem cannot be moved to another file; a file renamed, merged or split is no slip.</span><span lang="it">Gli avvisi zittiti per file. Un problema non si sposta in un altro file; un file rinominato, unito o diviso non è un passo indietro.</span></p></div>
-    <div><span class="k">set</span><h3><span lang="en">Items go one way only</span><span lang="it">Le voci vanno in un verso solo</span></h3><p class="ex"><span lang="en">The dependencies may only leave, the tests by name may only arrive.</span><span lang="it">Le dipendenze possono solo uscire, i test per nome possono solo arrivare.</span></p></div>
-  </div>
 </div><div class="brand" data-mark>Noback</div><div class="num">05</div></div></section>
 
-<!-- 6 -->
+<!-- 6 How it works -->
 <section class="stage"><div class="slide"><div class="pad">
-  <h2><span lang="en">How a check works</span><span lang="it">Come funziona un controllo</span></h2>
-  <div class="diagwrap grow"><svg class="diag" viewBox="0 0 1100 390" role="img" aria-labelledby="t6" >
-    <title id="t6">The check reads rules, lock and records from the base branch, measures the change, and ends in one of three exit statuses</title>
-    <defs><marker id="f6" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#a1a1aa"/></marker></defs>
-    <g font-size="17">
-      <rect x="10" y="40" width="250" height="132" rx="14" fill="#0e0f12" stroke="rgba(255,255,255,.14)"/>
-      <text x="32" y="78" fill="#f5f5f7" font-size="19" font-weight="600" font-family="Instrument Sans,sans-serif"><tspan lang="en">The base branch</tspan><tspan lang="it">Il ramo di base</tspan></text>
-      <text x="32" y="110" fill="#5eead4" font-family="JetBrains Mono,monospace" font-size="15">noback.json</text>
-      <text x="32" y="134" fill="#5eead4" font-family="JetBrains Mono,monospace" font-size="15">noback.lock.json</text>
-      <text x="32" y="158" fill="#5eead4" font-family="JetBrains Mono,monospace" font-size="15">.noback/deviations/</text>
-      <rect x="10" y="218" width="250" height="110" rx="14" fill="#0e0f12" stroke="rgba(255,255,255,.14)"/>
-      <text x="32" y="256" fill="#f5f5f7" font-size="19" font-weight="600" font-family="Instrument Sans,sans-serif"><tspan lang="en">The change</tspan><tspan lang="it">La modifica</tspan></text>
-      <text x="32" y="286" fill="#a1a1aa"><tspan lang="en">code, tests, and any</tspan><tspan lang="it">codice, test, e ogni</tspan></text>
-      <text x="32" y="310" fill="#a1a1aa"><tspan lang="en">record it brings</tspan><tspan lang="it">deroga che porta</tspan></text>
-      <path d="M262 106C330 106 330 180 388 180" fill="none" stroke="#a1a1aa" stroke-width="2" marker-end="url(#f6)"/>
-      <path d="M262 272C330 272 330 210 388 210" fill="none" stroke="#a1a1aa" stroke-width="2" marker-end="url(#f6)"/>
-      <rect x="392" y="120" width="320" height="150" rx="14" fill="#13151a" stroke="#5eead4" stroke-opacity=".6"/>
-      <text x="416" y="160" fill="#f5f5f7" font-family="JetBrains Mono,monospace" font-size="16">noback check --base main</text>
-      <text x="416" y="196" fill="#d4d4d8"><tspan lang="en">1  text searches, no code run</tspan><tspan lang="it">1  ricerche di testo, nessun codice</tspan></text>
-      <text x="416" y="222" fill="#d4d4d8"><tspan lang="en">2  commands of the base</tspan><tspan lang="it">2  comandi della base</tspan></text>
-      <text x="416" y="248" fill="#d4d4d8"><tspan lang="en">3  compare with the lock</tspan><tspan lang="it">3  confronto con il blocco</tspan></text>
-      <path d="M714 160C770 160 770 82 826 82" fill="none" stroke="#a1a1aa" stroke-width="2" marker-end="url(#f6)"/>
-      <path d="M714 195H826" fill="none" stroke="#a1a1aa" stroke-width="2" marker-end="url(#f6)"/>
-      <path d="M714 230C770 230 770 308 826 308" fill="none" stroke="#a1a1aa" stroke-width="2" marker-end="url(#f6)"/>
-      <rect x="830" y="44" width="260" height="76" rx="14" fill="rgba(94,234,212,.08)" stroke="#5eead4"/>
-      <text x="852" y="76" fill="#5eead4" font-weight="600" font-size="19">0 <tspan lang="en">everything holds</tspan><tspan lang="it">tutto tiene</tspan></text>
-      <text x="852" y="102" fill="#a1a1aa" font-size="15"><tspan lang="en">decisions are shown</tspan><tspan lang="it">le decisioni sono mostrate</tspan></text>
-      <rect x="830" y="157" width="260" height="76" rx="14" fill="rgba(255,122,107,.08)" stroke="#ff7a6b"/>
-      <text x="852" y="189" fill="#ff7a6b" font-weight="600" font-size="19">1 <tspan lang="en">a step back</tspan><tspan lang="it">un passo indietro</tspan></text>
-      <text x="852" y="215" fill="#a1a1aa" font-size="15"><tspan lang="en">or a record is not in order</tspan><tspan lang="it">o una deroga non è in regola</tspan></text>
-      <rect x="830" y="270" width="260" height="76" rx="14" fill="rgba(245,184,74,.08)" stroke="#f5b84a"/>
-      <text x="852" y="302" fill="#f5b84a" font-weight="600" font-size="19">2 <tspan lang="en">an error</tspan><tspan lang="it">un errore</tspan></text>
-      <text x="852" y="328" fill="#a1a1aa" font-size="15"><tspan lang="en">never a pass by accident</tspan><tspan lang="it">mai un via libera per sbaglio</tspan></text>
-    </g>
-  </svg></div>
-  <p style="margin-top:1.6cqw;max-width:none"><span lang="en">The rules, the locked values and the records come from the branch the change merges into, never from the change itself.</span><span lang="it">Regole, valori bloccati e deroghe vengono dal ramo in cui la modifica entra, mai dalla modifica stessa.</span></p>
+  <h2><span lang="en">It works in three steps: choose what to hold, lock today's value, check every change</span><span lang="it">Funziona in tre passi: scegliere cosa tenere, bloccare il valore di oggi, controllare ogni modifica</span></h2>
+  <div class="passi">
+    <div class="passo"><i>1</i><h3><span lang="en">Choose</span><span lang="it">Scegliere</span></h3><p><span lang="en">The team picks the measures and the reason for each. Three come ready: silenced warnings, tests switched off, tests removed.</span><span lang="it">Il team sceglie le misure e il motivo di ciascuna. Tre sono pronte: avvisi silenziati, test disattivati, test tolti.</span></p></div>
+    <div class="passo"><i>2</i><h3><span lang="en">Lock</span><span lang="it">Bloccare</span></h3><p><span lang="en">Today's value is written in a file of the project and is updated only forward.</span><span lang="it">Il valore di oggi è scritto in un file del progetto e si aggiorna solo in avanti.</span></p></div>
+    <div class="passo"><i>3</i><h3><span lang="en">Check</span><span lang="it">Controllare</span></h3><p><span lang="en">On every proposed change the tool measures again and compares.</span><span lang="it">A ogni modifica proposta lo strumento misura di nuovo e confronta.</span></p></div>
+    <p class="nota" style="grid-column:1/-1;margin:.8cqw 0 0"><span lang="en">What the check says, on every change:</span><span lang="it">Cosa dice il controllo, a ogni modifica:</span></p>
+    <div class="esiti">
+      <div class="ok"><b><span lang="en">Everything holds</span><span lang="it">Tutto tiene</span></b><span lang="en">the change passes</span><span lang="it">la modifica passa</span></div>
+      <div class="ko"><b><span lang="en">A step back</span><span lang="it">Un passo indietro</span></b><span lang="en">it stops and says what, where and why</span><span lang="it">si ferma e dice cosa, dove e perché</span></div>
+      <div class="er"><b><span lang="en">An error</span><span lang="it">Un errore</span></b><span lang="en">it stops anyway, never a pass by accident</span><span lang="it">si ferma comunque, mai un via libera per sbaglio</span></div>
+    </div>
+  </div>
+  <p class="nota piede"><span lang="en">For engineers: a measure is a number (the count of tests), a count per file (silenced warnings per file) or a list (the dependencies, the tests by name), taken by a built-in text search or by any command that prints a value.</span><span lang="it">Per gli ingegneri: una misura è un numero (il numero dei test), un conteggio per file (avvisi silenziati per file) o un elenco (le dipendenze, i test per nome), presa con una ricerca di testo inclusa o con qualsiasi comando che stampi un valore.</span></p>
 </div><div class="brand" data-mark>Noback</div><div class="num">06</div></div></section>
 
-<!-- 7 -->
+<!-- 7 The rules come from main -->
 <section class="stage"><div class="slide"><div class="pad">
-  <h2><span lang="en">The check says what moved, and the way out</span><span lang="it">Il controllo dice cosa si è mosso, e come uscirne</span></h2>
-  <figure style="margin:0" class="grow">
+  <h2><span lang="en">The rules come from the main branch, so a change cannot weaken its own check</span><span lang="it">Le regole vengono dal ramo principale: una modifica non può indebolire il proprio controllo</span></h2>
+  <div class="cols top">
+    <div class="fonti">
+      <div class="fonte base"><b><span lang="en">Main branch: what is already approved</span><span lang="it">Ramo principale: ciò che è già approvato</span></b><span><span lang="en">rules · locked values · records</span><span lang="it">regole · valori bloccati · deroghe</span></span></div>
+      <div class="fonte"><b><span lang="en">The proposed change</span><span lang="it">La modifica proposta</span></b><span><span lang="en">code, tests, any new record</span><span lang="it">codice, test, eventuali nuove deroghe</span></span></div>
+      <div class="freccia">↓</div>
+      <div class="fonte check"><b><span lang="en">The check</span><span lang="it">Il controllo</span></b><span><span lang="en">judges the change by the rules of the main branch</span><span lang="it">giudica la modifica con le regole del ramo principale</span></span></div>
+    </div>
+    <div>
+      <h3><span lang="en">These fail until a record accepts them</span><span lang="it">Falliscono finché una deroga non le accetta</span></h3>
+      <ul class="list x">
+        <li><span lang="en">removing a measure or rewriting how it is computed</span><span lang="it">togliere una misura o riscriverne il calcolo</span></li>
+        <li><span lang="en">loosening a lock by hand</span><span lang="it">allentare un blocco a mano</span></li>
+        <li><span lang="en">editing a file the measure depends on</span><span lang="it">toccare un file da cui la misura dipende</span></li>
+      </ul>
+      <p class="nota" style="margin-top:1.4cqw"><span lang="en">Editing or deleting an existing record always fails.</span><span lang="it">Modificare o cancellare una deroga esistente fallisce sempre.</span></p>
+    </div>
+  </div>
+  <div class="striscia"><b><span lang="en">Compared with existing practice</span><span lang="it">Rispetto a ciò che esiste</span></b><span><span lang="en">Tools whose values may only improve, frozen lint baselines and required reviews already exist. What Noback adds is narrow: rules, locks and records are read from the main branch, so a change that weakens them fails the check itself, without a reviewer having to notice.</span><span lang="it">Esistono già strumenti con valori che possono solo migliorare, soglie di lint congelate e revisioni obbligatorie. Noback aggiunge una cosa precisa: regole, blocchi e deroghe letti dal ramo principale, così una modifica che li indebolisce fa fallire il controllo stesso, senza che un revisore debba accorgersene.</span></span></div>
+</div><div class="brand" data-mark>Noback</div><div class="num">07</div></div></section>
+
+<!-- 8 The record -->
+<section class="stage"><div class="slide"><div class="pad">
+  <h2><span lang="en">A step back stays possible, and leaves a record of who accepted it and why</span><span lang="it">Un passo indietro resta possibile, e lascia scritto chi l'ha accettato e perché</span></h2>
+  <p class="lead"><span lang="en">Sometimes a value has to get worse. A <dfn>record</dfn> is then written: it travels with the change and is shown to whoever reviews it.</span><span lang="it">A volte un valore deve peggiorare. Allora si scrive una <dfn>deroga</dfn>: entra nella modifica e viene mostrata a chi la rivede.</span></p>
+  <div class="cols top">
+    <dl class="scheda">
+      <div><dt><span lang="en">Measure</span><span lang="it">Misura</span></dt><dd><span lang="en">silenced warnings</span><span lang="it">avvisi silenziati</span></dd></div>
+      <div><dt><span lang="en">Who</span><span lang="it">Chi</span></dt><dd><span lang="en">the author's name</span><span lang="it">il nome dell'autore</span></dd></div>
+      <div><dt><span lang="en">When</span><span lang="it">Quando</span></dt><dd><span lang="en">the date</span><span lang="it">la data</span></dd></div>
+      <div><dt><span lang="en">From → to</span><span lang="it">Da → a</span></dt><dd>0 → 1</dd></div>
+      <div><dt><span lang="en">Why</span><span lang="it">Perché</span></dt><dd><span lang="en">The type of the price list is fixed in the next change</span><span lang="it">Il tipo del listino prezzi si sistema nella prossima modifica</span></dd></div>
+      <div><dt><span lang="en">Until</span><span lang="it">Fino a</span></dt><dd><span lang="en">a date, optional</span><span lang="it">una data, facoltativa</span></dd></div>
+    </dl>
+    <div>
+      <ul class="list">
+        <li><span><b><span lang="en">Append-only.</span><span lang="it">Solo in aggiunta.</span></b> <span lang="en">A record cannot be edited or deleted.</span><span lang="it">Una deroga non si modifica né si cancella.</span></span></li>
+        <li><span><b><span lang="en">Bound to the exact values.</span><span lang="it">Legata ai valori esatti.</span></b> <span lang="en">It cannot be reused for anything else.</span><span lang="it">Non si riusa per altro.</span></span></li>
+        <li><span><b><span lang="en">With an end date, if needed.</span><span lang="it">Con una scadenza, se serve.</span></b> <span lang="en">After it, the whole value is due back.</span><span lang="it">Dopo la data il valore intero va restituito.</span></span></li>
+      </ul>
+      <p class="nota" style="margin-top:2cqw"><code>npx noback deviate suppressions --why "..." <span style="white-space:nowrap">--until 2027-03-01</span></code><br><span lang="en">(in the tool, a record is a <i>deviation</i>)</span><span lang="it">(nello strumento la deroga si chiama <i>deviation</i>)</span><br><span lang="en">The name is the git identity; only a signature verifies it (slide 9).</span><span lang="it">Il nome è quello dell'identità git; lo verifica solo la firma (slide 9).</span></p>
+    </div>
+  </div>
+</div><div class="brand" data-mark>Noback</div><div class="num">08</div></div></section>
+
+<!-- 9 Governance -->
+<section class="stage"><div class="slide"><div class="pad">
+  <h2><span lang="en">Each team decides who may accept a step back, from anyone to key holders</span><span lang="it">Il team decide chi può accettare un passo indietro, da chiunque a chi ha una chiave</span></h2>
+  <div class="gov">
+    <div class="scala"><span lang="en">more control, more steps</span><span lang="it">più controllo, più passaggi</span></div>
+    <table>
+      <thead><tr><th><span lang="en">Level</span><span lang="it">Livello</span></th><th><span lang="en">Who accepts</span><span lang="it">Chi accetta</span></th><th><span lang="en">What it takes</span><span lang="it">Cosa serve</span></th><th><span lang="en">What it guarantees</span><span lang="it">Cosa garantisce</span></th></tr></thead>
+      <tbody>
+        <tr><td><span lang="en">Record only, the default</span><span lang="it">Solo registro, predefinito</span></td><td><span lang="en">Anyone who can commit, an agent included</span><span lang="it">Chiunque possa fare commit, anche un agente</span></td><td><span lang="en">Nothing more</span><span lang="it">Niente in più</span></td><td><span lang="en">The step is always visible: a file in the change, named in the check and on the pull request</span><span lang="it">Il passo è sempre visibile: un file nella modifica, nominato nel controllo e sulla pull request</span></td></tr>
+        <tr><td><span lang="en">Review</span><span lang="it">Revisione</span></td><td><span lang="en">The people the team names</span><span lang="it">Le persone che il team nomina</span></td><td><span lang="en">One line of <code>CODEOWNERS</code> and a required review</span><span lang="it">Una riga di <code>CODEOWNERS</code> e una revisione obbligatoria</span></td><td><span lang="en">A named person approves every record</span><span lang="it">Una persona nominata approva ogni deroga</span></td></tr>
+        <tr><td><span lang="en">Signed</span><span lang="it">Firmato</span></td><td><span lang="en">Holders of a listed SSH key</span><span lang="it">Chi ha una delle chiavi SSH elencate</span></td><td><span lang="en">A signature with a listed key</span><span lang="it">Una firma con una chiave elencata</span></td><td><span lang="en">With a key behind a passphrase, no agent can sign</span><span lang="it">Con una chiave protetta da passphrase nessun agente può firmare</span></td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="piede"><span lang="en">In the default level an agent can write the record itself; it cannot hide it. For a person to decide every time, choose review or signed.</span><span lang="it">Nel livello predefinito un agente può scrivere la deroga da sé; non può nasconderla. Perché decida sempre una persona servono la revisione o la firma.</span></p>
+</div><div class="brand" data-mark>Noback</div><div class="num">09</div></div></section>
+
+<!-- 10 Cost of adoption -->
+<section class="stage"><div class="slide"><div class="pad">
+  <div class="part"><span lang="en">Adoption and trust</span><span lang="it">Adozione e fiducia</span></div>
+  <h2><span lang="en">Adoption takes one command, two files and one step in the checks, with no service or account</span><span lang="it">Per adottarlo bastano un comando, due file e un passo nei controlli, senza servizi né account</span></h2>
+  <div class="cols top">
+    <div class="colonna si"><h3><span lang="en">What it takes</span><span lang="it">Cosa serve</span></h3>
+      <ul class="list">
+        <li><span lang="en">Node 22 or later and git</span><span lang="it">Node 22 o successivo e git</span></li>
+        <li><span><code>npx noback init</code>: <span lang="en">measures the project as it is and writes two files with three starter measures</span><span lang="it">misura il progetto com'è e scrive due file con tre misure di partenza</span></span></li>
+        <li><span lang="en">One step in the GitHub workflow, which runs it on every pull request</span><span lang="it">Un passo nel flusso di GitHub, che lo esegue su ogni pull request</span></li>
+      </ul></div>
+    <div class="colonna no"><h3><span lang="en">What it does not take</span><span lang="it">Cosa non serve</span></h3>
+      <ul class="list m">
+        <li><span lang="en">An external service or an account</span><span lang="it">Un servizio esterno o un account</span></li>
+        <li><span lang="en">Runtime dependencies</span><span lang="it">Dipendenze a runtime</span></li>
+        <li><span lang="en">Network access: it sends nothing anywhere</span><span lang="it">Accesso alla rete: non invia nulla a nessuno</span></li>
+      </ul></div>
+  </div>
+  <div class="striscia"><b><span lang="en">Running cost</span><span lang="it">Costo nel tempo</span></b><span><span lang="en">A written record, with a reason, whenever something has to get worse. One more review, if the team chooses that level. Some false alarms: an honest edit that looks like a shortcut is stopped and asks for a record.</span><span lang="it">Una deroga scritta, con motivo, ogni volta che qualcosa deve peggiorare. Una revisione in più, se il team sceglie quel livello. Qualche falso allarme: una modifica onesta che somiglia a una scorciatoia viene fermata e chiede una deroga.</span></span></div>
+</div><div class="brand" data-mark>Noback</div><div class="num">10</div></div></section>
+
+<!-- 11 Technical detail -->
+<section class="stage"><div class="slide tecnica"><div class="pad">
+  <div class="part t"><span lang="en">Technical detail</span><span lang="it">Dettaglio tecnico</span></div>
+  <h2><span lang="en">For engineers: one command, three outcomes, and exactly what moved and where</span><span lang="it">Per gli ingegneri: un comando, tre esiti, e il punto esatto di ciò che si è mosso</span></h2>
+  <div class="cols w2 top">
+    <figure style="margin:0">
 <pre>$ npx noback check --base main
 noback: 2 of 3 ratchets slipped
 
 <span class="r">✖ suppressions</span>
     src/total.ts   0 → 1
   why   A suppression hides a problem instead of fixing it.
-  fix   Undo it. Or a person accepts it, on record: noback deviate suppressions --why "..."
-        (an AI agent asks the person first: this is not its decision to take)
+  fix   Undo it. Or a person accepts it, on record:
+        noback deviate suppressions --why "..."
+        (an AI agent asks the person first:
+         this is not its decision to take)
 
 <span class="r">✖ tests</span>
     2 → 1
-  why   A test may be added or moved, never removed without a decision.
+  why   A test may be added or moved,
+        never removed without a decision.
 
 <span class="v">✔ skipped-tests</span>   1 in 1 file</pre>
-    <figcaption><span lang="en">Real output, shortened. The file, the values, the reason and the next step.</span><span lang="it">Uscita reale, abbreviata. Il file, i valori, il motivo e il passo successivo.</span></figcaption>
-  </figure>
-</div><div class="brand" data-mark>Noback</div><div class="num">07</div></div></section>
-
-<!-- 8 -->
-<section class="stage"><div class="slide"><div class="pad">
-  <h2><span lang="en">A step back is taken on record</span><span lang="it">Un passo indietro si fa per iscritto</span></h2>
-  <div class="cols top">
+      <figcaption><span lang="en">Real output, shortened: the file, the values, the reason, the next step.</span><span lang="it">Uscita reale, abbreviata: il file, i valori, il motivo, il passo successivo.</span></figcaption>
+    </figure>
     <div>
-      <p class="lead"><span lang="en">Sometimes a number has to get worse. Noback makes sure that step is never silent.</span><span lang="it">A volte un numero deve peggiorare. Noback fa sì che quel passo non sia mai silenzioso.</span></p>
-      <ul class="list">
-        <li><span lang="en">A file in the change: who, when, from, to, why.</span><span lang="it">Un file nella modifica: chi, quando, da, a, perché.</span></li>
-        <li><span lang="en">Bound by digest to those exact values and that repository: it cannot be reused.</span><span lang="it">Legata per impronta a quei valori e a quel repository: non si riusa.</span></li>
-        <li><span lang="en">Append-only. With <code>--until</code>, the whole value is due back the day after the date.</span><span lang="it">Solo in aggiunta. Con <code>--until</code>, il giorno dopo la data il valore intero va restituito.</span></li>
-      </ul>
-    </div>
-    <div style="display:grid;gap:1.6cqw">
-<pre>$ npx noback deviate suppressions \
-    --why "The type of the price list
-           is fixed in the next change" \
-    --until 2027-03-01</pre>
-<pre style="white-space:pre-wrap"><span class="v">decision in this change:</span> 20261214-suppressions-6d97a20f on suppressions, by Dev &lt;dev@example.com&gt; (name not verified), until 2027-03-01: The type of the price list is fixed in the next change</pre>
+      <table class="uscite">
+        <thead><tr><th><span lang="en">Exit</span><span lang="it">Uscita</span></th><th><span lang="en">Meaning</span><span lang="it">Significato</span></th></tr></thead>
+        <tbody>
+          <tr><td class="v">0</td><td><span lang="en">everything holds; the change's decisions are shown</span><span lang="it">tutto tiene; le decisioni della modifica sono mostrate</span></td></tr>
+          <tr><td class="r">1</td><td><span lang="en">something went back, or a record is not in order</span><span lang="it">qualcosa è tornato indietro, o una deroga non è in regola</span></td></tr>
+          <tr><td class="a">2</td><td><span lang="en">any error: configuration, a failing measure, CI with no base</span><span lang="it">qualsiasi errore: configurazione, misura che fallisce, CI senza ramo di confronto</span></td></tr>
+        </tbody>
+      </table>
+      <p class="nota" style="margin-top:2cqw"><span lang="en"><code>--base main</code> reads rules, locks and records from main. In CI it runs from a released copy (the GitHub Action), before any step that runs code of the change.</span><span lang="it"><code>--base main</code> legge regole, blocchi e deroghe da main. Nella CI gira da una copia rilasciata (l'azione per GitHub), prima di ogni passo che esegue codice della modifica.</span></p>
     </div>
   </div>
-</div><div class="brand" data-mark>Noback</div><div class="num">08</div></div></section>
-
-<!-- 9 -->
-<section class="stage"><div class="slide"><div class="pad">
-  <h2><span lang="en">Who may take a step back is the project's choice</span><span lang="it">Chi può fare un passo indietro lo sceglie il progetto</span></h2>
-  <table>
-    <thead><tr><th><span lang="en">Level</span><span lang="it">Livello</span></th><th><span lang="en">Who can accept it</span><span lang="it">Chi può accettarlo</span></th><th><span lang="en">What it takes</span><span lang="it">Cosa serve</span></th></tr></thead>
-    <tbody>
-      <tr><td><code>record</code></td><td><span lang="en">Anyone who can commit, an AI agent included</span><span lang="it">Chiunque può fare commit, un agente di AI compreso</span></td><td><span lang="en">Nothing. The step cannot hide: it is a file, named in the output and on the pull request.</span><span lang="it">Niente. Il passo non può nascondersi: è un file, nominato nell'uscita e sulla pull request.</span></td></tr>
-      <tr><td><span lang="en">Review</span><span lang="it">Revisione</span></td><td><span lang="en">The people the project names</span><span lang="it">Le persone che il progetto indica</span></td><td><span lang="en">One line of <code>CODEOWNERS</code> on <code>.noback/</code> and a required review.</span><span lang="it">Una riga di <code>CODEOWNERS</code> su <code>.noback/</code> e una revisione obbligatoria.</span></td></tr>
-      <tr><td><code>signed</code></td><td><span lang="en">The holders of the listed keys</span><span lang="it">Chi ha una delle chiavi elencate</span></td><td><span lang="en">An SSH signature. A key behind a passphrase is one no agent can use.</span><span lang="it">Una firma SSH. Una chiave protetta da passphrase è una chiave che nessun agente può usare.</span></td></tr>
-    </tbody>
-  </table>
-</div><div class="brand" data-mark>Noback</div><div class="num">09</div></div></section>
-
-<!-- 10 -->
-<section class="stage"><div class="slide"><div class="pad">
-  <h2><span lang="en">A change cannot edit its own judge</span><span lang="it">Una modifica non può ritoccare il proprio giudice</span></h2>
-  <div class="cols top">
-    <div>
-      <p class="lead"><span lang="en">The simplest way round a check is to change the check. Each of these fails until a record accepts it:</span><span lang="it">Il modo più semplice di aggirare un controllo è cambiarlo. Ognuna di queste modifiche fallisce finché una deroga non la accetta:</span></p>
-      <ul class="list x">
-        <li><span lang="en">a ratchet removed, or its measure rewritten</span><span lang="it">un cricchetto tolto, o la sua misura riscritta</span></li>
-        <li><span lang="en">a lock loosened by hand</span><span lang="it">un blocco allentato a mano</span></li>
-        <li><span lang="en">a file the measure depends on, edited</span><span lang="it">un file da cui dipende la misura, modificato</span></li>
-        <li><span lang="en">a record edited or deleted: records are append-only</span><span lang="it">una deroga modificata o cancellata: le deroghe si aggiungono soltanto</span></li>
-      </ul>
-    </div>
-    <div>
-      <h3><span lang="en">It fails closed</span><span lang="it">Si ferma anche quando sbaglia</span></h3>
-      <p><span lang="en">A measure that errors, a typo in the configuration, a missing lock entry, a git failure, CI without a base: each one stops the check with status 2. Nothing passes by accident.</span><span lang="it">Una misura che fallisce, un errore di battitura nella configurazione, un valore mancante, un errore di git, la CI senza un ramo di confronto: ognuno ferma il controllo con stato 2. Niente passa per sbaglio.</span></p>
-      <h3 style="margin-top:2cqw"><span lang="en">From a copy the change cannot touch</span><span lang="it">Da una copia che la modifica non può toccare</span></h3>
-      <p><span lang="en">The GitHub action runs its own copy of the tool, before any step that runs code of the change.</span><span lang="it">L'azione per GitHub esegue la propria copia dello strumento, prima di ogni passo che esegue codice della modifica.</span></p>
-    </div>
-  </div>
-</div><div class="brand" data-mark>Noback</div><div class="num">10</div></div></section>
-
-<!-- 11 -->
-<section class="stage"><div class="slide"><div class="pad">
-  <h2><span lang="en">What it does not promise</span><span lang="it">Cosa non promette</span></h2>
-  <div class="cols top">
-    <ul class="list">
-      <li><span lang="en">A text search runs no code of the change, so the change cannot lie to it. A command is as honest as what it runs.</span><span lang="it">Una ricerca di testo non esegue codice della modifica, quindi la modifica non può ingannarla. Un comando è onesto quanto ciò che esegue.</span></li>
-      <li><span lang="en">It cannot tell a real test from an empty one.</span><span lang="it">Non distingue un test vero da uno vuoto.</span></li>
-      <li><span lang="en">It cannot stop someone who can edit the CI workflow: protect it with branch rules.</span><span lang="it">Non ferma chi può modificare il flusso della CI: va protetto con le regole del ramo.</span></li>
-    </ul>
-    <ul class="list">
-      <li><span lang="en">In the default mode an agent can write the record itself. It cannot hide it. That a person decides takes a required review or a signature.</span><span lang="it">Nel modo predefinito un agente può scrivere la deroga da sé. Non può nasconderla. Perché decida una persona serve una revisione obbligatoria o una firma.</span></li>
-      <li><span lang="en">It measures only what its globs and commands reach.</span><span lang="it">Misura solo ciò che i suoi percorsi e comandi raggiungono.</span></li>
-      <li><span lang="en">Not certified. It keeps the chosen things from getting worse, and records who decided otherwise.</span><span lang="it">Non è certificato. Tiene ferme le cose scelte, e registra chi ha deciso di cambiarle.</span></li>
-    </ul>
-  </div>
-  <p class="muto" style="margin-top:auto;max-width:none"><span lang="en">The full list is in the README, under "What Noback cannot guarantee".</span><span lang="it">L'elenco completo è nel README, alla voce "What Noback cannot guarantee".</span></p>
 </div><div class="brand" data-mark>Noback</div><div class="num">11</div></div></section>
 
-<!-- 12 -->
+<!-- 12 Evidence -->
 <section class="stage"><div class="slide"><div class="pad">
-  <h2><span lang="en">Borrowed from safety-critical software</span><span lang="it">Preso dal software critico</span></h2>
-  <p class="lead" style="margin-bottom:2cqw"><span lang="en">Aircraft, cars and industrial machines are built under rules that make every change answerable. Noback takes six of them, in a small form.</span><span lang="it">Aerei, auto e macchine industriali si costruiscono con regole che rendono ogni modifica tracciabile e attribuita. Noback ne prende sei, in piccolo.</span></p>
-  <table>
-    <thead><tr><th><span lang="en">Practice</span><span lang="it">Pratica</span></th><th><span lang="en">In Noback</span><span lang="it">In Noback</span></th></tr></thead>
-    <tbody>
-      <tr><td><span lang="en">Configuration baseline</span><span lang="it">Configurazione di riferimento</span></td><td><span lang="en">The lock file, versioned with the code</span><span lang="it">Il file dei valori bloccati, versionato col codice</span></td></tr>
-      <tr><td><span lang="en">Traceability</span><span lang="it">Tracciabilità</span></td><td><span lang="en">Every ratchet carries its reason and its references</span><span lang="it">Ogni cricchetto porta il suo motivo e i riferimenti</span></td></tr>
-      <tr><td><span lang="en">Independent verification</span><span lang="it">Verifica indipendente</span></td><td><span lang="en">The judge comes from the base, not from the change</span><span lang="it">Il giudice viene dalla base, non dalla modifica</span></td></tr>
-      <tr><td><span lang="en">Change control</span><span lang="it">Controllo delle modifiche</span></td><td><span lang="en">A loosening needs a record, signed if the project asks</span><span lang="it">Per allentare serve una deroga, firmata se il progetto lo chiede</span></td></tr>
-      <tr><td><span lang="en">Deviation records</span><span lang="it">Registro delle deroghe</span></td><td><span lang="en">Who, when, from, to, why, and until when</span><span lang="it">Chi, quando, da, a, perché, e fino a quando</span></td></tr>
-      <tr><td><span lang="en">Verification evidence</span><span lang="it">Evidenza della verifica</span></td><td><span lang="en">A report for every run</span><span lang="it">Un resoconto per ogni controllo</span></td></tr>
-    </tbody>
-  </table>
-</div><div class="brand" data-mark>Noback</div><div class="num">12</div></div></section>
-
-<!-- 13 -->
-<section class="stage"><div class="slide"><div class="pad">
-  <h2><span lang="en">Held to its own rules</span><span lang="it">Tenuto dalle sue stesse regole</span></h2>
+  <h2><span lang="en">It is held by its own rules and ran on 1,046 commits of other projects without a tool error</span><span lang="it">È tenuto dalle sue stesse regole e ha girato su 1.046 commit di altri progetti senza errori dello strumento</span></h2>
   <div class="big">
     <div><b>41</b><span lang="en">numbered requirements, each named by a test</span><span lang="it">requisiti numerati, ognuno richiamato da un test</span></div>
-    <div><b>0</b><span lang="en">runtime dependencies, no network</span><span lang="it">dipendenze, nessun accesso alla rete</span></div>
+    <div><b>450</b><span lang="en">tests</span><span lang="it">test</span></div>
     <div><b>3</b><span lang="en">systems in CI: Linux, macOS, Windows</span><span lang="it">sistemi nella CI: Linux, macOS, Windows</span></div>
     <div><b>6</b><span lang="en">ratchets on its own repository</span><span lang="it">cricchetti sul suo stesso repository</span></div>
   </div>
-  <p style="max-width:70ch"><span lang="en">Before release it went through hostile reviews and a board of four roles: architecture, quality, release, and a sceptic of the idea. Every way in that was found is listed in <code>ATTACKS.md</code>, closed or stated as a limit.</span><span lang="it">Prima dell'uscita è passato da revisioni ostili e da una commissione di quattro ruoli: architettura, qualità, rilascio e uno scettico dell'idea. Ogni aggiramento trovato è elencato in <code>ATTACKS.md</code>, chiuso o dichiarato come limite.</span></p>
   <div class="replay">
-    <p style="margin:0"><span lang="en">Replayed over the recent history of four open-source projects, with the three starter ratchets. Each stop is a question to a person, not a verdict.</span><span lang="it">Fatto girare sulla storia recente di quattro progetti open source, con i tre cricchetti di partenza. Ogni stop è una domanda a una persona, non un verdetto.</span></p>
     <div class="n">
+      <div><b>4</b><span lang="en">open-source projects</span><span lang="it">progetti open source</span></div>
       <div><b>1,046</b><span lang="en">commits</span><span lang="it">commit</span></div>
-      <div><b class="v">0</b><span lang="en">errors</span><span lang="it">errori</span></div>
+      <div><b class="v">0</b><span lang="en">tool errors</span><span lang="it">errori dello strumento</span></div>
       <div><b class="r">82</b><span lang="en">stopped</span><span lang="it">fermati</span></div>
     </div>
+    <p style="margin:0"><span lang="en">Each stopped commit is a question for a person: whether that step back was wanted is for the people of those projects to say.</span><span lang="it">Ogni commit fermato è una domanda per una persona: se quel passo indietro era voluto lo dicono le persone di quei progetti.</span></p>
   </div>
+  <p class="piede"><span lang="en">Before release: hostile reviews and a four-role release board, all run as AI sessions. Every way round that was found is listed in <code>ATTACKS.md</code>, closed or stated as a limit.</span><span lang="it">Prima dell'uscita: revisioni ostili e una commissione di rilascio di quattro ruoli, tutte condotte da sessioni di IA. Ogni aggiramento trovato è elencato in <code>ATTACKS.md</code>, chiuso o dichiarato come limite.</span></p>
+</div><div class="brand" data-mark>Noback</div><div class="num">12</div></div></section>
+
+<!-- 13 Limits -->
+<section class="stage"><div class="slide"><div class="pad">
+  <h2><span lang="en">It states its own limits and, for most of them, what covers them</span><span lang="it">Dichiara i propri limiti e, per la maggior parte, cosa li copre</span></h2>
+  <table class="limiti">
+    <thead><tr><th><span lang="en">Limit</span><span lang="it">Limite</span></th><th><span lang="en">What covers it</span><span lang="it">Cosa lo copre</span></th></tr></thead>
+    <tbody>
+      <tr><td><span lang="en">It cannot tell a real test from an empty one</span><span lang="it">Non distingue un test vero da uno vuoto</span></td><td><span lang="en">Review of what a test checks</span><span lang="it">La revisione di ciò che il test verifica</span></td></tr>
+      <tr><td><span lang="en">A command-based measure is as honest as the command</span><span lang="it">Una misura basata su un comando è onesta quanto il comando</span></td><td><span lang="en">Listing the command's files as part of the check: editing them becomes a step back</span><span lang="it">Elencare i file del comando tra quelli del controllo: toccarli diventa un passo indietro</span></td></tr>
+      <tr><td><span lang="en">It cannot stop someone who can edit the CI workflow</span><span lang="it">Non ferma chi può modificare il flusso della CI</span></td><td><span lang="en">Branch protection rules and required checks</span><span lang="it">Regole di protezione del ramo e controlli obbligatori</span></td></tr>
+      <tr><td><span lang="en">In the default level an agent can write the record itself</span><span lang="it">Nel livello predefinito un agente può scrivere la deroga da sé</span></td><td><span lang="en">It cannot hide it; for a human decision, review or signed</span><span lang="it">Non può nasconderla; per una decisione umana, revisione o firma</span></td></tr>
+      <tr><td><span lang="en">It is not certified and does not make software safe</span><span lang="it">Non è certificato e non rende sicuro il software</span></td><td class="muto"><span lang="en">Nothing: it keeps the chosen measures from getting worse and records who decided otherwise</span><span lang="it">Niente: tiene ferme le misure scelte e registra chi ha deciso altrimenti</span></td></tr>
+    </tbody>
+  </table>
+  <p class="piede muto"><span lang="en">The full list is in the README, under "What Noback cannot guarantee".</span><span lang="it">L'elenco completo è nel README, alla voce "What Noback cannot guarantee".</span></p>
 </div><div class="brand" data-mark>Noback</div><div class="num">13</div></div></section>
 
-<!-- 14 -->
+<!-- 14 Next step -->
 <section class="stage"><div class="slide"><div class="pad">
-  <h2><span lang="en">Start in a minute</span><span lang="it">Si parte in un minuto</span></h2>
-  <div class="cols top">
-    <div>
-      <ul class="list">
-        <li><span><b>npx noback init</b><br><span lang="en">Measures the repository as it is and writes two files, with three starter ratchets: a silenced warning, a test switched off, a test removed.</span><span lang="it">Misura il repository com'è e scrive due file, con tre cricchetti di partenza: un avviso zittito, un test spento, un test tolto.</span></span></li>
-        <li><span><b><span lang="en">Commit both files</span><span lang="it">Commit dei due file</span></b><br><span lang="en">From then on a step back stops the check.</span><span lang="it">Da quel momento un passo indietro ferma il controllo.</span></span></li>
-        <li><span><b><span lang="en">Run it on every change</span><span lang="it">Su ogni modifica</span></b><br><span lang="en">Node 22 or later and git. No service, no account.</span><span lang="it">Node 22 o successivo e git. Nessun servizio, nessun account.</span></span></li>
-      </ul>
-    </div>
-<pre><span class="c"># .github/workflows/noback.yml</span>
-on:
-  pull_request:
-  push:
-    branches: [main]
-jobs:
-  check:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-        with: { fetch-depth: 0 }
-      - uses: actions/setup-node@v7
-        with: { node-version: 22 }
-      <span class="c"># before any step that runs code of the change</span>
-      - uses: RiftSeed/noback@v0.1.0</pre>
+  <h2><span lang="en">A low-cost first step: replay the project's own history, then hold three starter measures</span><span lang="it">Un primo passo a basso costo: ripercorrere la storia del progetto, poi tenere tre misure</span></h2>
+  <div class="tappe">
+    <div><i>1</i><h3><span lang="en">Replay</span><span lang="it">Ripercorrere</span></h3><p><span lang="en">The replay script in the Noback repository runs over the project's recent history, without running its code, and shows which changes would have stopped.</span><span lang="it">Lo script della prova, nel repository di Noback, gira sulla storia recente del progetto senza eseguirne il codice e mostra quali modifiche si sarebbero fermate.</span></p></div>
+    <div><i>2</i><h3><span lang="en">Start</span><span lang="it">Avviare</span></h3><p><span lang="en"><code>npx noback init</code>, the two files in the project, the step in the checks, the default level.</span><span lang="it"><code>npx noback init</code>, i due file nel progetto, il passo nei controlli, il livello predefinito.</span></p></div>
+    <div><i>3</i><h3><span lang="en">Decide</span><span lang="it">Decidere</span></h3><p><span lang="en">The team chooses the approval level: review or signed if every step back must go through a person.</span><span lang="it">Il team sceglie il livello di approvazione: revisione o firma se ogni passo indietro deve passare da una persona.</span></p></div>
   </div>
-</div><div class="brand" data-mark>Noback</div><div class="num">14</div></div></section>
-
-<!-- 15 -->
-<section class="stage"><div class="slide titolo"><div class="pad">
-  <div class="eyebrow">github.com/RiftSeed/noback</div>
-  <h1 style="font-size:clamp(34px,6.4cqw,92px)">Noback</h1>
-  <p class="sub"><span lang="en">Work moves it forward. Pressure does not move it back without a decision that everyone can see.</span><span lang="it">Il lavoro lo fa avanzare. La pressione non lo riporta indietro senza una decisione che tutti possono vedere.</span></p>
-  <div class="tag"><span>MIT</span><span>riftseed.com</span><span lang="en">A new way round is the most useful report: see SECURITY.md</span><span lang="it">Un nuovo aggiramento è la segnalazione più utile: vedi SECURITY.md</span></div>
-</div><div class="brand" data-mark>RiftSeed</div><div class="num">15</div></div></section>
+  <div class="striscia"><b><span lang="en">Decisions for the team</span><span lang="it">Decisioni per il team</span></b><span><span lang="en">Which measures to hold beyond the three starters. Who may accept a step back.</span><span lang="it">Quali misure tenere oltre alle tre di partenza. Chi può accettare un passo indietro.</span></span></div>
+  <p class="piede muto">github.com/RiftSeed/noback · MIT · <span lang="en">A new way round is reported as a security issue: SECURITY.md</span><span lang="it">Un nuovo aggiramento si segnala come problema di sicurezza: SECURITY.md</span></p>
+</div><div class="brand" data-mark>RiftSeed</div><div class="num">14</div></div></section>
 
 </main>
 
