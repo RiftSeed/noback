@@ -1,0 +1,9 @@
+tests/sub/test_b.py::test_b
+tests/test_calc.py::test_add
+tests/test_calc.py::test_param[1]
+tests/test_calc.py::test_param[2]
+tests/test_calc.py::TestCalc::test_x
+tests/test_calc.py::test_skipped
+tests/test_calc.py::test_obj[o0]
+
+7 tests collected in 0.00s

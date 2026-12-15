@@ -1,6 +1,8 @@
 import { spawnSync } from 'node:child_process';
 import { DEFAULT_TIMEOUT_S } from './config.mjs';
 import { NobackError, fail } from './errors.mjs';
+import { realpathSync } from 'node:fs';
+import { parseFormat } from './formats.mjs';
 import { matchFiles } from './match.mjs';
 import { parseValue } from './values.mjs';
 
@@ -32,12 +34,22 @@ function runCommand(name, ratchet, root) {
   return result.stdout;
 }
 
+// A runner may print paths through the real path of the root.
+function realRoots(root) {
+  try {
+    return [realpathSync.native(root)];
+  } catch {
+    return [];
+  }
+}
+
 // The value, and what a `match` reached and did not search: submodules (NB-07) and links to directories (NB-31).
 export function measureDetailed(name, ratchet, root, settled = []) {
   if (ratchet.match) return matchFiles(name, ratchet, root, settled);
   const stdout = runCommand(name, ratchet, root);
   try {
-    return { value: parseValue(ratchet.type, stdout), notSearched: [], linkedDirectories: [], idleGlobs: [] };
+    const value = ratchet.format ? parseFormat(ratchet.format, stdout, root, realRoots(root)) : parseValue(ratchet.type, stdout);
+    return { value, notSearched: [], linkedDirectories: [], idleGlobs: [] };
   } catch (error) {
     throw new NobackError(`ratchet "${name}": ${error.message}`, { cause: error });
   }

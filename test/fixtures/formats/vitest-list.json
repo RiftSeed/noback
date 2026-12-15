@@ -1,0 +1,30 @@
+[
+  {
+    "name": "sum > adds",
+    "file": "/repo/src/sum.test.js"
+  },
+  {
+    "name": "sum > edge > zero",
+    "file": "/repo/src/sum.test.js"
+  },
+  {
+    "name": "sum > n 1",
+    "file": "/repo/src/sum.test.js"
+  },
+  {
+    "name": "sum > n 2",
+    "file": "/repo/src/sum.test.js"
+  },
+  {
+    "name": "top level",
+    "file": "/repo/src/sum.test.js"
+  },
+  {
+    "name": "in nested",
+    "file": "/repo/src/nested/b.test.js"
+  },
+  {
+    "name": "in nested",
+    "file": "/repo/src/nested/b.test.js"
+  }
+]

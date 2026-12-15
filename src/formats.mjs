@@ -1,0 +1,114 @@
+// NB-48: the output of a test runner read as the names of its tests. The parsers are part of the
+// tool, so a change cannot rewrite how its own tests are read: it can only change the command,
+// and the command is part of the judge. Each was built against the real output of its runner.
+import { fail } from './errors.mjs';
+import { isPlainObject, sortedUnique } from './util.mjs';
+
+export const FORMATS = ['vitest-list', 'jest-json', 'pytest-collect', 'go-list', 'cargo-list'];
+
+// A name built from a memory address changes from run to run, and would read as a test removed.
+const ADDRESS = /0x[0-9a-fA-F]{6,}/;
+const ABSOLUTE = /^(?:\/|[A-Za-z]:\/)/;
+
+const slashes = (path) => path.replaceAll('\\', '/');
+const lower = (path) => (/^[A-Za-z]:\//.test(path) ? `${path[0].toLowerCase()}${path.slice(1)}` : path);
+
+// A path of the runner, relative to the repository and with forward slashes. `roots` holds the
+// root as the tool sees it and its real path: a runner may print either.
+function relative(format, file, roots) {
+  const path = slashes(file);
+  if (!ABSOLUTE.test(path)) return path.replace(/^(?:\.\/)+/, '');
+  for (const root of roots.map((candidate) => lower(slashes(candidate)).replace(/\/+$/, ''))) {
+    if (lower(path).startsWith(`${root}/`)) return path.slice(root.length + 1);
+  }
+  return fail(`format ${format}: ${file} is outside the repository`);
+}
+
+function json(format, stdout, what) {
+  try {
+    return JSON.parse(stdout);
+  } catch {
+    return fail(`format ${format}: the output is not the JSON of "${what}"`);
+  }
+}
+
+function vitestList(stdout, roots) {
+  const entries = json('vitest-list', stdout, 'vitest list --json');
+  if (!Array.isArray(entries)) fail('format vitest-list: the output is not the JSON of "vitest list --json"');
+  return entries.map((entry) => {
+    if (!isPlainObject(entry) || typeof entry.name !== 'string' || typeof entry.file !== 'string') fail('format vitest-list: each entry needs a "name" and a "file"');
+    return `${relative('vitest-list', entry.file, roots)} > ${entry.name}`;
+  });
+}
+
+// Run with a name pattern that matches nothing, jest loads every test file and lists each test as
+// pending: skipped and todo tests are listed too.
+function jestJson(stdout, roots) {
+  const report = json('jest-json', stdout, 'jest --json');
+  if (!isPlainObject(report) || !Array.isArray(report.testResults)) fail('format jest-json: the output is not the JSON of "jest --json"');
+  return report.testResults.flatMap((file) => {
+    if (!isPlainObject(file) || typeof file.name !== 'string' || !Array.isArray(file.assertionResults)) fail('format jest-json: each test file needs a "name" and "assertionResults"');
+    const path = relative('jest-json', file.name, roots);
+    if (file.testExecError) fail(`format jest-json: jest could not load ${path}`);
+    return file.assertionResults.map((result) => {
+      const titles = [...(Array.isArray(result?.ancestorTitles) ? result.ancestorTitles : []), result?.title];
+      if (!titles.every((title) => typeof title === 'string')) fail(`format jest-json: a test of ${path} has no title`);
+      return `${path} > ${titles.join(' > ')}`;
+    });
+  });
+}
+
+// `--collect-only -q` prints one test id per line, a blank line, then a count.
+function pytestCollect(stdout, roots) {
+  const lines = stdout.split(/\r?\n/).map((line) => line.trimEnd());
+  const end = lines.findIndex((line) => line === '');
+  return lines.slice(0, end === -1 ? lines.length : end).map((line) => {
+    const at = line.indexOf('::');
+    if (at <= 0) fail(`format pytest-collect: "${line}" is not a test id`);
+    return `${relative('pytest-collect', line.slice(0, at), roots)}${line.slice(at)}`;
+  });
+}
+
+// `go test -list . ./...` prints the names of a package, then its "ok" line.
+const GO_NAME = /^(?:Test|Benchmark|Fuzz|Example)\w*$/;
+function goList(stdout) {
+  const items = [];
+  let pending = [];
+  for (const line of stdout.split(/\r?\n/).map((text) => text.trim()).filter((text) => text !== '')) {
+    const ok = /^ok\s+(\S+)/.exec(line);
+    if (ok) {
+      items.push(...pending.map((name) => `${ok[1]} > ${name}`));
+      pending = [];
+    } else if (/^\?\s+\S+\s+\[no test files\]$/.test(line)) {
+      continue;
+    } else if (line.startsWith('FAIL')) {
+      fail(`format go-list: a package did not build: ${line}`);
+    } else if (GO_NAME.test(line)) {
+      pending.push(line);
+    } else {
+      fail(`format go-list: "${line}" is not the name of a test`);
+    }
+  }
+  if (pending.length > 0) fail(`format go-list: "${pending[0]}" comes before any "ok" line of its package`);
+  return items;
+}
+
+// `cargo test --tests -- --list --format terse` prints "<path>: test" per test, one list per target;
+// the same name in two targets is one item.
+function cargoList(stdout) {
+  return stdout.split(/\r?\n/).map((line) => line.trim()).flatMap((line) => {
+    const found = /^(.+): (test|bench)$/.exec(line);
+    if (!found) return [];
+    if (/ - .* \(line \d+\)$/.test(found[1])) fail(`format cargo-list: "${found[1]}" is a doctest, named by its line: list with --tests`);
+    return found[2] === 'test' ? [found[1]] : [];
+  });
+}
+
+const PARSERS = { 'vitest-list': vitestList, 'jest-json': jestJson, 'pytest-collect': pytestCollect, 'go-list': goList, 'cargo-list': cargoList };
+
+export function parseFormat(format, stdout, root, realRoots = []) {
+  const items = PARSERS[format](stdout, [root, ...realRoots]);
+  const odd = items.find((item) => ADDRESS.test(item));
+  if (odd !== undefined) fail(`format ${format}: the test "${odd}" has a name that changes from run to run (a memory address): give it a stable id`);
+  return sortedUnique(items);
+}

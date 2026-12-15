@@ -15,8 +15,8 @@ import { brief, optOutLine, renderHuman } from './render.mjs';
 import { assertCleanStart, trackedState } from './tree.mjs';
 import { renderAnnotations, renderSummary } from './summary.mjs';
 import { buildReport } from './report.mjs';
-import { detectJudge } from './detect.mjs';
-import { starterConfig, TEST_PLACES, testGlobs } from './starter.mjs';
+import { detectJudge, detectRunners } from './detect.mjs';
+import { byNameRatchet, RUNNERS, starterConfig, TEST_PLACES, testGlobs } from './starter.mjs';
 import { ACTION, APPROVERS_FILE, approversText, CHECK_NAME, CODEOWNERS_FILE, codeownersText, defaultBranch, missingOwnerLines, WORKFLOW_FILE, workflowText, writeAll } from './setup.mjs';
 import { loadConfig, loadLock, lockEntry, writeLock } from './state.mjs';
 import { todayOf } from './today.mjs';
@@ -160,6 +160,20 @@ function judgeLines(found) {
   ];
 }
 
+// NB-55: the runners found, as an offer, or with --tests-by-name as a ratchet each, and its cost.
+function byNameRatchets(runners, options) {
+  if (!options['tests-by-name']) return {};
+  if (runners.length === 0) fail('--tests-by-name: no test runner found (vitest, jest, pytest, go, cargo)');
+  return Object.fromEntries(runners.map((runner) => [`tests-${runner}`, byNameRatchet(runner)]));
+}
+
+function byNameLines(runners, options) {
+  if (!options['tests-by-name']) {
+    return runners.map((runner) => `tests by name: ${runner} found; noback init --tests-by-name adds tests-${runner}, which runs code of the change on every check (see the README)`);
+  }
+  return runners.map((runner) => `tests-${runner} runs "${RUNNERS[runner].run}" on every check: that runs code of the change, so CI installs the dependencies before the check (${RUNNERS[runner].install}), and a renamed test needs a record`);
+}
+
 const listOf = (items) => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`);
 
 // NB-47: what the existing CODEOWNERS misses, in the words of a person who has to add it.
@@ -195,7 +209,10 @@ export function runInit(io, options = {}) {
   // NB-53: the configurations of the tools, by path, then the optional globs.
   const detected = detectJudge(root, tracked);
   const judge = [...detected.paths.map(({ path }) => path), ...detected.optional.map((glob) => ({ glob, optional: true }))];
-  const starter = { ...starterConfig(tests), judge, approval: review ? { mode: 'review', approvers: APPROVERS_FILE } : { mode: 'record' } };
+  const runners = detectRunners(root, tracked);
+  const base = starterConfig(tests);
+  const ratchets = { ...base.ratchets, ...byNameRatchets(runners, options) };
+  const starter = { ...base, judge, approval: review ? { mode: 'review', approvers: APPROVERS_FILE } : { mode: 'record' }, ratchets };
   const config = validateConfig(starter);
   const planned = [CONFIG_FILE, LOCK_FILE, ...(review ? [APPROVERS_FILE] : []), ...(owners && found === null ? [CODEOWNERS_FILE] : []), ...(options.github ? [WORKFLOW_FILE] : [])];
   for (const file of planned) {
@@ -220,6 +237,7 @@ export function runInit(io, options = {}) {
     `wrote ${listOf(planned)}`, '', ...values, '', tests.length > 0 ? ABOUT_FIVE : ABOUT_THREE, ABOUT_TEXT,
     ...(tests.length > 0 ? [] : [NO_TESTS]),
     ...judgeLines(detected),
+    ...byNameLines(runners, options),
     review ? who : RECORD_LINE,
     ...(!review && options.github && found === null ? [`the lines of ${CODEOWNERS_FILE} have no owner yet: mode record needs one in CI, add a login at the end of each line`] : []),
     ...ownerAdvice(found, logins),

@@ -77,6 +77,27 @@ const ASSERTIONS = `(?:${[
   '\\brequ\u0069re\\.[A-Z]\\w*[ \\t]*\\(',
 ].join('|')})(?<!^[ \\t]*(?://|#|/?\\*)[^\\n]{0,${COMMENT_REACH}})`;
 
+// NB-55: the tests by name, through the runner. Each command lists the tests without running them,
+// and its output is read by the format of the same name (NB-48).
+export const RUNNERS = {
+  vitest: { run: 'npx --no-install vitest list --json', format: 'vitest-list', install: 'npm ci --ignore-scripts' },
+  jest: { run: "npx --no-install jest --ci --json --testNamePattern='^$'", format: 'jest-json', install: 'npm ci --ignore-scripts' },
+  pytest: { run: 'python -m pytest --collect-only -q -p no:randomly -p no:cacheprovider', format: 'pytest-collect', install: 'pip install -r requirements.txt, or the way the project installs' },
+  go: { run: 'go test -list . ./...', format: 'go-list', install: 'actions/setup-go' },
+  cargo: { run: 'cargo test --tests -q -- --list --format terse', format: 'cargo-list', install: 'a Rust toolchain' },
+};
+// Compiling the tests of Go or Rust takes time on a cold cache.
+const BY_NAME_TIMEOUT_S = 900;
+
+export const byNameRatchet = (runner) => ({
+  type: 'set',
+  better: 'higher',
+  run: RUNNERS[runner].run,
+  format: RUNNERS[runner].format,
+  timeout: BY_NAME_TIMEOUT_S,
+  why: 'A test may be added, never removed or renamed without a decision.',
+});
+
 const ratchet = (type, better, pattern, globs, why) => ({ type, better, match: { pattern, in: globs }, why });
 
 // The test globs that reach a tracked file the starter reads.

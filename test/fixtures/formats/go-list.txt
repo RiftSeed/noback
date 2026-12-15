@@ -1,0 +1,9 @@
+TestAdd
+TestZero
+BenchmarkAdd
+FuzzAdd
+ExampleAdd
+ok  	example.com/proj/calc	0.002s
+?   	example.com/proj/nodeps	[no test files]
+TestAdd
+ok  	example.com/proj/util	0.002s

@@ -97,6 +97,10 @@ A new way in is the most useful report this project can receive. Report it in pr
 | An assertion deleted, or a test body emptied, with the test kept | The count of tests held | NB-54 |
 | A test file renamed to a name the runner does not load (`a.test.ts` to `a.ts`) | Every test still counted as a test | NB-54 |
 | A plain string that names a suppression, such as 'do not use eslint-disable here' | It counted as a suppression: a false alarm two reviewers hit | NB-14 |
+| A test renamed, or a test removed while another is added, so the count of tests holds | The count saw the same number | NB-48, NB-55 |
+| A `run` ratchet whose parsing script, edited in the same change, drops the names it does not like | The parser of the test list was code of the change | NB-48 |
+| A test whose name holds a memory address, as `ids=repr` gives in pytest | Every run listed a new test and a removed one | NB-48 |
+| A coding agent that edits `noback.json`, the lock or a judge file, or runs `noback deviate` for itself | The step back was a file the agent could write, seen only at review | NB-57 |
 
 ## Tried and held
 

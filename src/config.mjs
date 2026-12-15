@@ -1,5 +1,6 @@
 import { posix } from 'node:path';
 import { fail } from './errors.mjs';
+import { FORMATS } from './formats.mjs';
 import { isPlainObject, parseJson, sortedUnique } from './util.mjs';
 
 export const CONFIG_FILE = 'noback.json';
@@ -57,7 +58,7 @@ function validateMatch(raw, where) {
 function validateRatchet(name, raw) {
   const where = `ratchet "${name}"`;
   requireObject(raw, where);
-  onlyKeys(raw, ['type', 'better', 'run', 'match', 'timeout', 'why', 'refs'], where);
+  onlyKeys(raw, ['type', 'better', 'run', 'match', 'format', 'timeout', 'why', 'refs'], where);
   if (!TYPES.includes(raw.type)) fail(`${where}: "type" must be one of ${TYPES.join(', ')}`);
   if (!DIRECTIONS.includes(raw.better)) fail(`${where}: "better" must be one of ${DIRECTIONS.join(', ')}`);
   if (!isText(raw.why)) fail(`${where}: "why" is required and must be a non-empty string`);
@@ -74,6 +75,13 @@ function validateRatchet(name, raw) {
   } else {
     if (raw.type === 'set') fail(`${where}: "match" yields counts or a number, not a set`);
     ratchet.match = validateMatch(raw.match, `${where}.match`);
+  }
+  // NB-48: the output of a test runner, read by the tool's own parser.
+  if (raw.format !== undefined) {
+    if (!FORMATS.includes(raw.format)) fail(`${where}: "format" must be one of ${FORMATS.join(', ')}`);
+    if (raw.type !== 'set') fail(`${where}: "format" is only valid on a set`);
+    if (!hasRun) fail(`${where}: "format" is only valid with run`);
+    ratchet.format = raw.format;
   }
   if (raw.timeout !== undefined) {
     const ok = Number.isInteger(raw.timeout) && raw.timeout >= MIN_TIMEOUT_S && raw.timeout <= MAX_TIMEOUT_S;

@@ -24,6 +24,7 @@ const OPTIONS = {
   approver: { type: 'string', multiple: true },
   record: { type: 'boolean' },
   github: { type: 'boolean' },
+  'tests-by-name': { type: 'boolean' },
   help: { type: 'boolean', short: 'h' },
   version: { type: 'boolean', short: 'v' },
 };
@@ -31,7 +32,7 @@ const OPTIONS = {
 const ALLOWED = {
   check: ['base', 'no-base', 'report', 'json', 'tight', 'approvals', 'event'],
   tighten: [],
-  init: ['approver', 'record', 'github'],
+  init: ['approver', 'record', 'github', 'tests-by-name'],
   deviate: ['base', 'why', 'until', 'refs', 'sign', 'key', 'judge'],
 };
 
@@ -43,8 +44,10 @@ const USAGE = `noback: what got better does not go back
 A ratchet is a measurement and the one direction it may move.
 The rules are in noback.json, the values they are held to in noback.lock.json.
 
-  noback init [--approver <login>]... [--github] | init --record [--github]
-      write a starter noback.json with three ratchets, and lock them;
+  noback init [--approver <login>]... [--github] [--tests-by-name] | init --record [--github]
+      write a starter noback.json, put the configurations of the tools under
+      judge, and lock the ratchets; --tests-by-name also holds the tests by name,
+      through the test runner found (it runs code of the change);
       a step back then needs the approval of a listed login (mode review),
       or with --record only a record anyone can write;
       writes .github/CODEOWNERS when there is none, and with --github the workflow

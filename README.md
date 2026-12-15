@@ -308,21 +308,33 @@ A text search also stops what only looks the same: a suppression moved from one 
 
 `init` puts each configuration of eslint, biome, TypeScript, Vitest, Jest, pytest, ruff, mypy, pylint, flake8, pyright, golangci-lint, clippy and coverage tools it finds under `judge`, by path, with an optional glob per tool (`{ "glob": "**/eslint.config.*", "optional": true }`): an optional glob may reach no file, and a file added under it is a loosening too. A `pyproject.toml`, `package.json`, `vite.config.*` or `Cargo.toml` goes there only when it holds the tool's own section, since every version bump in it then needs a record; the output says so, and moving that section to the tool's own file avoids it.
 
-`tests` counts test declarations, so it sees a test that goes away, not which one. To hold the tests by name, replace it with a `set` fed by your test runner:
+`tests` counts test declarations, so it sees a test that goes away, not which one. To hold the tests by name as well, through your test runner:
 
-| Runner | `run` |
-|---|---|
-| Vitest | `npx vitest list` |
-| pytest | `python -m pytest --collect-only -q \| grep "::"` |
-| Go | `go test -list ".*" ./... \| grep "^Test"` |
-
-```json
-"tests": { "type": "set", "better": "higher", "run": "npx vitest list", "why": "A test may be added, never removed without a decision." }
+```
+npx noback init --tests-by-name
 ```
 
-The lock still holds the old count, which is no longer a value of this ratchet. In a repository that already uses Noback, put both changes on record: `npx noback deviate tests --why "..."` for the lock, then `npx noback deviate --judge --base main --why "..."` for the rule. Before the first commit, remove the `tests` entry from `noback.lock.json` and run `npx noback tighten`.
+`init` finds the runner (Vitest, Jest, pytest, Go, Cargo) and adds a ratchet such as `tests-vitest`: a `set` whose `format` tells Noback how to read the runner's own listing, so the parser is part of the tool and a change cannot rewrite it.
 
-With names, a renamed test is one test removed and one added: it needs a record. A test runner loads the test files of the change, so this measure runs code of the change (see the limits below).
+| Runner | `run` | `format` |
+|---|---|---|
+| Vitest | `npx --no-install vitest list --json` | `vitest-list` |
+| Jest | `npx --no-install jest --ci --json --testNamePattern='^$'` | `jest-json` |
+| pytest | `python -m pytest --collect-only -q -p no:randomly -p no:cacheprovider` | `pytest-collect` |
+| Go | `go test -list . ./...` | `go-list` |
+| Cargo | `cargo test --tests -q -- --list --format terse` | `cargo-list` |
+
+Without the flag, `init` only names the runner it found, because this measure costs something the starter does not: the runner loads the test files of the change, so it runs code of the change (see the limits below), and CI must install the dependencies before the check (`npm ci --ignore-scripts`, or the way the project installs). With names, a renamed test is one test removed and one added: it needs a record. A name built from a memory address (`0x7f...`), which changes from run to run, is an error. The count `tests` stays beside it: it runs no code, so a change that makes the runner list fewer files is still seen.
+
+To add it later, add the ratchet to `noback.json` and run `npx noback tighten`: a new ratchet only adds protection, so it needs no record.
+
+## Recipes, and what review still has to catch
+
+Tested recipes, each a `run` ratchet with its configuration under `judge`: [assertions per test file](docs/recipes/assertions.md), [mutants left in the files a change touches](docs/recipes/mutation.md) (Stryker, mutmut) and [coverage](docs/recipes/coverage.md).
+
+[docs/agents.md](docs/agents.md) has a tested Claude Code hook that refuses an agent's edit of the rules, the lock, the records and the judge files, and its `noback deviate`; and a git pre-commit hook for other agents, a speed bump, not a boundary.
+
+A ratchet sees a measure move, and some shortcuts move none: special-casing and tautological tests are caught only by review, by mutation testing, or by tests the agent never saw.
 
 ## A change cannot edit its own judge
 

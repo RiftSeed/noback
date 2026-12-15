@@ -1,0 +1,3 @@
+tests/test_ids.py::test_obj[<object object at 0x7f7f143294b0>]
+
+1 test collected in 0.00s

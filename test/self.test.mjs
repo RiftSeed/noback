@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFileSync, readdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, relative, sep } from 'node:path';
 import { validateConfig } from '../src/config.mjs';
 import { ROOT, cli, commitAll, makeRepo, write } from './helpers.mjs';
 
@@ -105,7 +105,7 @@ test('NB-28 network: the dynamic-code ratchet is locked at zero and catches what
 test('NB-29 traceability: every NB identifier of SPEC.md appears in a test title', async () => {
   const { specIds, testTitles } = await import('../scripts/measure/titles.mjs');
   const ids = specIds(ROOT);
-  assert.equal(ids.length, 49);
+  assert.equal(ids.length, 53);
   const titles = testTitles(ROOT);
   for (const id of ids) {
     assert.ok(titles.some((title) => title.startsWith(`${id} `)), `no test title starts with ${id}`);
@@ -284,7 +284,9 @@ test('docs: the README states the line to remember, what a record binds, and the
 test('style: no em-dash in sources, tests, scripts or output', () => {
   const dash = String.fromCharCode(0x2014);
   const files = ['src', 'bin', 'test', 'scripts/measure'].flatMap((dir) =>
-    readdirSync(join(ROOT, dir)).map((name) => `${dir}/${name}`));
+    readdirSync(join(ROOT, dir), { recursive: true, withFileTypes: true })
+      .filter((entry) => entry.isFile())
+      .map((entry) => relative(ROOT, join(entry.parentPath, entry.name)).split(sep).join('/')));
   for (const file of [...files, 'action.yml', 'noback.json', 'README.md']) {
     assert.ok(!read(file).includes(dash), `${file} contains an em-dash`);
   }

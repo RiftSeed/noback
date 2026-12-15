@@ -53,6 +53,31 @@ const MIXED = [
   { names: ['Cargo.toml'], sections: [['clippy', /^\[(?:workspace\.)?lints\b/m, '[lints]']] },
 ];
 
+// NB-55: the test runners of the project, from the files at its root (where the check runs the
+// command) and the test files that pytest and go find.
+const TEXT_AT_ROOT = [
+  ['vitest', 'package.json', /"vitest"\s*:/], ['jest', 'package.json', /"jest"\s*:/],
+  ['vitest', 'vite.config.ts', /^\s*test\s*:\s*\{/m], ['vitest', 'vite.config.js', /^\s*test\s*:\s*\{/m], ['vitest', 'vite.config.mjs', /^\s*test\s*:\s*\{/m],
+  ['pytest', 'pyproject.toml', /^\[tool\.pytest\b/m], ['pytest', 'setup.cfg', /^\[tool:pytest\]/m], ['pytest', 'tox.ini', /^\[pytest\]/m],
+];
+const FILES_AT_ROOT = [['vitest', /^vitest\.(?:config|workspace)\./], ['jest', /^jest\.config\./], ['pytest', /^(?:pytest\.ini|conftest\.py)$/]];
+
+export function detectRunners(root, tracked) {
+  const found = new Set();
+  const atRoot = tracked.filter((path) => !path.includes('/'));
+  for (const [runner, name] of FILES_AT_ROOT) if (atRoot.some((path) => name.test(path))) found.add(runner);
+  for (const [runner, file, test] of TEXT_AT_ROOT) {
+    if (!atRoot.includes(file)) continue;
+    const text = readText(root, file);
+    if (text !== null && test.test(text)) found.add(runner);
+  }
+  const own = tracked.filter((path) => !matchesAny(path, VENDORED));
+  if (own.some((path) => /(?:^|\/)(?:test_[^/]*|[^/]*_test)\.py$/.test(path))) found.add('pytest');
+  if (atRoot.includes('go.mod') && own.some((path) => path.endsWith('_test.go'))) found.add('go');
+  if (atRoot.includes('Cargo.toml')) found.add('cargo');
+  return ['vitest', 'jest', 'pytest', 'go', 'cargo'].filter((runner) => found.has(runner));
+}
+
 const byName = (names) => names.map((name) => compileGlob(`**/${name}`));
 const listOf = (items) => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`);
 

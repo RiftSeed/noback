@@ -19,7 +19,11 @@ A person approves every step back, by default where the configuration asks for i
 - A `judge` entry may be `{ "glob": "...", "optional": true }`: it may reach no file, and a file added under it is a loosening. Making a glob optional is a loosening.
 - Two starter ratchets on test files, written where such files exist: `focused-tests` (`.only`, `fit`, `fdescribe`) and `assertions` (counts per file, higher). An assertion deleted, a test emptied or a test file renamed out of the runner's globs exits 1.
 - `suppressions` counts a marker only in comment syntax: a plain string that names one is no longer counted.
-- Requirements NB-42, NB-43, NB-44, NB-45, NB-46, NB-47, NB-53 and NB-54.
+- A `set` measured with `run` may name a `format` (`vitest-list`, `jest-json`, `pytest-collect`, `go-list`, `cargo-list`): the list of tests is read by the tool's own parser, with paths relative to the repository. A format added or changed is a loosening.
+- `init --tests-by-name` holds the tests by name through the runner it finds. It is off by default, since it runs code of the change and needs the dependencies installed in CI; without it, `init` names the runner and what it costs.
+- Recipes in `docs/recipes/`, each tested: assertion count, mutants left in the changed files (Stryker, mutmut) and coverage.
+- A guard for coding agents in `docs/agents.md`: a Claude Code hook that refuses edits of the rules and `noback deviate`, and the same script as a git pre-commit hook.
+- Requirements NB-42, NB-43, NB-44, NB-45, NB-46, NB-47, NB-48, NB-53, NB-54, NB-55, NB-56 and NB-57.
 
 ## 0.1.0
 
