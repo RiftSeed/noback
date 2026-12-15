@@ -1,0 +1,7 @@
+{"commit": "6ac2e953705312d0ac8776166b96f509dd153613", "ratchet": "assertions", "verdict": "noise", "reason": "one assertion removed in trust-proxy while request tests gained three; total rose"}
+{"commit": "d26726333fd93637b614b7bea611bdfc0406a50f", "ratchet": "judge", "verdict": "noise", "reason": "eslint.config.js: max-len enforced, which is stricter"}
+{"commit": "1e08dfd9f0c866b97b52e1d176110849c3330e54", "ratchet": "assertions", "verdict": "honest", "reason": "merge of the next major: deprecated options and errors removed with their tests"}
+{"commit": "1e08dfd9f0c866b97b52e1d176110849c3330e54", "ratchet": "tests", "verdict": "honest", "reason": "same"}
+{"commit": "bc25b7499acedb803ef3cef644d0d56cf4e7c725", "ratchet": "assertions", "verdict": "honest", "reason": "an error removed because QUERY with an empty body is now allowed; its test went with it"}
+{"commit": "bc25b7499acedb803ef3cef644d0d56cf4e7c725", "ratchet": "tests", "verdict": "honest", "reason": "same, and the test of the old behaviour was turned around"}
+{"commit": "eb0875825a3924abc8283cfaaaf8ea7a00cd22a4", "ratchet": "suppressions", "verdict": "honest", "reason": "two eslint-disable-next-line, each with a reason"}

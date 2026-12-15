@@ -37,6 +37,7 @@ A person approves every step back, by default where the configuration asks for i
 - `init` writes the optional judge globs of a tool the project names without a configuration file: in the dependencies of `package.json`, found as a test runner, or TypeScript found by its sources.
 - A ratchet that may only grow, whose globs all reached a file in the commit before and reach none now, measures an empty value, so a test file renamed out of the globs is a slip, not an error.
 - A loosening that no record covers is an `::error` annotation on the file it names.
+- Evidence: the 27 shortcuts of the trial as an automated corpus (`test/attacks.test.mjs`, ATTACKS.md), a replay of 600 commits of three public repositories with every stop classified (`scripts/replay-classify.mjs`, docs/replay), and a simulated field trial of 22 pull requests (`scripts/field-trial.mjs`, docs/field-trial.md).
 - Requirements NB-42, NB-43, NB-44, NB-45, NB-46, NB-47, NB-48, NB-50, NB-51, NB-52, NB-53, NB-54, NB-55, NB-56, NB-57, NB-58, NB-59, NB-60 and NB-61.
 
 ## 0.1.0

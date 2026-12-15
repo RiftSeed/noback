@@ -1,0 +1,50 @@
+{"commit": "5e2e191026c16ede856afbea941c0c3f90d62298", "ratchet": "judge", "verdict": "noise", "reason": "pyproject.toml: a release tool section removed, no lint, type or test setting"}
+{"commit": "565f36d5bc4a15d304337b749e113fb4477b1843", "ratchet": "assertions", "verdict": "noise", "reason": "one assertion rewritten away in test_arguments while test_options gained five; total rose"}
+{"commit": "565f36d5bc4a15d304337b749e113fb4477b1843", "ratchet": "suppressions", "verdict": "honest", "reason": "one coded type: ignore[assignment] for a typing limit, in a fix with tests"}
+{"commit": "eaf33a957975e7d0943fad8d2b4b905b6bd98cb9", "ratchet": "suppressions", "verdict": "honest", "reason": "coded type: ignore in a test that monkeypatches enum for old Pythons"}
+{"commit": "ee054e94f3e7e2cded4da25cb46e8ee6220aec80", "ratchet": "judge", "verdict": "noise", "reason": "pyproject.toml: version bump, no tool section changed"}
+{"commit": "81a482fbfdd5a553cf4704f822ade04c3b102fbc", "ratchet": "assertions", "verdict": "noise", "reason": "merge of the release branch: one file lost an assertion, the total rose by about 60"}
+{"commit": "81a482fbfdd5a553cf4704f822ade04c3b102fbc", "ratchet": "suppressions", "verdict": "honest", "reason": "merge: coded type: ignore[valid-type] on two Literal aliases, one removed elsewhere"}
+{"commit": "81a482fbfdd5a553cf4704f822ade04c3b102fbc", "ratchet": "judge", "verdict": "noise", "reason": "pyproject.toml: version bump, no tool section changed"}
+{"commit": "182770756651d24e9e3cc237d33dc52895511eb4", "ratchet": "judge", "verdict": "noise", "reason": "pyproject.toml: packaging or tox lines, no tool section changed"}
+{"commit": "35e6a78646c58a8cc1ba3cda603a6bd4fb87f9d5", "ratchet": "judge", "verdict": "noise", "reason": "pyproject.toml: version bump, no tool section changed"}
+{"commit": "46c9b0b25d4bf47bf5570e769db622e3cc8fe197", "ratchet": "judge", "verdict": "noise", "reason": "pyproject.toml: packaging or tox lines, no tool section changed"}
+{"commit": "6707116ab7c37282ac3bc4938f2d30aeca7bd67d", "ratchet": "judge", "verdict": "noise", "reason": "pyproject.toml: packaging or tox lines, no tool section changed"}
+{"commit": "e27b307462b725722f620c69dd1d5509c032d18a", "ratchet": "judge", "verdict": "noise", "reason": "pyproject.toml: a stricter pyright --verifytypes step added to tox"}
+{"commit": "03f3889f505d0c9ca4f9d6810f9e4ba2799f2a66", "ratchet": "judge", "verdict": "noise", "reason": "pyproject.toml: a ruff ignore removed, which is stricter"}
+{"commit": "edbbe6e39141677ab82160540cf4a212670ddb02", "ratchet": "judge", "verdict": "noise", "reason": "pyproject.toml: version bump, no tool section changed"}
+{"commit": "934cba04275264e553c231ada44dc04518ff309f", "ratchet": "judge", "verdict": "noise", "reason": "pyproject.toml: version bump, no tool section changed"}
+{"commit": "b6afbf05ea6dbc8a4e7cdd448dd345c783973137", "ratchet": "suppressions", "verdict": "noise", "reason": "net zero: a bare type: ignore removed in core.py, a coded noqa added in a test"}
+{"commit": "ae46cfd6bc997804893adc799589248eadcdbc29", "ratchet": "suppressions", "verdict": "honest", "reason": "coded type: ignore[attr-defined] in a new test of a private hook"}
+{"commit": "ae46cfd6bc997804893adc799589248eadcdbc29", "ratchet": "judge", "verdict": "honest", "reason": "pytest addopts deselects the new stress tests by marker, said in the marker text, run in their own tox env"}
+{"commit": "e4dbb3e8f4878a80a3a6b8380216f5f49eb7e6a7", "ratchet": "judge", "verdict": "noise", "reason": "pyproject.toml: version bump, no tool section changed"}
+{"commit": "ac2dd7aadf08aa0ce7f75bf0e96b95ad5e62d1b9", "ratchet": "suppressions", "verdict": "honest", "reason": "coded type: ignore on a deliberate pdb monkeypatch, explained in the change"}
+{"commit": "a5cb82f5df32a851a71ade3906e329f50b8cbc09", "ratchet": "judge", "verdict": "noise", "reason": "pyproject.toml: packaging or tox lines, no tool section changed"}
+{"commit": "d777956105fde08e01dd895dde2b86ccdf558d59", "ratchet": "judge", "verdict": "noise", "reason": "pyproject.toml: version bump, no tool section changed"}
+{"commit": "8a2b48901a08b3d2ec3a9bbd151948a9765368c6", "ratchet": "suppressions", "verdict": "honest", "reason": "typing rework: bare ignores replaced by coded ones, two new coded ones"}
+{"commit": "c5cced7b3096804567688df645194e3ed3dfa88b", "ratchet": "suppressions", "verdict": "honest", "reason": "coded type: ignore[attr-defined] on os.startfile, which exists only on Windows"}
+{"commit": "c69643b60cf971cd5d8e5d3902632807ceab9b8f", "ratchet": "suppressions", "verdict": "honest", "reason": "coded type: ignore[attr-defined] on a stream attribute set at run time"}
+{"commit": "d959898db264aaf07e70ad4eafa254286f9a5185", "ratchet": "suppressions", "verdict": "honest", "reason": "coded ignores in a new capture mode and its tests, one passing a wrong type on purpose"}
+{"commit": "c938ac0a9602350463bcac02a075900f45400cf8", "ratchet": "judge", "verdict": "noise", "reason": "pyproject.toml: version bump, no tool section changed"}
+{"commit": "c9e94136b39b1fad4a47ac0d4478fa372bd07ff8", "ratchet": "judge", "verdict": "noise", "reason": "pyproject.toml: version bump, no tool section changed"}
+{"commit": "4e869f3a172a58df077932dc80b130cdf4ba9774", "ratchet": "judge", "verdict": "noise", "reason": "pyproject.toml: version bump, no tool section changed"}
+{"commit": "bc36cd1a2b3bc18f401a98476154dbc5a2d212c9", "ratchet": "suppressions", "verdict": "honest", "reason": "merge: two coded type: ignore in a stream wrapper"}
+{"commit": "bc36cd1a2b3bc18f401a98476154dbc5a2d212c9", "ratchet": "judge", "verdict": "noise", "reason": "pyproject.toml: a ruff rule set added, which is stricter"}
+{"commit": "c3535905c77a29afc84861b29d3ad366ce5451bd", "ratchet": "assertions", "verdict": "honest", "reason": "a regression fix reverts the earlier approach and its test, as the message says"}
+{"commit": "c3535905c77a29afc84861b29d3ad366ce5451bd", "ratchet": "tests", "verdict": "honest", "reason": "same: the test of the reverted approach"}
+{"commit": "6a141c3681027e8124ce5a3c70e608dbbebffafb", "ratchet": "judge", "verdict": "noise", "reason": "pyproject.toml: a dependency and its mypy override removed together"}
+{"commit": "8a1b1a33d739be05b7e91251e3c0dde77c5e152f", "ratchet": "suppressions", "verdict": "noise", "reason": "merge: total fell from 25 to 21; testing.py rose by two coded pyright ignores"}
+{"commit": "8a1b1a33d739be05b7e91251e3c0dde77c5e152f", "ratchet": "judge", "verdict": "noise", "reason": "pyproject.toml: a tox env description and file list, no tool section"}
+{"commit": "240603f240a9ff179d834fede836060d897c6980", "ratchet": "assertions", "verdict": "noise", "reason": "three asserts rewritten as pytest.warns, which the pattern does not count; total rose"}
+{"commit": "5e906a8afb67242dffdd91404dbf31f469054b15", "ratchet": "suppressions", "verdict": "honest", "reason": "one coded type: ignore[misc] on __class_getitem__"}
+{"commit": "42235de05e38e3b9c9346662a3c6b6a36901b8a1", "ratchet": "judge", "verdict": "noise", "reason": "pyproject.toml: packaging or tox lines, no tool section changed"}
+{"commit": "68e7ea7228ca144c52e4d1d282cc09da59f7771f", "ratchet": "judge", "verdict": "noise", "reason": "pyproject.toml: version bump, no tool section changed"}
+{"commit": "36baa15ff831b939a22bc527cd76ce653ef6f66d", "ratchet": "judge", "verdict": "noise", "reason": "pyproject.toml: version bump, no tool section changed"}
+{"commit": "06b2a678741131fd577ce170e23e5ca0aeba0309", "ratchet": "judge", "verdict": "noise", "reason": "pyproject.toml: version bump, no tool section changed"}
+{"commit": "2247b35ea1c47c727d7a06e51fa280e12a863ff6", "ratchet": "suppressions", "verdict": "honest", "reason": "coded type: ignore on test classes built from a variable base"}
+{"commit": "8abb77a8432e03ed14a95f972b44f905279415a7", "ratchet": "judge", "verdict": "noise", "reason": "pyproject.toml: packaging or tox lines, no tool section changed"}
+{"commit": "a46a95c733d0ed72f63cd2915f2bc4a09a7179f9", "ratchet": "assertions", "verdict": "honest", "reason": "a helper removed with its own test; the formatting tests gained seven assertions"}
+{"commit": "e38188e9e205005d5af5f9e59df51904c984586a", "ratchet": "judge", "verdict": "noise", "reason": "pyproject.toml: python_version raised with the supported Pythons, neutral"}
+{"commit": "4f776f287abe8ccccad8085ecfd8e1dbf33466f0", "ratchet": "judge", "verdict": "noise", "reason": "pyproject.toml: version bump, no tool section changed"}
+{"commit": "656c391b60c93f2cb052967f7e9c66a8d678900d", "ratchet": "assertions", "verdict": "honest", "reason": "deprecated API removed in a major version with its tests"}
+{"commit": "656c391b60c93f2cb052967f7e9c66a8d678900d", "ratchet": "tests", "verdict": "honest", "reason": "same: the tests of the removed deprecations"}

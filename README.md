@@ -510,6 +510,14 @@ Before its first release it went through hostile reviews and a release board. Th
 
 It was also replayed over the recent history of four open-source projects of different size and language, with the three starter ratchets: 1,046 commits in all, each project's commits checked one after the other. No check ended in an error. 82 commits were stopped: in each, a file gained a comment that silences a warning or a test switched off, or the count of test declarations went down. Whether each of those was wanted is for the people of those projects to say: a stop is a question to a person, not a verdict. The script is [scripts/replay.mjs](https://github.com/RiftSeed/noback/blob/main/scripts/replay.mjs): it runs on any repository that does not use Noback yet, keeps the lock exact after every commit, and runs none of the repository's code.
 
+## Attacks, replays and a simulated trial
+
+Three measurements of this version, each with its method, its data and its limits:
+
+- **The attack corpus.** The 27 shortcuts an evaluator who played the coding agent tried, each an automated test run in a repository set up as this README recommends: 25 are stopped, and the 2 that pass are semantic (a tautological assertion, special-casing in the code). Mode `review` is attacked too: an agent that approves its own record, as author, committer, bot, on an older commit, or as a second account added in the same change, stays pending. See [ATTACKS.md](ATTACKS.md).
+- **The replay.** 600 commits of three public repositories (Python, JavaScript, TypeScript), each replayed as a pull request, every stop sorted by hand as shortcut, honest or noise. Before the fixes of this round: 73 stops, 53 of them noise, 14.8 records per 100 changes. After: 40 stops, 19 noise, 8.8 records per 100. The budget of at most one noise stop in 20 changes is met in all three; the budget of 5 records per 100 changes in one. See [docs/replay](https://github.com/RiftSeed/noback/blob/main/docs/replay/README.md).
+- **A simulated field trial.** 22 pull requests written in the style of a coding agent, played by a script against `init --github --approver owner`: 12 stopped, all 5 non-semantic shortcuts among them, 3 false alarms, 9 records. No person took part, so whether records are approved without being read is not measured. See [docs/field-trial.md](https://github.com/RiftSeed/noback/blob/main/docs/field-trial.md).
+
 ## How it compares
 
 The idea of a value that may only improve is not new. [betterer](https://github.com/phenomnomnominal/betterer) snapshots test and lint results, ESLint's bulk suppressions freeze existing lint errors, and [imbue-ai/ratchets](https://github.com/imbue-ai/ratchets) applies lint budgets to human and AI developers. A required review on chosen files (`CODEOWNERS`) puts a person on a change.
