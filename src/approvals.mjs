@@ -78,7 +78,9 @@ function validateReview(raw, where) {
 // read whole or not at all.
 export function validateApprovals(raw, label = 'approvals file') {
   requireObject(raw, label);
-  onlyKeys(raw, ['schema', 'repository', 'pull_request', 'head_sha', 'merge_commit_sha', 'author', 'commit_logins', 'reviews'], label);
+  // NB-71: `unlinked_commits`, the commits whose author or committer has no login, is optional, so
+  // that a file of an earlier action is still read.
+  onlyKeys(raw, ['schema', 'repository', 'pull_request', 'head_sha', 'merge_commit_sha', 'author', 'commit_logins', 'unlinked_commits', 'reviews'], label);
   for (const field of ['schema', 'repository', 'pull_request', 'head_sha', 'merge_commit_sha', 'author', 'commit_logins', 'reviews']) {
     if (!(field in raw)) fail(`${label}: missing field "${field}"`);
   }
@@ -90,6 +92,9 @@ export function validateApprovals(raw, label = 'approvals file') {
   if (typeof raw.author !== 'string' || !REVIEW_LOGIN.test(raw.author)) fail(`${label}: "author" must be a GitHub login`);
   if (!Array.isArray(raw.commit_logins) || !raw.commit_logins.every((login) => login === null || (typeof login === 'string' && REVIEW_LOGIN.test(login)))) {
     fail(`${label}: "commit_logins" must be an array of GitHub logins or null`);
+  }
+  if (raw.unlinked_commits !== undefined && !(Array.isArray(raw.unlinked_commits) && raw.unlinked_commits.every((sha) => typeof sha === 'string' && SHA.test(sha)))) {
+    fail(`${label}: "unlinked_commits" must be an array of full commit ids`);
   }
   if (!Array.isArray(raw.reviews)) fail(`${label}: "reviews" must be an array`);
   raw.reviews.forEach((review, index) => validateReview(review, `${label}: reviews[${index}]`));
@@ -140,6 +145,38 @@ function latestDecisive(reviews) {
   const latest = new Map();
   for (const { review } of ordered) latest.set(lower(review.login), review);
   return latest;
+}
+
+// NB-71: the commits of the pull request whose author or committer has no GitHub login: the ids the
+// file names, in its order, or [null] for an earlier file that has only a null among the logins.
+export function unlinkedCommits(file) {
+  if (file.unlinked_commits !== undefined) return [...new Set(file.unlinked_commits)];
+  return file.commit_logins.includes(null) ? [null] : [];
+}
+
+// NB-71: told when an approval decides something: a decision of the change that a review approves or waits for.
+export const hasUnlinked = (approval) => ['approved', 'pending', 'deferred'].includes(approval.state) && (approval.unlinked_commits ?? []).length > 0;
+
+// NB-71: the warning, in one sentence.
+export function unlinkedText(commits) {
+  const named = commits.filter((sha) => sha !== null).map((sha) => sha.slice(0, 7));
+  if (named.length === 0) return 'a commit of the pull request has no GitHub login for its author or committer: who wrote it cannot be kept from approving';
+  if (named.length === 1) return `1 commit of the pull request has no GitHub login for its author or committer (${named[0]}): who wrote it cannot be kept from approving`;
+  return `${named.length} commits of the pull request have no GitHub login for their author or committer (${named.join(', ')}): who wrote them cannot be kept from approving`;
+}
+
+// NB-73: the two ways through for a person who works alone with an agent.
+export const ALONE_WAYS = [
+  'an account of its own for the agent: its commits and pull requests under that account, and a listed approver approves',
+  'or mode signed, with a key the agent cannot read: see "Working alone with an agent" in the README',
+];
+export const excludedText = (approvers) => `every listed approver (${approvers.map((login) => `@${login}`).join(', ')}) wrote this pull request or a commit in it, so no approval can count`;
+
+// NB-73: every listed approver is the author of the pull request or of a commit in it, so that no
+// approval can ever count on it.
+export function approversExcluded(file, approvers) {
+  const writers = new Set([file.author, ...file.commit_logins].filter((login) => login !== null).map(lower));
+  return approvers.length > 0 && approvers.every((login) => writers.has(login));
 }
 
 // NB-42: who approved, and why each other review does not count. A review counts when it is the

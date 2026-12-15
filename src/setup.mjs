@@ -29,14 +29,26 @@ export function hasLockMergeRule(text) {
 
 export const approversText = (logins) => `# Who may approve a step back: one GitHub login per line.\n${logins.map((login) => `${login}\n`).join('')}`;
 
-// What must have an owner, and a path that stands for it: the records, the rules, the lock, the workflows.
-const OWNED = [['/.noback/', RECORD_PROBE], [`/${CONFIG_FILE}`, CONFIG_FILE], [`/${LOCK_FILE}`, LOCK_FILE], ['/.github/', WORKFLOW_FILE]];
+// What must have an owner, and a path that stands for it: the records and the approvers, the rules,
+// the workflows. 15 Dec 2026, second round of the evaluators: "Do not put the lock under CODEOWNERS.
+// With tight: true, every pull request that adds a test changes noback.lock.json, so the owner must
+// review most pull requests." The lock of the base judges a change, and a looser lock is a loosening
+// (NB-17): a tighter one weakens nothing, so the lock has no owner line.
+const OWNED = [['/.noback/', RECORD_PROBE], [`/${CONFIG_FILE}`, CONFIG_FILE], ['/.github/', WORKFLOW_FILE]];
+// NB-72: the guard of docs/agents.md, where it is in the repository, and the settings that run it.
+export const GUARD_FILE = '.claude/hooks/noback-guard.mjs';
+const GUARD_OWNED = ['/.claude/', '.claude/settings.json'];
+const ownedOf = (guard) => (guard ? [...OWNED, GUARD_OWNED] : OWNED);
+
+// NB-70: with --github every workflow is under the judge. On pull_request GitHub runs the copy of the
+// workflow that the pull request holds, so an edit of it waits for a record like an edit of the rules.
+export const WORKFLOWS_GLOB = '.github/workflows/**';
 
 // A judge glob as a CODEOWNERS pattern: `**/x` matches x at any depth there too; anything else from the root.
 const judgeLine = (glob) => (glob.startsWith('**/') ? glob.slice(3) : `/${glob}`);
 const ownerList = (logins) => logins.map((login) => `@${login}`).join(' ');
 
-export function codeownersText(logins, judge) {
+export function codeownersText(logins, judge, { guard = false } = {}) {
   const owners = logins.length > 0 ? ` ${ownerList(logins)}` : '';
   const head = [
     '# Written by noback init. Whoever owns these paths reviews every change to the rules of the checks,',
@@ -44,12 +56,12 @@ export function codeownersText(logins, judge) {
     ...(logins.length > 0 ? [] : ['# Add the owners at the end of each line: a line without one gives the path to nobody.']),
   ];
   const globs = judge.map((entry) => (typeof entry === 'string' ? entry : entry.glob));
-  const lines = [...OWNED.map(([pattern]) => pattern), ...globs.map(judgeLine)].map((pattern) => `${pattern}${owners}`);
+  const lines = [...ownedOf(guard).map(([pattern]) => pattern), ...globs.map(judgeLine)].map((pattern) => `${pattern}${owners}`);
   return `${[...head, ...lines].join('\n')}\n`;
 }
 
 // The lines an existing CODEOWNERS file misses, or null when its patterns cannot be read here.
-export function missingOwnerLines(found, logins) {
+export function missingOwnerLines(found, logins, { guard = false } = {}) {
   let rules;
   try {
     rules = parseCodeowners(found.text, found.file);
@@ -57,15 +69,17 @@ export function missingOwnerLines(found, logins) {
     return null;
   }
   const owners = logins.length > 0 ? ownerList(logins) : '@<login>';
-  return OWNED.filter(([, probe]) => !((ownersOf(rules, probe) ?? []).length > 0)).map(([pattern]) => `${pattern} ${owners}`);
+  return ownedOf(guard).filter(([, probe]) => !((ownersOf(rules, probe) ?? []).length > 0)).map(([pattern]) => `${pattern} ${owners}`);
 }
 
-// The branch a push is checked on: the default branch of origin when git knows it, else the one checked out.
+// The branch a push is checked on: the default branch of origin when git knows it, else the one
+// checked out, told as a fallback (15 Dec 2026, second round of the evaluators: "With no origin/HEAD,
+// the workflow's push branch silently becomes the current branch").
 export function defaultBranch(root) {
   const remote = gitOrNull(root, ['symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD']);
-  if (remote !== null && remote.trim().startsWith('origin/')) return remote.trim().slice('origin/'.length);
+  if (remote !== null && remote.trim().startsWith('origin/')) return { name: remote.trim().slice('origin/'.length), fallback: false };
   const current = gitOrNull(root, ['symbolic-ref', '--quiet', '--short', 'HEAD']);
-  return current === null || current.trim() === '' ? 'main' : current.trim();
+  return { name: current === null || current.trim() === '' ? 'main' : current.trim(), fallback: true };
 }
 
 const yamlText = (text) => (/^[A-Za-z0-9._/-]+$/.test(text) ? text : JSON.stringify(text));

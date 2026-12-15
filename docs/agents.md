@@ -26,7 +26,7 @@ Copy the script to `.claude/hooks/noback-guard.mjs` and add this to `.claude/set
 }
 ```
 
-Commit both files, and put `.claude/` under your CODEOWNERS lines, so that a change to the guard is reviewed like a change to the rules.
+Commit both files, and put `.claude/` under your CODEOWNERS lines, so that a change to the guard is reviewed like a change to the rules. `noback init` writes that line when `.claude/hooks/noback-guard.mjs` is already in the repository, and prints it when a CODEOWNERS file exists.
 
 ## Codex and other agents: a git pre-commit hook
 

@@ -42,7 +42,12 @@ A person approves every step back, by default where the configuration asks for i
 - A ratchet that may only grow, whose globs all reached a file in the commit before and reach none now, measures an empty value, so a test file renamed out of the globs is a slip, not an error.
 - A loosening that no record covers is an `::error` annotation on the file it names.
 - Evidence: the 27 shortcuts of the trial as an automated corpus (`test/attacks.test.mjs`, ATTACKS.md), a replay of 600 commits of three public repositories with every stop classified (`scripts/replay-classify.mjs`, docs/replay), and a simulated field trial of 22 pull requests (`scripts/field-trial.mjs`, docs/field-trial.md).
-- Requirements NB-42, NB-43, NB-44, NB-45, NB-46, NB-47, NB-48, NB-50, NB-51, NB-52, NB-53, NB-54, NB-55, NB-56, NB-57, NB-58, NB-59, NB-60 and NB-61.
+- `init --github` puts `.github/workflows/**` under `judge` as an optional glob, so a pull request that edits a workflow waits for a record, and prints the ruleset that runs the workflow of the default branch. The printed branch rule asks for the approval of the most recent reviewable push.
+- `init` judges the scripts of `package.json` that run the tests (`test`, those named like it, those a workflow runs and those they run), the `[testenv]` and `[tox]` sections of `tox.ini`, and, with Vitest among the dependencies, `**/vite.config.*` as an optional glob. A section name with a dot names a key inside a top-level object of a JSON file. With the agent guard in the repository, CODEOWNERS gives `.claude/` an owner.
+- The CODEOWNERS that `init` writes no longer names `noback.lock.json`: a tighter lock weakens nothing, and a looser one is a loosening.
+- The approvals file may list `unlinked_commits`, which the action fills: the check names the commits whose author or committer has no GitHub login. When every listed approver wrote the pull request, the output names the two ways through (an account of its own for the agent, or mode `signed`); `init` with one approver says the same. The report has `approval.unlinked_commits` and `approval.approvers_excluded`.
+- A slipped ratchet whose first entry is a file is annotated on that file. `init --github` warns when `origin/HEAD` is missing and the push branch of the workflow is the branch checked out.
+- Requirements NB-42, NB-43, NB-44, NB-45, NB-46, NB-47, NB-48, NB-50, NB-51, NB-52, NB-53, NB-54, NB-55, NB-56, NB-57, NB-58, NB-59, NB-60, NB-61, NB-70, NB-71, NB-72 and NB-73.
 
 ## 0.1.0
 

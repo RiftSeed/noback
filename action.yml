@@ -91,6 +91,7 @@ runs:
                       merge_commit_sha: (if $p.merged then $p.merge_commit_sha else null end),
                       author: $p.user.login,
                       commit_logins: ([$commits[0][][] | .author.login, .committer.login] | unique),
+                      unlinked_commits: [$commits[0][][] | select(.author == null or .committer == null) | .sha],
                       reviews: [$reviews[0][][] | {login: (.user.login // "ghost"), type: (.user.type // "User"), state, commit_id, submitted_at}]
                     }' > "$approvals"; }; then
                   echo "::error title=Noback::The reviews of pull request $pr could not be read: the job needs the permission pull-requests: read, and the runner needs gh and jq."

@@ -1,4 +1,5 @@
 // GitHub step summary and annotations (NB-25). Repository text is escaped (NB-36).
+import { ALONE_WAYS, excludedText, hasUnlinked, unlinkedText } from './approvals.mjs';
 import { decisionText, stepOf } from './decision.mjs';
 import { escapeAnnotation, escapeSummary } from './escape.mjs';
 import { movedAmount } from './moved.mjs';
@@ -51,12 +52,21 @@ const valuesOf = (item, escape) => (item.ratchet === null || item.renews !== nul
 
 // NB-42: where a reviewer reads the result, what the approval mode says about the decisions.
 const logins = (list) => list.map((login) => `@${login}`).join(', ');
+// NB-73: whom to ask, or, when every approver wrote the pull request, the two ways through.
+const askText = (approval, escape) => {
+  if (approval.approvers_excluded) return `${escape(excludedText(approval.approvers))}; two ways through: ${ALONE_WAYS.join(', ')}`;
+  return approval.approvers.length > 0 ? `ask an approver (${escape(logins(approval.approvers))}) to approve the pull request at its last commit` : 'nobody is listed as an approver at the base yet';
+};
 function approvalSummary(approval) {
+  const unlinked = hasUnlinked(approval) ? [`- ${unlinkedText(approval.unlinked_commits)}`] : [];
+  return [...approvalState(approval), ...unlinked];
+}
+function approvalState(approval) {
   if (approval.state === 'visible') return ['- mode record: the decisions above are visible, not approved'];
   if (approval.state === 'approved') return [`- approved by ${escapeSummary(logins(approval.approved_by))} at the last commit of the pull request`];
   if (approval.state === 'deferred') return [`- merge queue: ${plural(approval.pending.length, 'decision')} without an approval here; each pull request in the queue passed its own check`];
   if (approval.state !== 'pending') return [];
-  const ask = approval.approvers.length > 0 ? `ask an approver (${escapeSummary(logins(approval.approvers))}) to approve the pull request at its last commit` : 'nobody is listed as an approver at the base yet';
+  const ask = askText(approval, escapeSummary);
   return [
     `- PENDING approval: ${plural(approval.pending.length, 'decision')} of this change ${approval.pending.length === 1 ? 'counts' : 'count'} only once an approver approves the pull request: ${ask}`,
     ...approval.not_counted.map((item) => `- review by ${escapeSummary(`@${item.login}`)} not counted: ${escapeSummary(item.reason)}`),
@@ -125,11 +135,20 @@ function looseningFile(key) {
   return 'noback.json';
 }
 
+// 15 Dec 2026, second round of the evaluators: "Ratchet ::error annotations carry no file=, although
+// the file is known." On a per-file count read by match the key of the first entry is a path.
+function slippedFile(ratchet) {
+  const entry = ratchet.worse[0] ?? ratchet.expired.find((item) => !item.deferred)?.owes[0];
+  if (!ratchet.fileKeys || entry?.kind !== 'count') return null;
+  return PLAIN_FILE.test(entry.key) ? entry.key : null;
+}
+
 export function renderAnnotations(result) {
   const slipped = result.ratchets.filter((ratchet) => ratchet.verdict === 'slipped');
   const errors = slipped.map((ratchet) => {
     const first = ratchet.worse[0] ? entryText(ratchet.worse[0]) : expiredText(ratchet)[0];
-    return `::error title=noback::${escapeAnnotation(`ratchet "${ratchet.name}" got worse: ${first}`)}\n`;
+    const file = slippedFile(ratchet);
+    return `::error ${file === null ? '' : `file=${file},line=1,`}title=noback::${escapeAnnotation(`ratchet "${ratchet.name}" got worse: ${first}`)}\n`;
   });
   // A covered loosening passes the check. The person who reviews the change must still see it.
   const decisions = result.decisions.map((item) => {
@@ -150,7 +169,7 @@ export function renderAnnotations(result) {
     return `::error ${where}title=noback::${escapeAnnotation(`loosening not covered: ${looseningText(item)}`)}\n`;
   });
   // NB-42: a decision that waits for an approval fails the check, and says whom to ask.
-  const ask = result.approval.approvers.length > 0 ? `ask an approver (${result.approval.approvers.map((login) => `@${login}`).join(', ')}) to approve the pull request at its last commit` : 'nobody is listed as an approver at the base yet';
+  const ask = askText(result.approval, (text) => text);
   const pending = result.approval.state === 'pending'
     ? [`::error title=noback::${escapeAnnotation(`pending approval: ${plural(result.approval.pending.length, 'decision')} of this change ${result.approval.pending.length === 1 ? 'counts' : 'count'} only once an approver approves the pull request: ${ask}`)}\n`]
     : [];
@@ -178,7 +197,9 @@ export function renderAnnotations(result) {
     const moves = result.ratchets.find((ratchet) => ratchet.name === name).moves.map((move) => moveText(move, (text) => text)).join('; ');
     return `::error file=noback.lock.json,line=1,title=noback lock behind a move::${escapeAnnotation(`the lock of "${name}" does not follow the move of this change (${moves}): run ${result.tighten ?? 'noback tighten'} and commit noback.lock.json`)}\n`;
   });
+  // NB-71
+  const unlinked = hasUnlinked(result.approval) ? [`::warning title=noback commit without login::${escapeAnnotation(unlinkedText(result.approval.unlinked_commits))}\n`] : [];
   // NB-52
   const warned = result.behind_warned.map((name) => `::warning title=noback lock behind::${escapeAnnotation(`the lock of "${name}" is behind what is measured: run noback tighten in the next change`)}\n`);
-  return [...errors, ...loose, ...movedBehind, ...invalid, ...idle, ...pending, ...unowned, ...decisions, ...deferred, ...warned, ...judge].join('');
+  return [...errors, ...loose, ...movedBehind, ...invalid, ...idle, ...pending, ...unowned, ...decisions, ...deferred, ...unlinked, ...warned, ...judge].join("");
 }

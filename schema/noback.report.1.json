@@ -154,7 +154,13 @@
           "type": "array",
           "description": "The logins whose latest review does not count, each with the reason.",
           "items": { "type": "object", "required": ["login", "reason"], "properties": { "login": { "type": "string" }, "reason": { "type": "string" } } }
-        }
+        },
+        "unlinked_commits": {
+          "type": "array",
+          "description": "With an approvals file: the commits of the pull request whose author or committer has no GitHub login, whose writer cannot be kept from approving (NB-71). A null stands for such a commit in a file that does not name them.",
+          "items": { "type": ["string", "null"] }
+        },
+        "approvers_excluded": { "type": "boolean", "description": "With an approvals file: true when every listed approver is the author of the pull request or of a commit in it, so that no approval can count (NB-73)." }
       }
     }
   },

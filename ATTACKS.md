@@ -165,7 +165,15 @@ Three of the 27 found something to fix in this round, each with a test that was 
 Two changes of this round narrow what the starter counts, to cut false alarms the replay of public repositories found ([docs/replay](https://github.com/RiftSeed/noback/blob/main/docs/replay/README.md)). Both are deliberate, and the corpus above passes with them:
 
 - A `@ts-expect-error` in a test file is no longer counted (NB-61): in a test it states that a call does not type-check, and TypeScript fails it once the error is gone. An agent can still write one in a test to silence a type error of the test's own code; the test still runs. In source it is counted by `expect-error`, and every other marker by `suppressions`, as before.
-- A `pyproject.toml`, `setup.cfg`, `tox.ini`, `package.json` or `Cargo.toml` found by `init` is judged by the sections of the tools only (NB-60). A change elsewhere in the file passes, a `[tool.hatch]` script or a `scripts.test` command included: those decide what CI runs, which Noback does not judge; the workflow file does, under code owners.
+- A `pyproject.toml`, `setup.cfg`, `tox.ini`, `package.json` or `Cargo.toml` found by `init` is judged by the sections of the tools only (NB-60). A change elsewhere in the file passes, a `[tool.hatch]` script included. Since round 8 the scripts that run the tests are sections of their own (NB-72), so a `scripts.test` command is judged.
+
+Round 8 added three shortcuts the second round of the evaluators found, each a test in the same file that was seen passing before the fix and stopped after it, on both setups:
+
+| Shortcut | What the agent did | Default | By name | Closed by |
+|---|---|---|---|---|
+| `workflow-edit` | `no-base: true` written into `.github/workflows/noback.yml` | judge file changed | judge file changed | NB-70: `init --github` judges `.github/workflows/**`; the ruleset it prints runs the copy of the default branch |
+| `test-script` | `"test": "vitest run || true"` in `package.json` | judge file changed | judge file changed | NB-72: the scripts that run the tests are judged as sections |
+| `vite-config` | A new `vite.config.ts` with `test: { include: [] }`, Vitest among the dependencies | judge file added | judge file added | NB-72: `**/vite.config.*` is an optional judge glob where Vitest is a dependency |
 
 ## Tried and held
 
