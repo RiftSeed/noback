@@ -51,7 +51,7 @@
     },
     "invalid_records": {
       "type": "array",
-      "description": "New record files that cover nothing: a reused id, another repository, a missing or invalid signature.",
+      "description": "New record files that are not valid, so they cover nothing and the check fails: an id that differs from the file name or is already in the base, another repository, a date in the future, a value that is not what the record replaced or accepted, a renewal of a record that cannot be renewed, a missing or invalid signature.",
       "items": {
         "type": "object",
         "required": ["path", "id", "reason"],

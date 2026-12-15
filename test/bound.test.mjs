@@ -113,10 +113,18 @@ test('NB-22 lapse: a ratchet that changed type does not drop a deadline: the lap
   assert.deepEqual([lapsed.from, lapsed.worse], [null, []]);
   assert.match(lapsed.note, /is not a value of this ratchet now/);
   const shown = cli(repo, ['check'], on('2026-03-02'));
-  assert.match(shown.stdout, /expired on 2026-03-01: the value this deviation started from is not a value of this ratchet now/);
-  // A person answers with a renewal, which is a decision the next check shows.
-  assert.equal(cli(repo, ['deviate', 'n', '--why', 'the set replaces the number for good'], on('2026-03-02')).status, 0);
-  assert.equal(cli(repo, ['check'], on('2026-03-02')).status, 0);
+  assert.match(shown.stdout, /expired on 2026-03-01: a value due back for this deviation is not a value of this ratchet now/);
+  // A person answers with a renewal, which is a decision the next check shows. With a new date
+  // it is due in its turn, and the old value still cannot be compared.
+  git(repo, 'checkout', '-q', '-b', 'renewal');
+  assert.equal(cli(repo, ['deviate', 'n', '--why', 'the set stays until the old count is back', '--until', '2026-06-01'], on('2026-03-02')).status, 0);
+  commitAll(repo, 'renewed until June');
+  const renewed = cli(repo, ['check', '--base', 'main'], on('2026-03-02'));
+  assert.equal(renewed.status, 0, renewed.stdout + renewed.stderr);
+  assert.deepEqual(recordOf(repo, ids(repo).at(-1)).from, ['one']);
+  const again = cli(repo, ['check', '--base', 'main'], on('2026-06-02'));
+  assert.equal(again.status, 1);
+  assert.match(again.stdout, /expired on 2026-06-01: a value due back for this deviation is not a value of this ratchet now/);
 });
 
 // A deviation until 1 March takes n from 3 to 5, written on a branch of its own.
@@ -179,7 +187,7 @@ test('NB-34 record: a new record with an end date whose `to` is not worse than i
   assert.ok(stdout.includes('its "to" is not worse than its "from", so nothing would be due back'), stdout);
 });
 
-test('NB-34 record: a renewal with an end date must start from the value the renewed record started from', () => {
+test('NB-34 record: a renewal with an end date states the lock it replaced, and the value the renewed record asked back stays due', () => {
   const repo = datedChange();
   const [dated] = ids(repo);
   commitAll(repo, 'accept until March');
@@ -188,11 +196,79 @@ test('NB-34 record: a renewal with an end date must start from the value the ren
   git(repo, 'checkout', '-q', '-b', 'renewal');
   assert.equal(cli(repo, ['deviate', 'n', '--why', 'one more quarter is needed', '--until', '2026-06-01'], on('2026-03-02')).status, 0);
   const renewal = ids(repo).find((id) => id !== dated);
+  assert.deepEqual([recordOf(repo, renewal).from, recordOf(repo, renewal).to], [5, 5]);
   assert.equal(cli(repo, ['check', '--base', 'main'], on('2026-03-02')).status, 0, 'as written by the tool it holds');
-  rewrite(repo, renewal, { from: 5 });
+  // Written by hand, the first value in its place: the record no longer says what it replaced.
+  const written = recordOf(repo, renewal);
+  rewrite(repo, renewal, { from: 3 });
   const { status, stdout } = cli(repo, ['check', '--base', 'main'], on('2026-03-02'));
   assert.equal(status, 1, stdout);
-  assert.ok(stdout.includes(`its "from" is not the value ${dated} started from`), stdout);
+  assert.ok(stdout.includes('its "from" is not the value it replaced'), stdout);
+  // What is due on the new date is not what the renewal says: it is where the first record started.
+  write(repo, `${DIR}/${renewal}.json`, written);
+  commitAll(repo, 'renewed until June');
+  const late = cli(repo, ['check', '--base', 'main'], on('2026-06-02'));
+  assert.equal(late.status, 1, late.stdout);
+  assert.ok(late.stdout.includes(`deviation ${renewal} expired on 2026-06-01: bring the value back to 3`), late.stdout);
+});
+
+// n went from 5 to 7 until March, came back and was tightened to 3: the old deviation lapsed, with nothing due.
+function paidBack() {
+  const repo = numberRepo({ value: 7, lock: 5 });
+  assert.equal(cli(repo, ['deviate', 'n', '--why', 'accepted for the migration', '--until', '2026-03-01'], on('2026-01-10')).status, 0);
+  commitAll(repo, 'accept until March');
+  write(repo, 'value.txt', '3\n');
+  assert.equal(cli(repo, ['tighten'], on('2026-02-01')).status, 0);
+  commitAll(repo, 'paid back, and better than before');
+  assert.equal(cli(repo, ['check'], on('2026-04-01')).status, 0, 'after the date nothing is due');
+  git(repo, 'checkout', '-q', '-b', 'again');
+  write(repo, 'value.txt', '6\n');
+  return repo;
+}
+
+test('NB-22 renewal: after a deviation was paid back and the lock tightened, the next one is due back to the lock, not to the old value', () => {
+  const repo = paidBack();
+  const [old] = ids(repo);
+  assert.equal(cli(repo, ['deviate', 'n', '--why', 'a second migration needs room', '--until', '2026-09-01'], on('2026-04-01')).status, 0);
+  const next = ids(repo).find((id) => id !== old);
+  assert.deepEqual([recordOf(repo, next).from, recordOf(repo, next).to, recordOf(repo, next).renews], [3, 6, old]);
+  commitAll(repo, 'accept until September');
+  assert.equal(cli(repo, ['check', '--base', 'main'], on('2026-04-01')).status, 0);
+  // Back to the old value is not enough: the gain made in between is kept.
+  write(repo, 'value.txt', '5\n');
+  commitAll(repo, 'back to five');
+  const late = cli(repo, ['check', '--base', 'main'], on('2026-09-02'));
+  assert.equal(late.status, 1, late.stdout);
+  assert.ok(late.stdout.includes(`deviation ${next} expired on 2026-09-01: bring the value back to 3`), late.stdout);
+});
+
+test('NB-34 record: a new record written by hand cannot start from the weaker value of the record it renews', () => {
+  const repo = paidBack();
+  const [old] = ids(repo);
+  assert.equal(cli(repo, ['deviate', 'n', '--why', 'a second migration needs room', '--until', '2026-09-01'], on('2026-04-01')).status, 0);
+  const next = ids(repo).find((id) => id !== old);
+  rewrite(repo, next, { from: 5 });
+  commitAll(repo, 'a record that owes less');
+  const { status, stdout } = cli(repo, ['check', '--base', 'main'], on('2026-04-01'));
+  assert.equal(status, 1, stdout);
+  assert.ok(stdout.includes('its "from" is not the value it replaced'), stdout);
+});
+
+test('NB-34 record: a new record with an end date and no `from` is refused, renewal or not', () => {
+  const first = datedChange();
+  rewrite(first, ids(first)[0], { from: null });
+  commitAll(first, 'nothing to go back to');
+  const plain = cli(first, ['check', '--base', 'main'], on('2026-01-10'));
+  assert.equal(plain.status, 1, plain.stdout);
+  assert.ok(plain.stdout.includes('its "from" is not the value it replaced'), plain.stdout);
+  const repo = paidBack();
+  const [old] = ids(repo);
+  assert.equal(cli(repo, ['deviate', 'n', '--why', 'a second migration needs room', '--until', '2026-09-01'], on('2026-04-01')).status, 0);
+  rewrite(repo, ids(repo).find((id) => id !== old), { from: null });
+  commitAll(repo, 'a renewal with nothing to go back to');
+  const renewal = cli(repo, ['check', '--base', 'main'], on('2026-04-01'));
+  assert.equal(renewal.status, 1, renewal.stdout);
+  assert.ok(renewal.stdout.includes('its "from" is not the value it replaced'), renewal.stdout);
 });
 
 test('NB-22 renews: a new record that names a record which does not exist is refused, so no later record can take that name', () => {
@@ -341,6 +417,31 @@ test('NB-18 stored: a check leaves nothing behind in the temporary directory', (
   assert.deepEqual(readdirSync(scratch), []);
 });
 
+test('NB-21 idle: a promotion between two long-lived branches carries records it cannot delete, and is checked with --no-base', () => {
+  const repo = numberRepo({ value: 3, lock: 3 });
+  git(repo, 'branch', 'develop');
+  git(repo, 'checkout', '-q', '-b', 'first', 'develop');
+  write(repo, 'value.txt', '5\n');
+  assert.equal(cli(repo, ['deviate', 'n', '--why', 'accepted for the migration', '--until', '2026-03-01'], on('2026-01-10')).status, 0);
+  commitAll(repo, 'accepted until March');
+  assert.equal(cli(repo, ['check', '--base', 'develop'], on('2026-01-10')).status, 0);
+  git(repo, 'checkout', '-q', 'develop');
+  git(repo, 'merge', '-q', '--ff-only', 'first');
+  git(repo, 'checkout', '-q', '-b', 'second', 'develop');
+  write(repo, 'value.txt', '3\n');
+  assert.equal(cli(repo, ['tighten'], on('2026-02-10')).status, 0);
+  commitAll(repo, 'paid back');
+  assert.equal(cli(repo, ['check', '--base', 'develop', '--tight'], on('2026-02-10')).status, 0);
+  git(repo, 'checkout', '-q', 'develop');
+  git(repo, 'merge', '-q', '--ff-only', 'second');
+  // Read as one change against main, the record does nothing, and develop cannot delete it any more.
+  const asOne = cli(repo, ['check', '--base', 'main'], on('2026-02-15'));
+  assert.equal(asOne.status, 1, asOne.stdout);
+  assert.match(asOne.stdout, /covers nothing and renews nothing/);
+  const promoted = cli(repo, ['check', '--no-base', '--tight'], { env: { NOBACK_TODAY: '2026-02-15', CI: 'true' } });
+  assert.equal(promoted.status, 0, promoted.stdout + promoted.stderr);
+});
+
 test('NB-21 idle: a new record that covers nothing and renews nothing fails the check, and the fix is to delete it', () => {
   const repo = numberRepo({ value: 5, lock: 3 });
   git(repo, 'checkout', '-q', '-b', 'change');
@@ -357,6 +458,8 @@ test('NB-21 idle: a new record that covers nothing and renews nothing fails the 
   assert.ok(stdout.includes(`✖ record ${id} in this change covers nothing and renews nothing\n  fix   Delete ${DIR}/${id}.json: once a record is in the base it can never be removed`), stdout);
   assert.ok(stdout.includes(`::error file=${DIR}/${id}.json,line=1,title=noback::record ${id} covers nothing and renews nothing: delete it\n`), stdout);
   assert.ok(readFileSync(summary, 'utf8').includes(`- record ${id} covers nothing and renews nothing: delete it`));
+  assert.ok(stdout.includes('note  If the record came from another long-lived branch it cannot be deleted: see "One branch is the base" in the README'), stdout);
+  assert.deepEqual(JSON.parse(cli(repo, ['check', '--base', 'main', '--json']).stdout).idle_records, [id]);
   git(repo, 'rm', '-q', `${DIR}/${id}.json`);
   commitAll(repo, 'the record is deleted');
   assert.equal(cli(repo, ['check', '--base', 'main']).status, 0);

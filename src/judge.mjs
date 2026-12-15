@@ -19,6 +19,8 @@ const REGULAR = new Set(['100644', '100755']);
 // that is no record, would pass here and then stop every later check, or sit there for good.
 export function assertOwnFiles(root) {
   for (const { path, mode } of listTrackedEntries(root)) {
+    // The folder of the records, or the one above it, tracked as one entry: a link, or a submodule.
+    if (DEVIATIONS_DIR === path || DEVIATIONS_DIR.startsWith(`${path}/`)) fail(`${path} is tracked as a link or a submodule, not as a folder: the next check would find no record there`);
     const isOwn = path === CONFIG_FILE || path === LOCK_FILE;
     if (!isOwn && !path.startsWith(`${DEVIATIONS_DIR}/`)) continue;
     if (!REGULAR.has(mode)) fail(`${path} is tracked as a link, not as a file: the next check could not read it`);

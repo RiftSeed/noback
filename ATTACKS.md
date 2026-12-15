@@ -28,6 +28,8 @@ A new way in is the most useful report this project can receive. Report it in pr
 | A folder or a link under the deviations, or a link in the place of the lock | It passed, and every later check was an error | NB-17 |
 | A command that sets an index flag on a file and then rewrites it | git saw no change, and a text search measured after it read the rewritten file | NB-38 |
 | The `from` of a new record with an end date, edited by hand | The decision was shown with its end date, and on that date nothing was due back | NB-34 |
+| A renewal written after the debt was paid back and the lock tightened | It started from the value of the lapsed record, and the gain made in between was no longer due | NB-22 |
+| The `from` of a renewal, edited by hand to a weaker value | What was due back was what the renewal said. A renewal owes what each record before it started from, and those are read from the base | NB-22, NB-34 |
 | A record that renews a name no record has yet | It passed with a note, and the deadline written later under that name was renewed before it existed | NB-22, NB-34 |
 | A record that is not valid, in a change that needs no record | It was named and the check passed; once in the base it stood as a decision | NB-34 |
 | A record that covers nothing, in a change that needs no record | It was named in a note and the check passed; once in the base it could never be removed | NB-21 |

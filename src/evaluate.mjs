@@ -55,29 +55,56 @@ function worseAtLapse(root, ratchet, from) {
   return worsening(ratchet.type, ratchet.better, ratchet.measured, from, goneKeys(ratchet.fileKeys, from, root));
 }
 
-// A lapsed record whose value is not one of this ratchet (its type changed since, or the record
-// holds none) cannot be compared, and a deadline is not dropped for that.
-const UNREADABLE = 'the value this deviation started from is not a value of this ratchet now, so it cannot be compared: renew the deviation with noback deviate, or fix what it accepted and renew it without an end date';
+// A value due back that is not one of this ratchet (its type changed since, or the record holds
+// none) cannot be compared, and a deadline is not dropped for that.
+const UNREADABLE = 'a value due back for this deviation is not a value of this ratchet now, so it cannot be compared: renew the deviation with noback deviate, or fix what it accepted and renew it without an end date';
+
+// NB-22: a renewal moves the date, never the value due back. A lapsed record stands for itself and
+// for each record it took the place of, back to the first, and the value is due back to where each
+// of them started. Those records are in the base, where nothing can change them, so no line a
+// person writes in a renewal decides what is due.
+function lineOf(record, counted) {
+  const line = [record];
+  for (let at = record; at.renews !== null;) {
+    const before = counted.find((other) => other.id === at.renews && other.ratchet === record.ratchet);
+    if (before === undefined || line.includes(before)) break;
+    line.push(before);
+    at = before;
+  }
+  return line;
+}
+
+// Whether the value `a` asks for more than `b`: `b` is worse than `a`, and not the other way round.
+const asksMore = (ratchet, a, b) => worsening(ratchet.type, ratchet.better, b, a).length > 0 && worsening(ratchet.type, ratchet.better, a, b).length === 0;
 
 // NB-22: a deadline is moved, or dropped, only by a record that names the lapsed one in `renews`.
 // Any other decision on the same ratchet, earlier or later, leaves the deadline where it is.
-// A renewal that lapsed in its turn still stands for the first record when it was renewed itself.
-function isRenewed(lapsed, counted, today, seen = []) {
-  if (seen.includes(lapsed.id)) return false;
-  const heirs = counted.filter((record) => record.renews === lapsed.id && record.ratchet === lapsed.ratchet);
-  return heirs.some((record) => !isExpired(record, today) || isRenewed(record, counted, today, [...seen, lapsed.id]));
-}
+// A renewed record is not named again: the record that took its place answers for it, also once
+// that one has lapsed in its turn (`lineOf`). Records that name each other in a ring have no last
+// one to answer, so each of them is still named.
+const heirsOf = (record, counted) => counted.filter((other) => other.renews === record.id && other.ratchet === record.ratchet);
+const endsSomewhere = (record, counted, seen) => {
+  const heirs = heirsOf(record, counted);
+  return heirs.length === 0 || heirs.some((heir) => !seen.includes(heir.id) && endsSomewhere(heir, counted, [...seen, record.id]));
+};
+const isRenewed = (lapsed, counted) => heirsOf(lapsed, counted).some((heir) => endsSomewhere(heir, counted, [lapsed.id]));
 
 // NB-22: a lapsed deviation holds its ratchet to the value it started from.
 function expiredFor(root, ratchet, records, today, counted) {
   const lapsed = records.filter((record) => record.ratchet === ratchet.name && isExpired(record, today))
-    .filter((record) => !isRenewed(record, counted, today));
+    .filter((record) => !isRenewed(record, counted));
   const judged = lapsed.map((record) => {
-    if (record.from === null || checkValue(ratchet.type, record.from) !== null) return { id: record.id, until: record.until, from: null, worse: [], note: UNREADABLE };
-    const from = normalizeValue(ratchet.type, record.from, record.id);
-    return { id: record.id, until: record.until, from, worse: worseAtLapse(root, ratchet, from), note: null };
+    const line = lineOf(record, counted);
+    if (line.some((member) => member.from === null || checkValue(ratchet.type, member.from) !== null)) return { id: record.id, until: record.until, from: null, worse: [], note: UNREADABLE };
+    const due = line.map((member) => normalizeValue(ratchet.type, member.from, member.id))
+      .map((from) => ({ from, worse: worseAtLapse(root, ratchet, from) }))
+      .filter((item) => item.worse.length > 0);
+    if (due.length === 0) return null;
+    // The one that asks for most is shown: reaching it reaches the others it is stricter than.
+    const most = due.reduce((best, other) => (asksMore(ratchet, other.from, best.from) ? other : best));
+    return { id: record.id, until: record.until, from: most.from, worse: most.worse, note: null };
   });
-  return judged.filter((item) => item.worse.length > 0 || item.note !== null);
+  return judged.filter((item) => item !== null);
 }
 
 function applyExpiry(root, ratchets, records, today, counted) {
@@ -163,11 +190,8 @@ export function evaluate({ root, working, base, today, before, tight = false }) 
   };
 }
 
-// For `deviate`: the lapsed deviations that hold this ratchet back now. First those no other record
-// took the place of: renewing the last renewal frees the records before it too.
+// For `deviate`: the lapsed deviations that hold this ratchet back now.
 export function lapsedOn(root, name, def, lockRaw, records, today) {
   const ratchet = evaluateRatchet(root, name, def, lockRaw, globsOf(def));
-  const expired = expiredFor(root, ratchet, records, today, records).sort((a, b) => cmp(a.id, b.id));
-  const isRenewal = (item) => records.some((record) => record.renews === item.id && record.ratchet === name);
-  return { ratchet, expired: [...expired.filter((item) => !isRenewal(item)), ...expired.filter(isRenewal)] };
+  return { ratchet, expired: expiredFor(root, ratchet, records, today, records).sort((a, b) => cmp(a.id, b.id)) };
 }

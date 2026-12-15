@@ -73,8 +73,7 @@ function deviateRatchet(io, root, name, options) {
   if (held === null && options.until !== undefined) fail(`"${name}" has no lock entry, so --until has no value to return to: run noback tighten first, or leave --until out`);
   const records = state.deviations.records.map((entry) => entry.record);
   // With a lock to compare with, a record is written only for something to accept: a value worse
-  // than the lock, or a lapsed deviation that asks for the old value. The second is a renewal, and
-  // it starts from where the lapsed record started.
+  // than the lock, or a lapsed deviation that asks for an old value back. The second is a renewal.
   const now = held === null ? null : lapsedOn(root, name, def, lockEntry(state.lock, name), records, todayOf(io.env).date);
   if (now !== null && now.ratchet.worse.length === 0 && now.expired.length === 0) {
     fail(`"${name}" is not worse than its lock, and no lapsed deviation holds it back: there is nothing to accept`);
@@ -82,10 +81,11 @@ function deviateRatchet(io, root, name, options) {
   const to = now === null ? measureRatchet(name, def, root) : now.ratchet.measured;
   // NB-22: the record names the lapsed deviation it takes the place of. Nothing else moves a deadline.
   const renewed = now?.expired[0] ?? null;
-  // NB-19: with an end date the old value is due back, so both values are kept whole.
-  const start = renewed ? renewed.from : held;
-  const isWhole = common.until !== null || def.type === 'number' || start === null || checkValue(def.type, start) !== null;
-  const shown = isWhole ? { from: start, to } : onlyChanged(def.type, start, to);
+  // NB-19: with an end date the old value is due back, so both values are kept whole. A renewal
+  // starts from the lock like any other record: what the lapsed record asked back stays due through
+  // `renews`, and the check reads it there.
+  const isWhole = common.until !== null || def.type === 'number' || held === null;
+  const shown = isWhole ? { from: held, to } : onlyChanged(def.type, held, to);
   const record = createRecord({
     ...common,
     covers: [{ item: `lock:${name}`, was: wasOfLock(state.lock, name), digest: digestValue(to) }],

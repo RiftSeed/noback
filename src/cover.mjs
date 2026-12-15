@@ -29,17 +29,15 @@ function baseIds(base) {
 const DAY_MS = 86400000;
 const dayAfter = (date) => new Date(Date.parse(`${date}T00:00:00Z`) + DAY_MS).toISOString().slice(0, 10);
 
-const sameValue = (a, b) => a !== null && b !== null && digestLockEntry(a) === digestLockEntry(b);
-
 const lockCover = (record) => record.covers.find((entry) => entry.item === `lock:${record.ratchet}`);
 
 // NB-22, NB-34: what a new record says must be what it does. Returns the reason it is refused, or null.
 // A renewal names a record of the base, on its ratchet, whose end date has passed: that is the only
 // thing `deviate` renews, and a name left free, or a deadline still running, could be answered in
 // advance. A record with an end date states the value that is due back, so its `from` and `to` are
-// the values its cover replaced and accepted (a renewal starts from the value the renewed record
-// started from), and the second is worse than the first: a date on a step that gives nothing up
-// would show a deadline with nothing due back.
+// the values its cover replaced and accepted. A first record must also give something up: a date on
+// a step that gives nothing up would show a deadline with nothing due back. A renewal need not,
+// since what it owes is what the records before it started from (the lapse rule reads them).
 function unboundReason(record, { all, known, today, defs }) {
   if (record.ratchet === null) return null;
   const renewed = record.renews === null ? null
@@ -48,8 +46,8 @@ function unboundReason(record, { all, known, today, defs }) {
   if (record.until === null) return null;
   const cover = lockCover(record);
   if (record.to === null || digestLockEntry(record.to) !== cover.digest) return 'its "to" is not the value it accepted';
-  if (renewed !== null) return sameValue(record.from, renewed.from) ? null : `its "from" is not the value ${renewed.id} started from`;
   if (record.from === null || digestLockEntry(record.from) !== cover.was) return 'its "from" is not the value it replaced';
+  if (renewed !== null) return null;
   return isWorse(defs, record) ? null : 'its "to" is not worse than its "from", so nothing would be due back';
 }
 

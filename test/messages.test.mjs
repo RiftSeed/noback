@@ -68,7 +68,7 @@ test('NB-40 messages: --help states what each command does, the exit statuses an
   const { status, stdout } = cli(tmp(), ['--help']);
   assert.equal(status, 0);
   for (const part of ['noback init', 'noback check', 'noback tighten', 'noback deviate <ratchet> --why', 'noback deviate --judge',
-    'exit status', '0  every ratchet holds', '1  a ratchet slipped', '2  an error', 'noback.json', 'noback.lock.json']) {
+    'exit status', '0  every ratchet holds', '1  a ratchet slipped', 'or a new record is not valid or does nothing', '2  an error', 'noback.json', 'noback.lock.json']) {
     assert.ok(stdout.includes(part), `--help does not mention: ${part}`);
   }
   assert.ok(stdout.split('\n').every((line) => line.length <= 100), 'a help line is longer than 100 characters');

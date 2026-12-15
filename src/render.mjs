@@ -183,6 +183,7 @@ export function renderHuman(result, { color }) {
   const idleRecords = result.idle.map((id) => [
     `${bad(color)} record ${esc(id)} in this change covers nothing and renews nothing`,
     `  fix   Delete ${DEVIATIONS_DIR}/${esc(id)}.json: once a record is in the base it can never be removed`,
+    '  note  If the record came from another long-lived branch it cannot be deleted: see "One branch is the base" in the README',
   ].join('\n'));
   const sections = [
     summaryLine(result, slipped, uncovered),

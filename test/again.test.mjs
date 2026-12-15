@@ -83,7 +83,7 @@ test('NB-22 renewal: a lapsed deviation is renewed with a new record, which says
   assert.equal(made.status, 0, made.stderr);
   assert.ok(made.stdout.includes(`it takes the place of the lapsed ${old}`), made.stdout);
   const renewal = recordOf(repo, ids(repo).find((id) => id !== old));
-  assert.equal(renewal.from, 3, 'the value to return to is the one of the first decision');
+  assert.equal(renewal.from, 5, 'a renewal starts from the lock, like any record: the first value stays due through `renews`');
   assert.equal(renewal.to, 5);
   const held = cli(repo, ['check', '--base', 'main'], on('2026-03-02'));
   assert.equal(held.status, 0, held.stdout);
@@ -97,10 +97,10 @@ test('NB-22 renewal: when the renewal lapses too, the old value is due again', (
   commitAll(repo, 'renew');
   const late = cli(repo, ['check', '--base', 'main'], on('2026-06-02'));
   assert.equal(late.status, 1);
-  assert.match(late.stdout, /bring the value back to 3/);
-  // A renewal that lapsed stands for nothing: the first record is due again under its own name.
-  assert.ok(late.stdout.includes(`deviation ${first} expired on 2026-03-01`), late.stdout);
-  assert.ok(late.stdout.includes('expired on 2026-06-01'), late.stdout);
+  // The renewal answers for the record it took the place of: one line, and the first value.
+  const renewal = ids(repo).find((id) => id !== first);
+  assert.ok(late.stdout.includes(`deviation ${renewal} expired on 2026-06-01: bring the value back to 3`), late.stdout);
+  assert.ok(!late.stdout.includes(`deviation ${first} expired`), late.stdout);
 });
 
 test('NB-22 renewal: in mode signed a renewal without a valid signature renews nothing', () => {

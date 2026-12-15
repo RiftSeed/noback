@@ -10,7 +10,7 @@ The first release.
 - Two kinds of measure: `match`, a built-in text search that runs no code of the change, and `run`, any command that prints a value. Globs can leave files out with `!`.
 - `init` writes three starter ratchets: silenced warnings, tests switched off, and the count of tests.
 - `check --base <ref>` reads the rules, the lock and the deviation records from the base commit, so a change cannot edit its own judge. `--tight` also asks that the lock state exactly what is measured.
-- `deviate` records a decision to accept a worse value: who, when, from, to, why, until when. Records are append-only, bound to the exact values before and after, and can require an SSH signature. When a deadline lapses the whole value is due back. A deadline moves only with a renewal, a record that names the lapsed one it takes the place of. A new record that is not valid, or that does nothing, fails the check.
+- `deviate` records a decision to accept a worse value: who, when, from, to, why, until when. Records are append-only, bound to the exact values before and after, and can require an SSH signature. When a deadline lapses the whole value is due back. A deadline moves only with a renewal, a record that names the lapsed one it takes the place of; a renewal moves the date, never the value due back. A new record that is not valid, or that does nothing, fails the check.
 - A decision that arrives with a change is shown in the output, in the step summary and as a warning on the record in the pull request, with the name it states and whether a signature vouches for it.
 - `tighten` moves the lock to what is measured now and never loosens it.
 - A file that is renamed, merged into another, or split into new ones is not a slip.

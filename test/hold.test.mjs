@@ -1,9 +1,9 @@
 // What the fourth round of the release board found: each test is a way through that is now closed.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { cli, commitAll, config, git, lockOf, makeRepo, matchRatchet, numberRepo, ratchet, write } from './helpers.mjs';
+import { cli, commitAll, config, git, lockOf, makeRepo, matchRatchet, numberRepo, ratchet, tmp, write } from './helpers.mjs';
 
 const DIR = '.noback/deviations';
 const on = (date) => ({ env: { NOBACK_TODAY: date } });
@@ -59,6 +59,8 @@ test('NB-17 own files: a folder, a link or a file that is no record under the de
     [(repo) => { write(repo, `${DIR}/notes.txt`, 'kept here\n'); git(repo, 'add', DIR); }, /notes\.txt is neither a record \(\.json\) nor its signature \(\.json\.sig\)/],
     [(repo) => asLink(repo, 'noback.lock.json'), /noback\.lock\.json is tracked as a link, not as a file: the next check could not read it/],
     [(repo) => asLink(repo, 'noback.json'), /noback\.json is tracked as a link, not as a file/],
+    [(repo) => asLink(repo, '.noback'), /\.noback is tracked as a link or a submodule, not as a folder/],
+    [(repo) => asLink(repo, DIR), /\.noback\/deviations is tracked as a link or a submodule, not as a folder/],
   ]) {
     const repo = numberRepo();
     git(repo, 'checkout', '-q', '-b', 'change');
@@ -123,6 +125,62 @@ test('NB-22 renews: only a record of the base whose end date has passed can be r
   const both = cli(together, ['check', '--base', 'main'], on('2026-01-10'));
   assert.equal(both.status, 1, both.stdout);
   assert.ok(both.stdout.includes(`it renews ${fresh}, which is no record of the base`), both.stdout);
+});
+
+test('NB-22 renews: a new record cannot renew a lapsed record of another ratchet', () => {
+  const repo = makeRepo({
+    'value.txt': '5\n', 'other.txt': '1\n',
+    'noback.json': config({ n: ratchet({ type: 'number', better: 'lower', run: 'cat value.txt' }), m: ratchet({ type: 'number', better: 'lower', run: 'cat other.txt' }) }),
+    'noback.lock.json': lockOf({ n: 3, m: 1 }),
+  });
+  assert.equal(cli(repo, ['deviate', 'n', '--why', 'accepted for the migration', '--until', '2026-03-01'], on('2026-01-10')).status, 0);
+  const [lapsed] = ids(repo);
+  write(repo, 'value.txt', '3\n');
+  assert.equal(cli(repo, ['tighten'], on('2026-02-01')).status, 0);
+  commitAll(repo, 'accepted until March, then paid back');
+  git(repo, 'checkout', '-q', '-b', 'change');
+  write(repo, 'other.txt', '2\n');
+  assert.equal(cli(repo, ['deviate', 'm', '--why', 'the other count needs room', '--until', '2026-06-01'], on('2026-03-02')).status, 0);
+  const fresh = ids(repo).find((id) => id !== lapsed);
+  assert.equal(recordOf(repo, fresh).renews, null);
+  write(repo, `${DIR}/${fresh}.json`, { ...recordOf(repo, fresh), renews: lapsed });
+  commitAll(repo, 'a renewal across ratchets');
+  const { status, stdout } = cli(repo, ['check', '--base', 'main'], on('2026-03-02'));
+  assert.equal(status, 1, stdout);
+  assert.ok(stdout.includes(`it renews ${lapsed}, which is no record of the base on the same ratchet whose end date has passed`), stdout);
+});
+
+test('NB-36 annotation: a record whose name holds a comma or a percent sign is named in the text of the error, never as its file', () => {
+  // A record that does nothing.
+  const idle = numberRepo({ value: 5, lock: 3 });
+  git(idle, 'checkout', '-q', '-b', 'change');
+  assert.equal(cli(idle, ['deviate', 'n', '--why', 'accepted for the migration']).status, 0);
+  const [made] = ids(idle);
+  const odd = 'a,title=x%0A';
+  write(idle, `${DIR}/${odd}.json`, { ...recordOf(idle, made), id: odd });
+  rmSync(join(idle, DIR, `${made}.json`));
+  write(idle, 'value.txt', '3\n');
+  write(idle, 'noback.lock.json', lockOf({ n: 3 }));
+  commitAll(idle, 'a record of nothing with a name of its own');
+  const summary = join(tmp(), 'summary.md');
+  const nothing = cli(idle, ['check', '--base', 'main'], { env: { GITHUB_STEP_SUMMARY: summary } });
+  assert.equal(nothing.status, 1, nothing.stdout);
+  assert.ok(nothing.stdout.includes('::error title=noback::record a,title=x%250A covers nothing and renews nothing: delete it\n'), nothing.stdout);
+  assert.doesNotMatch(nothing.stdout, /::error file=[^\n]*title=x/);
+  assert.ok(readFileSync(summary, 'utf8').includes('- record a&#44;title&#61;x&#37;0A covers nothing and renews nothing: delete it'));
+  // A record that is not valid.
+  const wrong = numberRepo({ value: 5, lock: 3 });
+  git(wrong, 'checkout', '-q', '-b', 'change');
+  assert.equal(cli(wrong, ['deviate', 'n', '--why', 'accepted for the migration']).status, 0);
+  const [written] = ids(wrong);
+  write(wrong, `${DIR}/b,title=y%0A.json`, recordOf(wrong, written));
+  commitAll(wrong, 'a copy under another name');
+  const second = join(tmp(), 'summary.md');
+  const refused = cli(wrong, ['check', '--base', 'main'], { env: { GITHUB_STEP_SUMMARY: second } });
+  assert.equal(refused.status, 1, refused.stdout);
+  assert.ok(refused.stdout.includes(`::error title=noback::deviation record ${DIR}/b,title=y%250A.json is not valid: its id differs from its file name "b,title=y%0A"`.replace('"b,title=y%0A"', '"b,title=y%250A"')), refused.stdout);
+  assert.doesNotMatch(refused.stdout, /::error file=[^\n]*title=y/);
+  assert.ok(readFileSync(second, 'utf8').includes('- NOT valid: record .noback/deviations/b&#44;title&#61;y&#37;0A.json'));
 });
 
 test('NB-24 report: before the first commit the head is null, and the schema says so', () => {
