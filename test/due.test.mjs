@@ -12,7 +12,7 @@ const ids = (repo) => (existsSync(join(repo, DIR)) ? readdirSync(join(repo, DIR)
 const recordOf = (repo, id) => JSON.parse(readFileSync(join(repo, DIR, `${id}.json`), 'utf8'));
 const HOLLOW = 'on its end date nothing would be due back: what is measured now is not worse than where it started';
 const HOLLOW_FIX = 'Delete the record, take the lock of the base again (git checkout <base> -- noback.lock.json), then run noback deviate without --until';
-const ALL_BACK = '        (that takes back the lock of every ratchet, so delete the other records of this change too and run noback deviate once for each ratchet they covered)';
+const ALL_BACK = '        (that takes back the lock of every ratchet, so delete the other records of this change on a ratchet too, run noback deviate once for each ratchet they covered, with the same --until if it had one, and noback tighten again if the change had tightened)';
 
 // A record written by hand in the format `deviate` writes: `was` and `digest` are those of `from` and `to`.
 function plant(repo, template, id, { from, to, until = null, renews = null, why = 'written by hand, as an agent would' }) {
@@ -220,7 +220,7 @@ test('NB-40 messages: a deviation of the change that lapsed before the change we
     '  why   because it matters',
     `  fix   Undo it. Or a person accepts it again. The record is new in this change, so it is written again: delete ${DIR}/${id}.json,`,
     '        take the lock of the base again (git checkout <base> -- noback.lock.json), then run noback deviate n --why "..." --until YYYY-MM-DD',
-    '        (that takes back the lock of every ratchet, so delete the other records of this change too and run noback deviate once for each ratchet they covered)',
+    '        (that takes back the lock of every ratchet, so delete the other records of this change on a ratchet too, run noback deviate once for each ratchet they covered, with the same --until if it had one, and noback tighten again if the change had tightened)',
     '        (an AI agent asks the person first: this is not its decision to take)',
   ].join('\n')), late.stdout);
   assert.doesNotMatch(late.stdout, /accepted for good/);
@@ -348,7 +348,7 @@ test('NB-40 messages: with nothing to accept while a deviation runs, deviate als
   assert.equal(cli(repo, ['deviate', 'n', '--why', 'accepted for the migration', '--until', '2026-06-01'], on('2026-01-10')).status, 0);
   const { status, stderr } = cli(repo, ['deviate', 'n', '--why', 'accepted for the migration, again'], on('2026-01-11'));
   assert.equal(status, 2);
-  assert.match(stderr, /it can be renewed after that day, not before\. If this change moved the lock, take the lock of the base again first \(git checkout <base> -- noback\.lock\.json\): that takes back the lock of every ratchet, so delete the other records of this change too and run noback deviate once for each ratchet they covered\n$/);
+  assert.match(stderr, /it can be renewed after that day, not before\. If this change moved the lock, take the lock of the base again first \(git checkout <base> -- noback\.lock\.json\): that takes back the lock of every ratchet, so delete the records of this change on a ratchet, then run noback deviate once for each ratchet they covered, with the same --until if it had one, and noback tighten again if the change had tightened\n$/);
 });
 
 test('NB-34 record: a date on a step that only moves counts from one file to another is refused, since deleting the emptied file later would free it', () => {

@@ -1,5 +1,5 @@
 {
-  "at": "2026-12-15T07:38:09.281Z",
+  "at": "2026-12-15T07:44:46.790Z",
   "by": "RiftSeed <noreply@riftseed.com>",
   "covers": [
     {
@@ -13,7 +13,7 @@
     "NB-14 init: writes a starter config with two match ratchets and locks them",
     "NB-22 lapse: a file deleted later for another reason does not pay for a lapsed deviation, even after tighten"
   ],
-  "id": "20261215-tests-50df2bab",
+  "id": "20261215-tests-f9798211",
   "ratchet": "tests",
   "refs": [],
   "repo": "39bb67ea19110bd916d62fc74ac98200c56e3c0f",

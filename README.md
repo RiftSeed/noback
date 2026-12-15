@@ -308,7 +308,7 @@ git add noback.lock.json
 
 Then commit the merge: the check compares commits. If `tighten` answers `worse` for a ratchet, your branch had accepted that value with a record written against the old lock. Run `noback deviate` for it again. The check then fails on the record that is no longer needed and names it: delete it.
 
-The same steps answer a record that no longer fits its own change: a `tighten` after a `deviate` on the same ratchet, or a deviation whose date passed before the change was merged. The check names the record and prints the steps: delete it, take the lock of the base again, run `noback deviate` once. The lock is one file, so taking it from the base takes back every ratchet: delete the other records of the same change too, run `noback deviate` once for each ratchet they covered, and run `noback tighten` again if the change had tightened.
+The same steps answer a record that no longer fits its own change: a `tighten` after a `deviate` on the same ratchet, or a deviation whose date passed before the change was merged. The check names the record and prints the steps: delete it, take the lock of the base again, run `noback deviate` once. The lock is one file, so taking it from the base takes back every ratchet: delete the other records of the same change on a ratchet too, run `noback deviate` once for each ratchet they covered, with the same `--until` if it had one, and run `noback tighten` again if the change had tightened.
 
 ## Evidence
 
