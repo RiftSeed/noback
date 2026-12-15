@@ -7,7 +7,9 @@
 // A byte order mark is dropped from each reading, or `^` would never match on the first line.
 import { readFileSync } from 'node:fs';
 
-const { pattern, files } = JSON.parse(readFileSync(0, 'utf8'));
+// NB-50: with `texts` (base64 of contents, not paths) the output is, for each text, the identity of
+// each match: its line trimmed and the next line that is not empty, trimmed. UTF-8 reading only.
+const { pattern, files = [], texts = null } = JSON.parse(readFileSync(0, 'utf8'));
 // m: `^` and `$` match at every line boundary, as the specification says.
 const regex = new RegExp(pattern, 'gm');
 const MARK = /^(?:\ufeff|\ufffe|\u00ef\u00bb\u00bf|\u00ff\u00fe|\u00fe\u00ff)/;
@@ -80,4 +82,28 @@ function countFile(encoded) {
   );
 }
 
-process.stdout.write(JSON.stringify(files.map(countFile)));
+function nextFilled(text, from) {
+  for (let at = from; at < text.length;) {
+    const end = text.indexOf('\n', at);
+    const line = text.slice(at, end === -1 ? text.length : end).trim();
+    if (line !== '') return line;
+    if (end === -1) break;
+    at = end + 1;
+  }
+  return '';
+}
+
+function identities(encoded) {
+  const text = Buffer.from(encoded, 'base64').toString('utf8').replace(MARK, '');
+  const found = [];
+  for (const match of text.matchAll(regex)) {
+    if (match[0] === '') noLength();
+    const start = text.lastIndexOf('\n', match.index - 1) + 1;
+    const end = text.indexOf('\n', match.index);
+    const line = text.slice(start, end === -1 ? text.length : end).trim();
+    found.push(`${line}\n${end === -1 ? '' : nextFilled(text, end + 1)}`);
+  }
+  return found;
+}
+
+process.stdout.write(JSON.stringify(texts === null ? files.map(countFile) : texts.map(identities)));

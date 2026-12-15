@@ -78,7 +78,7 @@
       "description": "The new records of this change that cover one of its loosenings, or take the place of another record: what a reviewer is asked to read.",
       "items": {
         "type": "object",
-        "required": ["id", "ratchet", "by", "signed", "why", "until", "renews"],
+        "required": ["id", "ratchet", "by", "signed", "why", "until", "renews", "from", "to"],
         "properties": {
           "id": { "type": "string" },
           "ratchet": { "type": ["string", "null"] },
@@ -86,7 +86,9 @@
           "signed": { "type": "boolean", "description": "True when a key the base lists vouches for the name: every record in mode signed, a signed record in mode review with signers. False otherwise: nothing checked the name." },
           "why": { "type": "string" },
           "until": { "type": ["string", "null"] },
-          "renews": { "type": ["string", "null"], "description": "The id of the record this one takes the place of: its deadline is moved, or dropped when until is null." }
+          "renews": { "type": ["string", "null"], "description": "The id of the record this one takes the place of: its deadline is moved, or dropped when until is null." },
+          "from": { "description": "The value the record replaced, as it states it (only the keys or items that changed when it has no end date); null for a record on the judge." },
+          "to": { "description": "The value the record accepted, as it states it; null for a record on the judge." }
         }
       }
     },
@@ -178,6 +180,11 @@
           "description": "Null when the value equals the lock. A number (measured minus lock), { added, removed } for a set, or { key: { lock, measured } } for counts.",
           "type": ["number", "object", "null"]
         },
+        "moves": {
+          "type": "array",
+          "description": "Present only where a finding moved between files that both stay (NB-50): the file it left, the file it reached, and how many.",
+          "items": { "type": "object", "required": ["from", "to", "count"], "properties": { "from": { "type": "string" }, "to": { "type": "string" }, "count": { "type": "number" } } }
+        },
         "moved": {
           "type": "object",
           "description": "Present only where counts moved out of deleted files: what those files held, and what the other files rose by.",
@@ -189,12 +196,20 @@
           "description": "Lapsed deviations this ratchet is still worse than.",
           "items": {
             "type": "object",
-            "required": ["id", "until", "from", "worse", "note"],
+            "required": ["id", "until", "by", "from", "worse", "owes", "still_covered", "deferred", "note"],
             "properties": {
               "id": { "type": "string" },
               "until": { "type": "string" },
+              "by": { "type": "string", "description": "The name the lapsed record states: who to ask." },
               "from": { "description": "The value the deviation started from, or null when it is not a value of this ratchet now.", "anyOf": [{ "$ref": "#/$defs/value" }, { "type": "null" }] },
               "worse": { "type": "array", "items": { "$ref": "#/$defs/worse" } },
+              "owes": { "type": "array", "description": "The entries of worse this record owes: what it accepted, or what no record in force accepted. A new slip of the change, listed with the ratchet, is left out.", "items": { "$ref": "#/$defs/worse" } },
+              "still_covered": {
+                "type": "array",
+                "description": "The entries of worse that a record in force on the same ratchet accepted, with its ids. They are due on this day too (NB-22).",
+                "items": { "type": "object", "required": ["records"], "properties": { "kind": { "type": "string" }, "key": { "type": "string" }, "item": { "type": "string" }, "change": { "type": "string" }, "lock": {}, "value": {}, "records": { "type": "array", "items": { "type": "string" } } } }
+              },
+              "deferred": { "type": "boolean", "description": "True on a pull request that leaves this ratchet as the base holds it (NB-51): the check passes with a warning, and the push to the base branch fails." },
               "note": { "type": ["string", "null"], "description": "Set when the value cannot be compared, with the reason; null otherwise." }
             }
           }

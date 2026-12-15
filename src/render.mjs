@@ -1,7 +1,7 @@
 // The human report (NB-05, NB-11): summary, slipped ratchets, loosenings, passing ratchets.
 // Whatever comes from the repository is escaped before it is printed (NB-36).
 import { DEVIATIONS_DIR } from './config.mjs';
-import { decisionText } from './decision.mjs';
+import { decisionText, stepOf } from './decision.mjs';
 import { escapeText as esc } from './escape.mjs';
 import { movedAmount } from './moved.mjs';
 
@@ -13,6 +13,9 @@ const good = (color) => paint(color, 32, '✔');
 const GAP = '   ';
 
 export const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
+
+// NB-50
+export const moveText = (move, escape) => `moved: ${move.count} from ${escape(move.from)} to ${escape(move.to)}`;
 
 // NB-39: why a deleted file did not pay for the rises (lower), or was not made up for (higher).
 const movedLine = ({ better, moved }) => (better === 'lower'
@@ -45,13 +48,47 @@ function entryLines(ratchet) {
 }
 
 // NB-40: a number is told in one line; for counts and sets only what is still worse is listed.
-const expiredLines = (ratchet) => ratchet.expired.flatMap((item) => {
+// 4.5: what the record owes first, then apart what a record in force still covers, which is due
+// with it on that day (NB-22).
+const expiredLines = (ratchet) => ratchet.expired.filter((item) => !item.deferred).flatMap((item) => {
   const head = `    deviation ${esc(item.id)} expired on ${item.until}`;
   // NB-22: a value that cannot be compared is told, and the deadline stands.
   if (item.note !== null) return [`${head}: ${item.note}`];
   if (ratchet.type === 'number') return [`${head}: bring the value back to ${item.from}`];
-  return [`${head}: bring these back to where they were`, ...worseLines(item.worse, '      ', BEFORE)];
+  const covering = [...new Set(item.still_covered.flatMap((entry) => entry.records))].map(esc).join(', ');
+  const apart = item.still_covered.length === 0 ? [] : [
+    `      still covered by ${covering}, and due with it on this day (a deadline asks the whole value back):`,
+    ...worseLines(item.still_covered, '        ', BEFORE),
+  ];
+  const lead = item.owes.length > 0 ? 'bring these back to where they were' : item.still_covered.length > 0 ? 'what it accepted is back, and the whole value is still due' : 'what it owes is the slip listed above';
+  return [`${head}: ${lead}`, ...worseLines(item.owes, '      ', BEFORE), ...apart];
 });
+
+// 4.5: the exact step that pays a lapsed deviation back, and the exact command that renews it.
+const TIGHTEN_AFTER = 'then run noback tighten and commit noback.lock.json';
+const PAY_BACK = {
+  counts: `bring each count listed under the deviation back to the number on the left, ${TIGHTEN_AFTER}`,
+  set: `undo each line listed under the deviation (remove what is marked +, bring back what is marked -), ${TIGHTEN_AFTER}`,
+};
+export const renewCommand = (name) => `noback deviate ${esc(name)} --until YYYY-MM-DD --why "..."`;
+
+function payAndRenew(ratchet, ownIds, approval) {
+  const due = ratchet.expired.filter((item) => !item.deferred);
+  if (due.length === 0) return [];
+  const readable = due.find((item) => item.note === null);
+  const pay = readable === undefined ? [] : [`  pay   ${ratchet.type === 'number' ? `bring the value back to ${readable.from}, ${TIGHTEN_AFTER}` : PAY_BACK[ratchet.type]}`];
+  const renewable = due.filter((item) => !ownIds.has(item.id));
+  if (renewable.length === 0) return pay;
+  const which = renewable.length === 1 ? `a new date for ${esc(renewable[0].id)}` : `once for each of ${renewable.map((item) => esc(item.id)).join(', ')}`;
+  const counts = isReview(approval) ? ` ${ONLY_APPROVED}` : '';
+  return [...pay, `  renew ${renewCommand(ratchet.name)}${GAP}(${which}: what it owes stays due)${counts}`];
+}
+
+// NB-51: a lapsed deviation on a ratchet this pull request leaves as the base holds it.
+const deferredNotes = (ratchets) => ratchets.flatMap((ratchet) => ratchet.expired.filter((item) => item.deferred).map((item) => (
+  `note  deviation ${esc(item.id)} on ${esc(ratchet.name)} expired on ${item.until}, by ${esc(item.by)}: deferred on this pull request, which leaves ${esc(ratchet.name)} as the base holds it; the push to the base branch fails until it is paid back or renewed: ${renewCommand(ratchet.name)}`
+)));
+export const deferredCount = (ratchets) => ratchets.reduce((sum, ratchet) => sum + ratchet.expired.filter((item) => item.deferred).length, 0);
 
 // The lock is one file: taking it from the base takes back the entry of every ratchet.
 const BASE_LOCK = 'take the lock of the base again';
@@ -94,7 +131,7 @@ function lapsedFix(ratchet, ownIds, approval) {
 function slippedBlock(ratchet, color, ownIds, approval) {
   const lines = [`${bad(color)} ${esc(ratchet.name)}`, ...entryLines(ratchet), ...expiredLines(ratchet), `  why   ${esc(ratchet.why)}`];
   if (ratchet.refs.length > 0) lines.push(`  refs  ${esc(ratchet.refs.join(', '))}`);
-  lines.push(...lapsedFix(ratchet, ownIds, approval), ...askFirst(approval));
+  lines.push(...lapsedFix(ratchet, ownIds, approval), ...askFirst(approval), ...payAndRenew(ratchet, ownIds, approval));
   return lines.join('\n');
 }
 
@@ -167,9 +204,11 @@ function summaryLine(result, slipped, uncovered) {
   const unowned = result.codeowners?.state === 'unowned' ? 'no code owner reviews the records of mode record' : null;
   const invalid = result.invalid.length > 0 ? `${plural(result.invalid.length, 'new record')} ${result.invalid.length === 1 ? 'is' : 'are'} not valid` : null;
   const idle = result.idle.length > 0 ? `${plural(result.idle.length, 'new record')} ${result.idle.length === 1 ? 'does' : 'do'} nothing` : null;
+  const lapsed = deferredCount(result.ratchets);
+  const deferred = lapsed > 0 ? `${plural(lapsed, 'lapsed deviation')} ${lapsed === 1 ? 'waits' : 'wait'} for the push to the base branch` : null;
   if (slipped.length === 0 && uncovered.length === 0) {
     const behind = result.behind.length > 0 ? `the lock is behind on ${result.behind.length} of ${plural(count, 'ratchet')}` : null;
-    const wrong = [behind, invalid, idle, pending, unowned].filter(Boolean);
+    const wrong = [behind, invalid, idle, pending, deferred, unowned].filter(Boolean);
     if (wrong.length === 1 && unowned !== null) return `noback: all ${plural(count, 'ratchet')} ${count === 1 ? 'holds' : 'hold'}, and ${unowned}`;
     if (wrong.length > 0) return `noback: no ratchet slipped, and ${wrong.join(', and ')}`;
     return `noback: all ${plural(count, 'ratchet')} ${count === 1 ? 'holds' : 'hold'}`;
@@ -206,21 +245,9 @@ function emptiedNotes(ratchets) {
 
 // NB-42: what a waiting decision accepted, in one line: the two numbers, the keys or items that moved
 // (at most three), or what a record on the judge covers.
-const SHOWN_STEPS = 3;
-const firstFew = (parts) => `${parts.slice(0, SHOWN_STEPS).join(', ')}${parts.length > SHOWN_STEPS ? `, and ${parts.length - SHOWN_STEPS} more` : ''}`;
-function stepText(record, type) {
+function stepText(record) {
   if (record.ratchet === null) return `the judge (${esc(record.covers.map((entry) => entry.item).join(', '))})`;
-  const { from, to } = record;
-  if (type === 'number' || typeof to === 'number') return `${esc(record.ratchet)}: ${from ?? 'no lock'} → ${to}`;
-  if (Array.isArray(to)) {
-    const before = Array.isArray(from) ? from : [];
-    const parts = [...to.filter((item) => !before.includes(item)).map((item) => `+${esc(item)}`), ...before.filter((item) => !to.includes(item)).map((item) => `-${esc(item)}`)];
-    return `${esc(record.ratchet)}: ${firstFew(parts)}`;
-  }
-  const was = from !== null && typeof from === 'object' ? from : {};
-  const now = to !== null && typeof to === 'object' ? to : {};
-  const keys = [...new Set([...Object.keys(was), ...Object.keys(now)])].sort().filter((key) => (was[key] ?? 0) !== (now[key] ?? 0));
-  return `${esc(record.ratchet)}: ${firstFew(keys.map((key) => `${esc(key)} ${was[key] ?? 0} → ${now[key] ?? 0}`))}`;
+  return `${esc(record.ratchet)}: ${stepOf(record, esc)}`;
 }
 
 function reviewLines(approval) {
@@ -233,13 +260,12 @@ function pendingBlock(result, color) {
   const { approval, waiting } = result;
   if (approval.state !== 'pending') return [];
   const count = waiting.length;
-  const typeOf = (name) => result.ratchets.find((ratchet) => ratchet.name === name)?.type;
   const fix = approval.approvers.length > 0
     ? `  fix   ask an approver ${who(approval)} to approve the pull request at its last commit`
     : `  fix   nobody is listed in ${esc(approval.file)} at the base: list the approvers in a change of their own first`;
   return [[
     `${bad(color)} pending approval: ${plural(count, 'decision')} of this change ${count === 1 ? 'counts' : 'count'} only once an approver approves the pull request`,
-    ...waiting.map((record) => `    ${esc(record.id)} on ${stepText(record, typeOf(record.ratchet))}, by ${esc(record.by)}: ${esc(record.why)}`),
+    ...waiting.map((record) => `    ${esc(record.id)} on ${stepText(record)}, by ${esc(record.by)}: ${esc(record.why)}`),
     ...reviewLines(approval),
     fix,
   ].join('\n')];
@@ -288,7 +314,9 @@ export function renderHuman(result, { color }) {
     ...passing.map((ratchet) => `${good(color)} ${esc(ratchet.name).padEnd(width)}${GAP}${passDetail(ratchet)}`),
   ];
   const idle = result.ratchets.flatMap((ratchet) => ratchet.idle_globs.map((glob) => `note  ${esc(ratchet.name)}: the glob "${esc(glob)}" reaches no tracked file now`));
-  const notes = [...notSearchedNotes(result.ratchets), ...emptiedNotes(result.ratchets), ...idle];
+  // NB-50: a line moved from a file that fell to one that rose is named with both files.
+  const moves = result.ratchets.flatMap((ratchet) => ratchet.moves.map((move) => `note  ${esc(ratchet.name)}: ${moveText(move, esc)}`));
+  const notes = [...notSearchedNotes(result.ratchets), ...emptiedNotes(result.ratchets), ...idle, ...moves];
   // NB-41
   const behind = result.behind.map((name) => [
     `${bad(color)} ${esc(name)}`,
@@ -300,7 +328,7 @@ export function renderHuman(result, { color }) {
   // NB-40: a deviation with an end date is a deadline, so it is shown until it lapses.
   const dated = result.deviations.filter((item) => item.until !== null && item.until !== undefined)
     .map((item) => `note  deviation ${esc(item.id)} on ${item.ratchet ? esc(item.ratchet) : 'the judge'} ends on ${item.until}: ${esc(item.why)}`);
-  notes.push(...approvalNotes(result.approval), ...result.judge_changes.map((item) => `note  judge change: ${esc(item.message)}`), ...dated);
+  notes.push(...deferredNotes(result.ratchets), ...approvalNotes(result.approval), ...result.judge_changes.map((item) => `note  judge change: ${esc(item.message)}`), ...dated);
   // NB-21: a new record that does nothing is not left to sit there. Records are append-only.
   const idleRecords = result.idle.map((id) => [
     `${bad(color)} record ${esc(id)} in this change covers nothing and renews nothing`,

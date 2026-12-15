@@ -46,12 +46,11 @@ function resolveFile(name, root, realRoot, entry) {
 }
 
 // NB-07: the search runs in a child process so that the ratchet's timeout can stop it.
-function countAll(name, ratchet, root, paths) {
+function search(name, ratchet, root, input, size) {
   const seconds = ratchet.timeout ?? DEFAULT_TIMEOUT_S;
   const result = spawnSync(process.execPath, [WORKER], {
     cwd: root,
-    // The paths travel as base64: they are bytes, and JSON text is not.
-    input: JSON.stringify({ pattern: ratchet.match.pattern, files: paths.map((path) => path.toString('base64')) }),
+    input: JSON.stringify({ pattern: ratchet.match.pattern, ...input }),
     encoding: 'utf8',
     timeout: seconds * 1000,
     killSignal: 'SIGKILL',
@@ -61,10 +60,17 @@ function countAll(name, ratchet, root, paths) {
   if (result.error?.code === 'ETIMEDOUT') fail(`ratchet "${name}": measure timed out after ${seconds}s`);
   if (result.error) fail(`ratchet "${name}": cannot run the search (${result.error.message})`);
   if (result.status !== 0) fail(`ratchet "${name}": the search failed: ${String(result.stderr).trim().split('\n')[0]}`);
-  const counts = JSON.parse(result.stdout);
-  if (!Array.isArray(counts) || counts.length !== paths.length) fail(`ratchet "${name}": the search returned an unexpected result`);
-  return counts;
+  const found = JSON.parse(result.stdout);
+  if (!Array.isArray(found) || found.length !== size) fail(`ratchet "${name}": the search returned an unexpected result`);
+  return found;
 }
+
+// The paths travel as base64: they are bytes, and JSON text is not.
+const countAll = (name, ratchet, root, paths) => search(name, ratchet, root, { files: paths.map((path) => path.toString('base64')) }, paths.length);
+
+// NB-50: the identity of each match in each text (a Buffer), by the same pattern, in the same
+// child process and under the same timeout. The texts are contents: nothing of the change runs.
+export const identitiesIn = (name, ratchet, root, texts) => search(name, ratchet, root, { texts: texts.map((text) => text.toString('base64')) }, texts.length);
 
 // NB-07: matches in tracked files, no shell, no file skipped for its content.
 // A submodule is a gitlink, not a file, and a link to a directory is not a file either:

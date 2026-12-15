@@ -42,7 +42,7 @@ test('NB-25 decision: the step summary lists it and a ::warning annotation asks 
   assert.equal(status, 0);
   const warnings = stdout.split('\n').filter((line) => line.startsWith('::warning'));
   assert.equal(warnings.length, 1);
-  assert.match(warnings[0], /^::warning file=\.noback\/deviations\/[A-Za-z0-9-]+\.json,line=1,title=noback decision to review::this change accepts a worse value on "n", by Test Dev <dev@example\.com> \(name not verified\): accepted for the migration$/);
+  assert.match(warnings[0], /^::warning file=\.noback\/deviations\/[A-Za-z0-9-]+\.json,line=1,title=noback decision to review::this change accepts a worse value on "n" \(3 → 5\), by Test Dev <dev@example\.com> \(name not verified\): accepted for the migration$/);
   assert.ok(warnings[0].includes(`file=${recordPath(repo).replaceAll('\\', '/')},`), 'the warning sits on the record, so it shows in the diff');
   assert.match(readFileSync(summary, 'utf8'), /- decision in this change: \S+ on n, by Test Dev/);
 });
@@ -61,7 +61,7 @@ test('NB-24 report: decisions lists the new records that cover a loosening of th
   const repo = accepted();
   const report = JSON.parse(cli(repo, ['check', '--base', 'main', '--json']).stdout);
   assert.equal(report.decisions.length, 1);
-  assert.deepEqual(Object.keys(report.decisions[0]).sort(), ['by', 'id', 'ratchet', 'renews', 'signed', 'until', 'why']);
+  assert.deepEqual(Object.keys(report.decisions[0]).sort(), ['by', 'from', 'id', 'ratchet', 'renews', 'signed', 'to', 'until', 'why']);
   assert.equal(report.decisions[0].signed, false, 'in mode record nothing vouches for the name');
   assert.equal(report.decisions[0].id, report.loosenings[0].covered_by);
   assert.deepEqual(JSON.parse(cli(repo, ['check', '--json']).stdout).decisions, [], 'without a base nothing is decided here');

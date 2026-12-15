@@ -114,12 +114,14 @@ export function movedCounts(better, value, lock, gone = NONE) {
   return { freed, taken: sum(rises.map((e) => e.value - e.lock)) };
 }
 
-function worseCounts(better, value, lock, gone) {
+// NB-50: `excuse` holds, per file, how many findings of its rise moved there from a file that fell.
+function worseCounts(better, value, lock, gone, excuse) {
   const entries = countEntries(value, lock);
   const moved = movedCounts(better, value, lock, gone);
   if (better === 'lower') {
-    const rises = entries.filter((e) => e.value > e.lock);
-    return moved && moved.taken <= moved.freed ? [] : rises;
+    const rest = (e) => e.value - e.lock - (excuse !== null && Object.hasOwn(excuse, e.key) ? excuse[e.key] : 0);
+    const rises = entries.filter((e) => rest(e) > 0);
+    return moved && sum(rises.map(rest)) <= moved.freed ? [] : rises;
   }
   const falls = entries.filter((e) => e.value < e.lock);
   return moved && moved.taken >= moved.freed ? falls.filter((e) => !gone.has(e.key)) : falls;
@@ -137,13 +139,13 @@ function worseSet(better, value, lock) {
 }
 
 // NB-04, NB-05: what got worse, empty when the ratchet holds.
-export function worsening(type, better, value, lock, gone = NONE) {
+export function worsening(type, better, value, lock, gone = NONE, excuse = null) {
   if (type === 'number') {
     const worse = better === 'lower' ? value > lock : value < lock;
     return worse ? [{ kind: 'number', lock, value }] : [];
   }
   if (type === 'set') return worseSet(better, value, lock);
-  return worseCounts(better, value, lock, gone);
+  return worseCounts(better, value, lock, gone, excuse);
 }
 
 export const isSame = (a, b) => deepEqual(a, b);

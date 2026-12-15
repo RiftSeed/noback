@@ -84,7 +84,8 @@ test('NB-22 lapse: what another decision accepted later on the same ratchet is a
   commitAll(repo, 'b is clean again');
   const { status, stdout } = cli(repo, ['check'], AFTER);
   assert.equal(status, 1, stdout);
-  assert.match(stdout, /expired on 2030-01-01: bring these back to where they were\n\s+src\/c\.ts\s+0 → 1\n/);
+  // 4.5 of the plan to ten: still due, and shown apart with the record that accepted it.
+  assert.match(stdout, /expired on 2030-01-01: what it accepted is back, and the whole value is still due\n\s+still covered by \S+, and due with it on this day \(a deadline asks the whole value back\):\n\s+src\/c\.ts\s+0 → 1\n/);
   assert.equal(cli(repo, ['deviate', 't', '--why', 'c keeps its one, as decided before'], AFTER).status, 0);
   assert.equal(cli(repo, ['check'], AFTER).status, 0);
 });

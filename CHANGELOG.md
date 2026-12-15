@@ -23,7 +23,12 @@ A person approves every step back, by default where the configuration asks for i
 - `init --tests-by-name` holds the tests by name through the runner it finds. It is off by default, since it runs code of the change and needs the dependencies installed in CI; without it, `init` names the runner and what it costs.
 - Recipes in `docs/recipes/`, each tested: assertion count, mutants left in the changed files (Stryker, mutmut) and coverage.
 - A guard for coding agents in `docs/agents.md`: a Claude Code hook that refuses edits of the rules and `noback deviate`, and the same script as a git pre-commit hook.
-- Requirements NB-42, NB-43, NB-44, NB-45, NB-46, NB-47, NB-48, NB-53, NB-54, NB-55, NB-56 and NB-57.
+- On a per-file count measured with `match`, a finding moved with its line to another file, new or existing, passes while the total does not rise: the output says `moved: 1 from a to b`, the lock that follows needs no record, and `tighten` writes it. A finding is known by its line and the next non-empty line, read from the base, or from HEAD locally; the report has `moves`.
+- A lapsed deadline fails the push to the base branch and a pull request that changes that ratchet; any other pull request passes with a warning that names who wrote the record and the command that renews it. The report marks it `deferred`. With no event, or one this version does not know, the check is as strict as on a push.
+- The expiry message lists what the lapsed record owes, shows apart what a record in force still covers, and prints the step that pays it back and the command that renews it. The report has `owes`, `still_covered` and `by` on each lapsed deviation.
+- The annotation and the step summary of a decision show its values from and to; the report has `from` and `to` on each decision.
+- `noback deviate a b --why "..."` takes several ratchets, and writes one record for each.
+- Requirements NB-42, NB-43, NB-44, NB-45, NB-46, NB-47, NB-48, NB-50, NB-51, NB-53, NB-54, NB-55, NB-56 and NB-57.
 
 ## 0.1.0
 

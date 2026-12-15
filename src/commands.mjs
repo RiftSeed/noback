@@ -10,7 +10,7 @@ import { headCommit, repoRoot, trackedPaths } from './git.mjs';
 import { assertJudgeReaches, assertOwnFiles, loadBaseState, loadWorkingState, resolveBaseRef } from './judge.mjs';
 import { NOTHING_REACHED } from './match.mjs';
 import { globsOf, measureDetailed, measureRatchet } from './measure.mjs';
-import { goneKeys, hasFileKeys } from './moved.mjs';
+import { goneKeys, hasFileKeys, lineMoves } from './moved.mjs';
 import { brief, optOutLine, renderHuman } from './render.mjs';
 import { assertCleanStart, trackedState } from './tree.mjs';
 import { renderAnnotations, renderSummary } from './summary.mjs';
@@ -79,7 +79,9 @@ export function runCheck(io, options) {
 function tightenOne(root, name, def, lockRaw, measured) {
   if (lockRaw === undefined) return { kept: measured, line: `locked ${esc(name)} at its measured value`, worse: false };
   const lock = lockValue(def.type, lockRaw, name);
-  if (worsening(def.type, def.better, measured, lock, goneKeys(hasFileKeys(def), lock, root)).length > 0) {
+  // NB-50: a line moved since HEAD is no step back, and the lock takes the values per file.
+  const lines = hasFileKeys(def) ? lineMoves(root, name, def, headCommit(root), measured, lock) : null;
+  if (worsening(def.type, def.better, measured, lock, goneKeys(hasFileKeys(def), lock, root), lines?.excuse ?? null).length > 0) {
     return { kept: lockRaw, line: `worse ${esc(name)}: left untouched, loosening is a decision for a person`, worse: true };
   }
   // NB-40: "tightened" only when the lock moved.

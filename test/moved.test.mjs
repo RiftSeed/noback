@@ -53,7 +53,8 @@ test('NB-39 moved: one match more than the deleted files held is a slip that lis
 test('NB-39 moved: a file that was cleaned but still exists frees nothing', () => {
   const repo = twoFiles();
   write(repo, 'src/a.ts', 'x\n');
-  write(repo, 'src/clean.ts', 'TODO\nTODO\n');
+  // Two other findings: the same lines moved would be a move (NB-50).
+  write(repo, 'src/clean.ts', 'TODO first\nTODO second\n');
   commitAll(repo, 'clean one file, dirty another');
   const { status, stdout } = againstMain(repo);
   assert.equal(status, 1);

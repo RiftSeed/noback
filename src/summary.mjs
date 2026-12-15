@@ -1,8 +1,9 @@
 // GitHub step summary and annotations (NB-25). Repository text is escaped (NB-36).
-import { decisionText } from './decision.mjs';
+import { decisionText, stepOf } from './decision.mjs';
 import { escapeAnnotation, escapeSummary } from './escape.mjs';
 import { movedAmount } from './moved.mjs';
-import { brief, plural } from './render.mjs';
+import { brief, moveText, plural } from './render.mjs';
+import { isSame } from './values.mjs';
 
 export function entryText(entry) {
   if (entry.kind === 'number') return `measured ${entry.value}, lock ${entry.lock}`;
@@ -36,9 +37,17 @@ const cell = (value) => {
   return escapeSummary(letters.length > MAX_CELL ? `${letters.slice(0, MAX_CELL - 3).join('')}...` : letters.join(''));
 };
 
-const expiredText = (ratchet) => ratchet.expired.map(
-  (item) => `deviation ${item.id} expired on ${item.until}: ${item.note ?? lapsedText(item.worse[0])}`,
+const expiredText = (ratchet) => ratchet.expired.filter((item) => !item.deferred).map(
+  (item) => `deviation ${item.id} expired on ${item.until}: ${item.note ?? lapsedText(item.owes[0] ?? item.still_covered[0] ?? item.worse[0])}`,
 );
+
+// NB-51: a lapsed deviation this pull request does not touch, in a sentence.
+const deferredItems = (result) => result.ratchets.flatMap((ratchet) => ratchet.expired.filter((item) => item.deferred).map((item) => ({ ratchet, item })));
+const deferredText = ({ ratchet, item }) => `deviation ${item.id} on "${ratchet.name}" expired on ${item.until}, owner ${item.by}: deferred on this pull request, which leaves "${ratchet.name}" as the base holds it; the push to the base branch fails until it is paid back or renewed: noback deviate ${ratchet.name} --until YYYY-MM-DD --why "..."`;
+
+// 4.6: the values a decision accepted, from and to. A renewal moves a date: what it owes is where
+// the first record started, so its own two values would mislead, and they are left out.
+const valuesOf = (item, escape) => (item.ratchet === null || item.renews !== null || isSame(item.from, item.to) ? null : stepOf(item, escape));
 
 // NB-42: where a reviewer reads the result, what the approval mode says about the decisions.
 const logins = (list) => list.map((login) => `@${login}`).join(', ');
@@ -62,6 +71,8 @@ export function renderSummary(result, { byWorkingTree = false } = {}) {
   // NB-39: a pass that rests on a moved file says so.
   const moved = result.ratchets.filter((ratchet) => ratchet.verdict !== 'slipped' && movedAmount(ratchet.moved) > 0)
     .map((ratchet) => `- ${escapeSummary(ratchet.name)}: ${movedAmount(ratchet.moved)} moved from deleted files`);
+  // NB-50: a line moved between files that stay, with both files.
+  const lines = result.ratchets.flatMap((ratchet) => ratchet.moves.map((move) => `- ${escapeSummary(ratchet.name)}: ${moveText(move, escapeSummary)}`));
   // NB-32: a run without a base says so here too, where a reviewer reads the result.
   const judged = byWorkingTree ? ['- judged by the working tree, with no base: a change to the rules, the lock or the records is not checked in this run'] : [];
   // NB-45: the reason mode record goes without a code owner, first.
@@ -70,7 +81,11 @@ export function renderSummary(result, { byWorkingTree = false } = {}) {
   // NB-07, NB-31: what the globs reached and was not searched is named here too, every path of it.
   const left = result.ratchets.filter((ratchet) => ratchet.not_searched.length > 0)
     .map((ratchet) => `- ${escapeSummary(ratchet.name)}: not searched (a submodule, or a link to a directory): ${ratchet.not_searched.map(escapeSummary).join(', ')}`);
-  const decisions = result.decisions.map((item) => `- decision in this change: ${decisionText(item, escapeSummary)}`);
+  const decisions = result.decisions.map((item) => {
+    const values = valuesOf(item, escapeSummary);
+    return `- decision in this change: ${decisionText(item, escapeSummary)}${values === null ? '' : ` (${escapeSummary(item.ratchet)}: ${values})`}`;
+  });
+  const deferred = deferredItems(result).map((found) => `- deferred: ${escapeSummary(deferredText(found))}`);
   const behind = result.behind.map((name) => `- ${escapeSummary(name)}: the lock is behind what is measured (--tight)`);
   const emptied = result.ratchets.filter((ratchet) => ratchet.emptied)
     .map((ratchet) => `- ${escapeSummary(ratchet.name)}: the command printed nothing, and the lock holds ${brief(ratchet.type, ratchet.lock, false)}: check that it still measures`);
@@ -79,7 +94,7 @@ export function renderSummary(result, { byWorkingTree = false } = {}) {
   const invalid = result.invalid.map((entry) => `- NOT valid: record ${escapeSummary(entry.path)}: ${escapeSummary(entry.reason)}`);
   const idle = result.idle.map((id) => `- record ${escapeSummary(id)} covers nothing and renews nothing: delete it`);
   const unowned = result.codeowners?.state === 'unowned' ? ['- NOT reviewed: mode record, and no code owner of .noback/ in the CODEOWNERS of the base (Noback cannot see branch protection)'] : [];
-  return `${[...parts, ...loose, ...invalid, ...idle, ...moved, ...left, ...emptied, ...behind, ...judge, ...decisions, ...approvalSummary(result.approval), ...unowned].join('\n')}\n`;
+  return `${[...parts, ...loose, ...invalid, ...idle, ...moved, ...lines, ...left, ...emptied, ...behind, ...judge, ...deferred, ...decisions, ...approvalSummary(result.approval), ...unowned].join('\n')}\n`;
 }
 
 const PLAIN_ID = /^[A-Za-z0-9._-]+$/;
@@ -95,7 +110,8 @@ export function renderAnnotations(result) {
   const decisions = result.decisions.map((item) => {
     const what = item.renews ? `takes the place of the deviation ${item.renews}` : 'accepts a worse value';
     const who = `${item.by} (${item.signed ? 'signed' : 'name not verified'})`;
-    const text = `this change ${what} on ${item.ratchet ? `"${item.ratchet}"` : 'the judge'}, by ${who}: ${item.why}`;
+    const values = valuesOf(item, (text) => text);
+    const text = `this change ${what} on ${item.ratchet ? `"${item.ratchet}"` : 'the judge'}${values === null ? '' : ` (${values})`}, by ${who}: ${item.why}`;
     // The warning sits on the record, so it shows in the diff of the pull request. An id made of
     // anything but plain characters names no file here: a property of a workflow command is not escaped text.
     const where = PLAIN_ID.test(item.id) ? `file=.noback/deviations/${item.id}.json,line=1,` : '';
@@ -120,5 +136,10 @@ export function renderAnnotations(result) {
   const unowned = result.codeowners?.state === 'unowned'
     ? ['::error file=noback.json,line=1,title=noback::mode record, and no code owner of .noback/ in the CODEOWNERS of the base: add one and make the branch rule ask for their review, move to mode review, or write the reason in approval.without_codeowners\n']
     : [];
-  return [...errors, ...invalid, ...idle, ...pending, ...unowned, ...decisions, ...judge].join('');
+  // NB-51: the lapsed deviation stays visible on the pull request it does not stop, on its record.
+  const deferred = deferredItems(result).map((found) => {
+    const where = PLAIN_ID.test(found.item.id) ? `file=.noback/deviations/${found.item.id}.json,line=1,` : '';
+    return `::warning ${where}title=noback deadline passed::${escapeAnnotation(deferredText(found))}\n`;
+  });
+  return [...errors, ...invalid, ...idle, ...pending, ...unowned, ...decisions, ...deferred, ...judge].join('');
 }

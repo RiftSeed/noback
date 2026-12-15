@@ -7,7 +7,7 @@ import { fail } from './errors.mjs';
 import { changedFields } from './fields.mjs';
 import { compileGlob, matchesAny } from './glob.mjs';
 import { changedSince, isAncestorOfHead, isShallow, listAt, listTrackedEntries, resolveCommit, showAt, trackedPaths } from './git.mjs';
-import { gitlinkAt, goneKeys, hasFileKeys } from './moved.mjs';
+import { gitlinkAt, goneKeys, hasFileKeys, lineMoves } from './moved.mjs';
 import { underRoot } from './paths.mjs';
 import { loadConfig, loadLock, lockEntry } from './state.mjs';
 import { cmp, deepEqual, sortedUnique } from './util.mjs';
@@ -134,16 +134,17 @@ export function resolveBaseRef(option, env) {
 
 const loosening = (key, message, coverable = true) => ({ key, message, coverable });
 const own = (object, key) => (Object.hasOwn(object, key) ? object[key] : undefined);
-function lockLoosening(root, name, ratchet, baseLock, workLock, turned) {
+function lockLoosening(root, name, ratchet, { baseLock, workLock, turned, commit }) {
   const before = lockEntry(baseLock, name);
   if (before === undefined || checkValue(ratchet.type, before) !== null) return null;
   const after = lockEntry(workLock, name);
   if (after === undefined) return loosening(`lock:${name}`, `the lock entry of "${name}" was removed`);
   if (checkValue(ratchet.type, after) !== null) return loosening(`lock:${name}`, `the lock entry of "${name}" is not a ${ratchet.type} value`);
   const held = normalizeValue(ratchet.type, before, name);
-  // NB-39: the lock of a change may follow a moved file.
+  // NB-39, NB-50: the lock of a change may follow a moved file, and a line moved to another file.
   const next = normalizeValue(ratchet.type, after, name);
-  const worse = worsening(ratchet.type, ratchet.better, next, held, goneKeys(hasFileKeys(ratchet), held, root));
+  const lines = hasFileKeys(ratchet) ? lineMoves(root, name, ratchet, commit, next, held) : null;
+  const worse = worsening(ratchet.type, ratchet.better, next, held, goneKeys(hasFileKeys(ratchet), held, root), lines?.excuse ?? null);
   if (worse.length > 0) return loosening(`lock:${name}`, 'the lock entry is weaker than in the base');
   // A change that turns the direction round is judged in the new direction too: a lock that only
   // got "better" the old way may sit at the far end the new way.
@@ -164,7 +165,7 @@ function ratchetLoosenings(root, base, working) {
     }
     const fields = changedFields(before, after);
     if (fields.length > 0) found.push(loosening(`ratchet-changed:${name}`, `ratchet "${name}" changed: ${fields.join(', ')}`));
-    const weaker = lockLoosening(root, name, before, base.lock, working.lock, after.better);
+    const weaker = lockLoosening(root, name, before, { baseLock: base.lock, workLock: working.lock, turned: after.better, commit: base.commit });
     if (weaker) found.push(weaker);
   }
   return found;

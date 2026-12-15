@@ -65,8 +65,8 @@ function reviewNote(root, side) {
   return `note: in mode review this record counts only once an approver${who} approves the pull request\n`;
 }
 
-function nextLine(options, withLock) {
-  const parts = ['the record', ...(options.sign ? ['its .sig'] : []), ...(withLock ? ['noback.lock.json'] : [])];
+function nextLine(options, withLock, count = 1) {
+  const parts = [count === 1 ? 'the record' : `the ${count} records`, ...(options.sign ? [count === 1 ? 'its .sig' : 'their .sig files'] : []), ...(withLock ? ['noback.lock.json'] : [])];
   const listed = parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`;
   return `next: commit ${listed} together with the change\n`;
 }
@@ -82,13 +82,10 @@ function nothingToAccept(name, records, today) {
   return `"${name}" is not worse than its lock, and no lapsed deviation holds it back: there is nothing to accept. ${dated}${moved}`;
 }
 
-// NB-19
-function deviateRatchet(io, root, name, options) {
-  const common = commonFields(io, root, options);
-  const state = loadWorkingState(root);
-  const def = Object.hasOwn(state.config.ratchets, name) ? state.config.ratchets[name] : undefined;
-  if (def === undefined) fail(`unknown ratchet "${name}" (ratchets: ${Object.keys(state.config.ratchets).join(', ')})`);
-  assertSignedWhenRequired(state.config.approval, options);
+// NB-19: what one record on one ratchet will be. Nothing is written here, so that a name that
+// fails among several leaves no record behind.
+function planRatchet(io, root, name, { common, state, options }) {
+  const def = state.config.ratchets[name];
   const held = currentLock(def, name, state.lock);
   // NB-22: a deadline is the day a value is due back, and without a lock entry there is none.
   if (held === null && options.until !== undefined) {
@@ -115,14 +112,39 @@ function deviateRatchet(io, root, name, options) {
     covers: [{ item: `lock:${name}`, was: wasOfLock(state.lock, name), digest: digestValue(to) }],
     ratchet: name, ...shown, values: isWhole ? WHOLE : CHANGED, renews: renewed?.id ?? null,
   });
-  const rel = persist(io, root, record, options);
-  const lockMoved = held === null || !isSame(held, to);
-  writeLock(root, { ...state.lock.ratchets, [name]: to });
-  const what = renewed ? `it takes the place of the lapsed ${esc(renewed.id)}` : `lock of ${esc(name)} set to the measured value`;
   // One record renews one lapsed deviation: the others still hold the ratchet back, and are told.
   const left = (now?.expired.length ?? 0) - 1;
-  const more = left > 0 ? `note: ${left} more lapsed deviation${left === 1 ? '' : 's'} on ${esc(name)}: run noback deviate once for each\n` : '';
-  io.out(`deviation ${esc(record.id)} written to ${esc(rel)}, ${what}\n${more}${reviewNote(root, state)}${nextLine(options, lockMoved)}`);
+  return { name, record, to, renewed, left, lockMoved: held === null || !isSame(held, to) };
+}
+
+// NB-19, 4.7 of the plan to ten: `deviate a b --why "..."` writes one record for each ratchet
+// (NB-34: a record covers one lock entry), with the same reason, and moves each lock entry.
+function deviateRatchets(io, root, names, options) {
+  const twice = names.find((name, index) => names.indexOf(name) !== index);
+  if (twice !== undefined) fail(`"${twice}" is named twice: one record for each ratchet`);
+  const common = commonFields(io, root, options);
+  const state = loadWorkingState(root);
+  const unknown = names.find((name) => !Object.hasOwn(state.config.ratchets, name));
+  if (unknown !== undefined) fail(`unknown ratchet "${unknown}" (ratchets: ${Object.keys(state.config.ratchets).join(', ')})`);
+  assertSignedWhenRequired(state.config.approval, options);
+  const plans = names.map((name) => planRatchet(io, root, name, { common, state, options }));
+  const written = [];
+  try {
+    for (const plan of plans) written.push(persist(io, root, plan.record, options));
+  } catch (error) {
+    for (const rel of written) {
+      rmSync(join(root, rel), { force: true });
+      rmSync(join(root, `${rel}.sig`), { force: true });
+    }
+    throw error;
+  }
+  writeLock(root, { ...state.lock.ratchets, ...Object.fromEntries(plans.map((plan) => [plan.name, plan.to])) });
+  const lines = plans.flatMap((plan, index) => {
+    const what = plan.renewed ? `it takes the place of the lapsed ${esc(plan.renewed.id)}` : `lock of ${esc(plan.name)} set to the measured value`;
+    const more = plan.left > 0 ? [`note: ${plan.left} more lapsed deviation${plan.left === 1 ? '' : 's'} on ${esc(plan.name)}: run noback deviate once for each`] : [];
+    return [`deviation ${esc(plan.record.id)} written to ${esc(written[index])}, ${what}`, ...more];
+  });
+  io.out(`${lines.join('\n')}\n${reviewNote(root, state)}${nextLine(options, plans.some((plan) => plan.lockMoved), plans.length)}`);
   return 0;
 }
 
@@ -154,6 +176,6 @@ export function runDeviate(io, positionals, options) {
     return deviateJudge(io, root, options);
   }
   if (options.base !== undefined) fail('--base is only valid with --judge');
-  if (positionals.length !== 1) fail('deviate needs one ratchet name, or --judge');
-  return deviateRatchet(io, root, positionals[0], options);
+  if (positionals.length === 0) fail('deviate needs a ratchet name, or --judge');
+  return deviateRatchets(io, root, positionals, options);
 }

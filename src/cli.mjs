@@ -36,7 +36,7 @@ const ALLOWED = {
   deviate: ['base', 'why', 'until', 'refs', 'sign', 'key', 'judge'],
 };
 
-const MAX_POSITIONALS = { check: 0, tighten: 0, init: 0, deviate: 1 };
+const MAX_POSITIONALS = { check: 0, tighten: 0, init: 0, deviate: Infinity };
 
 // NB-40
 const USAGE = `noback: what got better does not go back
@@ -61,7 +61,8 @@ The rules are in noback.json, the values they are held to in noback.lock.json.
   noback tighten
       move the lock to what is measured now, when that is better; it never loosens
   noback deviate <ratchet> --why <text> [--until YYYY-MM-DD] [--refs a,b]
-      accept a worse value as the decision of a person, on record
+      accept a worse value as the decision of a person, on record;
+      several ratchets may be named: one record for each, with the same reason
   noback deviate --judge --base <ref> --why <text>
       accept a change to the rules themselves, on record
   both forms of deviate: --sign --key <file> signs the record

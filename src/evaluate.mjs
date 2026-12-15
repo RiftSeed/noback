@@ -2,23 +2,26 @@ import { approversAt, qualify } from './approvals.mjs';
 import { DEVIATIONS_DIR, approversPath } from './config.mjs';
 import { isExpired } from './deviations.mjs';
 import { fail } from './errors.mjs';
+import { headCommit } from './git.mjs';
 import { approvedRecords, coverLoosenings } from './cover.mjs';
 import { digestOfItem, wasOfItem } from './digest.mjs';
 import { detectLoosenings, judgeChanges, judgedRatchets } from './judge.mjs';
 import { globsOf, measureDetailed } from './measure.mjs';
-import { goneKeys, hasFileKeys } from './moved.mjs';
+import { goneKeys, hasFileKeys, lineMoves } from './moved.mjs';
 import { assertUnchanged, trackedState } from './tree.mjs';
 import { cmp } from './util.mjs';
 import { lockEntry } from './state.mjs';
 import { checkValue, difference, isSame, lockValue, movedCounts, normalizeValue, worsening } from './values.mjs';
 
-export function evaluateRatchet(root, name, def, lockRaw, settled = []) {
+// `commit` is where a moved line is read from before the change (NB-50): the base, or HEAD locally.
+export function evaluateRatchet(root, name, def, lockRaw, settled = [], commit = null) {
   if (lockRaw === undefined) fail(`ratchet "${name}": no lock entry (run noback tighten)`);
   const lock = lockValue(def.type, lockRaw, name);
   const { value: measured, notSearched, linkedDirectories, idleGlobs } = measureDetailed(name, def, root, settled);
   const fileKeys = hasFileKeys(def);
   const gone = goneKeys(fileKeys, lock, root);
-  const worse = worsening(def.type, def.better, measured, lock, gone);
+  const lines = fileKeys ? lineMoves(root, name, def, commit, measured, lock) : null;
+  const worse = worsening(def.type, def.better, measured, lock, gone, lines?.excuse ?? null);
   const changed = difference(def.type, measured, lock);
   return {
     name,
@@ -31,6 +34,7 @@ export function evaluateRatchet(root, name, def, lockRaw, settled = []) {
     worse,
     fileKeys,
     moved: fileKeys ? movedCounts(def.better, measured, lock, gone) : null,
+    moves: lines?.moves ?? [],
     expired: [],
     not_searched: notSearched,
     linkedDirectories,
@@ -92,20 +96,59 @@ const endsSomewhere = (record, counted, seen) => {
 };
 const isRenewed = (lapsed, counted) => heirsOf(lapsed, counted).some((heir) => endsSomewhere(heir, counted, [lapsed.id]));
 
+const ownCount = (counts, key) => (Object.hasOwn(counts, key) ? counts[key] : 0);
+
+// Whether the step of a record made this entry worse: its key or its item. A number has one value,
+// so any step on it did. A value that is not one of this ratchet accepted nothing that can be named.
+function accepts(ratchet, record, entry) {
+  if (ratchet.type === 'number') return true;
+  if (record.from === null || record.to === null || checkValue(ratchet.type, record.from) !== null || checkValue(ratchet.type, record.to) !== null) return false;
+  if (ratchet.type === 'set') {
+    const [gained, lost] = entry.change === 'added' ? [record.to, record.from] : [record.from, record.to];
+    return gained.includes(entry.item) && !lost.includes(entry.item);
+  }
+  const was = ownCount(record.from, entry.key);
+  const now = ownCount(record.to, entry.key);
+  return ratchet.better === 'lower' ? now > was : now < was;
+}
+
+const sameEntry = (a, b) => (a.kind === 'count' ? b.kind === 'count' && a.key === b.key : a.kind === b.kind && a.item === b.item);
+
+// 4.5 of the plan to ten (15 Dec 2026, the engineering lead: "list only what the lapsed record owes,
+// show still-covered findings apart"). The debt stays the whole value (NB-22): this only sorts the
+// lines. What a record in force on the same ratchet accepted is shown apart, with its id; a new
+// slip of the change that no record accepted is listed once, above, with the ratchet.
+function sortDebt(ratchet, line, worse, others) {
+  const owes = [];
+  const stillCovered = [];
+  for (const entry of worse) {
+    if (ratchet.type === 'number' || line.some((member) => accepts(ratchet, member, entry))) {
+      owes.push(entry);
+      continue;
+    }
+    const records = others.filter((other) => accepts(ratchet, other, entry)).map((other) => other.id);
+    if (records.length > 0) stillCovered.push({ ...entry, records });
+    else if (!ratchet.worse.some((slip) => sameEntry(slip, entry))) owes.push(entry);
+  }
+  return { owes, still_covered: stillCovered };
+}
+
 // NB-22: a lapsed deviation holds its ratchet to the value it started from.
 function expiredFor(root, ratchet, records, today, counted) {
   const lapsed = records.filter((record) => record.ratchet === ratchet.name && isExpired(record, today))
     .filter((record) => !isRenewed(record, counted));
   const judged = lapsed.map((record) => {
     const line = lineOf(record, counted);
-    if (line.some((member) => member.from === null || checkValue(ratchet.type, member.from) !== null)) return { id: record.id, until: record.until, from: null, worse: [], note: UNREADABLE };
+    const told = { id: record.id, until: record.until, by: record.by };
+    if (line.some((member) => member.from === null || checkValue(ratchet.type, member.from) !== null)) return { ...told, from: null, worse: [], owes: [], still_covered: [], note: UNREADABLE };
     const due = line.map((member) => normalizeValue(ratchet.type, member.from, member.id))
       .map((from) => ({ from, worse: worseAtLapse(root, ratchet, from) }))
       .filter((item) => item.worse.length > 0);
     if (due.length === 0) return null;
     // The one that asks for most is shown: reaching it reaches the others it is stricter than.
     const most = due.reduce((best, other) => (asksMore(ratchet, other.from, best.from) ? other : best));
-    return { id: record.id, until: record.until, from: most.from, worse: most.worse, note: null };
+    const others = counted.filter((other) => other.ratchet === ratchet.name && !line.includes(other) && !isExpired(other, today));
+    return { ...told, from: most.from, worse: most.worse, ...sortDebt(ratchet, line, most.worse, others), note: null };
   });
   return judged.filter((item) => item !== null);
 }
@@ -167,11 +210,36 @@ function unrealRenewals(root, base, working, approved) {
     && !isOnTheWay(record, approved, wasOfItem(`lock:${record.ratchet}`, base, root), digestOfItem(`lock:${record.ratchet}`, working, root)));
 }
 
-function applyExpiry(root, ratchets, records, today, counted) {
+// NB-51: on a pull request a lapsed deviation stops only the change that alters its ratchet; the
+// push that lands on the base branch is judged as before. An event this version does not know, or
+// none, is judged like a push.
+const PULL_REQUEST_EVENTS = ['pull_request', 'pull_request_target', 'pull_request_review'];
+
+// Whether the change alters the ratchet: its value differs from the lock entry of the base (slack
+// included, the strict side), or the change moves that entry, rewrites the ratchet, or brings a
+// record on it.
+function altersRatchet(base, working, ratchet) {
+  const held = lockEntry(base.lock, ratchet.name);
+  if (held === undefined || checkValue(ratchet.type, held) !== null) return true;
+  const value = normalizeValue(ratchet.type, held, ratchet.name);
+  const mine = lockEntry(working.lock, ratchet.name);
+  if (mine === undefined || checkValue(ratchet.type, mine) !== null || !isSame(normalizeValue(ratchet.type, mine, ratchet.name), value)) return true;
+  if (!isSame(ratchet.measured, value)) return true;
+  const before = Object.hasOwn(base.config.ratchets, ratchet.name) ? base.config.ratchets[ratchet.name] : undefined;
+  const after = Object.hasOwn(working.config.ratchets, ratchet.name) ? working.config.ratchets[ratchet.name] : undefined;
+  if (!isSame(before, after)) return true;
+  return working.deviations.records.some((entry) => !base.deviations.files.has(entry.path) && entry.record.ratchet === ratchet.name);
+}
+
+const canDefer = ({ base, working, event }) => (ratchet) => Boolean(base?.config) && PULL_REQUEST_EVENTS.includes(event) && !altersRatchet(base, working, ratchet);
+
+function applyExpiry(root, ratchets, { records, today, counted, deferrable }) {
   return ratchets.map((ratchet) => {
     const expired = expiredFor(root, ratchet, records, today, counted);
     if (expired.length === 0) return ratchet;
-    return { ...ratchet, expired, verdict: 'slipped' };
+    const deferred = deferrable(ratchet);
+    const marked = expired.map((item) => ({ ...item, deferred }));
+    return deferred ? { ...ratchet, expired: marked } : { ...ratchet, expired: marked, verdict: 'slipped' };
   });
 }
 
@@ -192,7 +260,7 @@ const inForce = (records, today) => records
 // NB-38: the text searches run first, since they run no code: nothing a command does to the tree
 // can reach them. Then the commands of the base, then those only the change holds, each group in
 // name order; the result goes back to name order, so the output does not show the difference.
-function measureInOrder(root, base, picks, before) {
+function measureInOrder(root, base, picks, before, commit) {
   // A command is the base's when the base holds the ratchet with that very command: one the change
   // rewrote, with a record that covers the rewrite, is a command of the change.
   const inBase = (pick) => Boolean(base?.config) && Object.hasOwn(base.config.ratchets, pick.name) && base.config.ratchets[pick.name].run === pick.def.run;
@@ -203,7 +271,7 @@ function measureInOrder(root, base, picks, before) {
   // working tree judges, and the lock it holds was written with the globs it has.
   const settledOf = (name, def) => globsOf(base?.config ? (Object.hasOwn(base.config.ratchets, name) ? base.config.ratchets[name] : null) : def);
   const done = ordered.map(({ name, def, lockRaw }) => {
-    const result = evaluateRatchet(root, name, def, lockRaw, settledOf(name, def));
+    const result = evaluateRatchet(root, name, def, lockRaw, settledOf(name, def), commit);
     assertUnchanged(before, trackedState(root), name);
     return result;
   });
@@ -224,7 +292,8 @@ function decisionsOf(approved, loosenings, isSigned) {
   const used = new Set(loosenings.flatMap((item) => item.records));
   // NB-34: a new record that names another in `renews` passed the check that it is a record with an end date on its ratchet.
   const decided = approved.filter((record) => used.has(record.id) || record.renews !== null);
-  const decisions = decided.map(({ id, ratchet, by, why, until, renews: renewed }) => ({ id, ratchet, by, signed: isSigned(id), why, until, renews: renewed }));
+  // 4.6: the values from and to travel with the decision, so a reviewer need not open the record.
+  const decisions = decided.map(({ id, ratchet, by, why, until, renews: renewed, from, to }) => ({ id, ratchet, by, signed: isSigned(id), why, until, renews: renewed, from, to }));
   // A new record that does neither has no effect, and is named so that it does not sit there unread.
   const refused = new Set(loosenings.flatMap((item) => item.refused.map((entry) => entry.id)));
   const idle = approved.filter((record) => !decided.includes(record) && !refused.has(record.id)).map((record) => record.id);
@@ -256,7 +325,8 @@ export function evaluate({ root, working, base, today, before, tight = false, ap
   const first = base ? approvedRecords(root, base, working, today) : { approved: [], invalid: [], signed: new Set() };
   const found = base ? detectLoosenings(root, base, working) : [];
   const covered = coverLoosenings(found, first.approved, working, root, base);
-  const measured = measureInOrder(root, base, judgedRatchets(working, base, covered), before);
+  // NB-50: locally, with no base, a moved line is read against HEAD.
+  const measured = measureInOrder(root, base, judgedRatchets(working, base, covered), before, base?.commit ?? headCommit(root));
   const records = working.deviations.records.map((entry) => entry.record);
   // NB-34: a record whose end date is hollow covers nothing, like any other record that is not valid.
   const unreal = base ? unrealRenewals(root, base, working, first.approved) : [];
@@ -268,7 +338,8 @@ export function evaluate({ root, working, base, today, before, tight = false, ap
   const loosenings = refusedLate.length > 0 ? coverLoosenings(found, approved, working, root, base) : covered;
   const counted = standing(working, base, approved);
   // `stated`: the lock of the change already says what is measured.
-  const ratchets = applyExpiry(root, measured, records, today, counted).map((ratchet) => ({ ...ratchet, stated: isLockExact(working, ratchet) }));
+  const deferrable = canDefer({ base, working, event });
+  const ratchets = applyExpiry(root, measured, { records, today, counted, deferrable }).map((ratchet) => ({ ...ratchet, stated: isLockExact(working, ratchet) }));
   const behind = tight ? ratchets.filter((ratchet) => ratchet.verdict !== 'slipped' && !ratchet.stated).map((ratchet) => ratchet.name) : [];
   // NB-34: a new record that is not valid would stand as a decision once it is in the base.
   const failing = ratchets.some((ratchet) => ratchet.verdict === 'slipped') || loosenings.some((item) => !item.covered) || behind.length > 0 || invalid.length > 0;
