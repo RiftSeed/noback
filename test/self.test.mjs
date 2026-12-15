@@ -105,7 +105,7 @@ test('NB-28 network: the dynamic-code ratchet is locked at zero and catches what
 test('NB-29 traceability: every NB identifier of SPEC.md appears in a test title', async () => {
   const { specIds, testTitles } = await import('../scripts/measure/titles.mjs');
   const ids = specIds(ROOT);
-  assert.equal(ids.length, 41);
+  assert.equal(ids.length, 44);
   const titles = testTitles(ROOT);
   for (const id of ids) {
     assert.ok(titles.some((title) => title.startsWith(`${id} `)), `no test title starts with ${id}`);
@@ -119,7 +119,7 @@ test('NB-29 traceability: the measure lists an identifier that no title names', 
   });
   const script = join(ROOT, 'scripts/measure/untraced-requirements.mjs');
   const ratchets = { n: { type: 'set', better: 'lower', run: `node ${script}`, why: 'untraced ids' } };
-  write(repo, 'noback.json', { version: 1, ratchets });
+  write(repo, 'noback.json', { version: 1, approval: { mode: 'record' }, ratchets });
   write(repo, 'noback.lock.json', { version: 1, ratchets: { n: [] } });
   const { status, stdout } = cli(repo, ['check']);
   assert.equal(status, 1);
@@ -158,7 +158,7 @@ test('NB-30 self: deleting a requirement line from the specification breaks the 
   const script = join(ROOT, 'scripts/measure/requirements.mjs');
   const repo = makeRepo({ 'SPEC.md': '- **NB-01** one\n- **NB-02** two\n' });
   const def = { type: 'set', better: 'higher', run: `node ${script}`, why: 'requirements may only grow' };
-  write(repo, 'noback.json', { version: 1, ratchets: { requirements: def } });
+  write(repo, 'noback.json', { version: 1, approval: { mode: 'record' }, ratchets: { requirements: def } });
   write(repo, 'noback.lock.json', { version: 1, ratchets: { requirements: ['NB-01', 'NB-02'] } });
   assert.equal(cli(repo, ['check']).status, 0);
   write(repo, 'SPEC.md', '- **NB-01** one\n');
@@ -208,7 +208,7 @@ test('NB-30 self: the test list may only grow', () => {
   const head = "import test from 'node:test';\n";
   const repo = makeRepo({ 'test/a.test.mjs': `${head}test('NB-01 kept', () => {});\ntest('NB-02 added', () => {});\n` });
   const def = { ...ratchets.tests, run: `node ${script}` };
-  write(repo, 'noback.json', { version: 1, ratchets: { tests: def } });
+  write(repo, 'noback.json', { version: 1, approval: { mode: 'record' }, ratchets: { tests: def } });
   write(repo, 'noback.lock.json', { version: 1, ratchets: { tests: ['NB-01 kept', 'NB-02 added'] } });
   commitAll(repo, 'baseline');
   assert.equal(cli(repo, ['check']).status, 0);
@@ -277,7 +277,7 @@ test('docs: the README states the line to remember, what a record binds, and the
   assert.match(readme, /The line to remember: a `match` ratchet runs no code of the change, so the change cannot lie to it\. A `run` ratchet is as honest as the command it runs\./);
   assert.match(readme, /A record states what it replaced and what it accepted, both by digest, and the repository it was written for\./);
   assert.match(readme, /a lint against network modules and code built at run time/);
-  assert.match(readme, /# before any step that runs code of the change\n\s*- uses: RiftSeed\/noback@v0\.1\.0/);
+  assert.match(readme, /# before any step that runs code of the change\n\s*- uses: RiftSeed\/noback@v0\.2\.0/);
   assert.match(read('action.yml'), /meant for pull requests and protected branches/);
 });
 
@@ -289,7 +289,7 @@ test('style: no em-dash in sources, tests, scripts or output', () => {
     assert.ok(!read(file).includes(dash), `${file} contains an em-dash`);
   }
   const repo = makeRepo({ 'v.txt': '9\n' });
-  write(repo, 'noback.json', { version: 1, ratchets: { n: { type: 'number', better: 'lower', run: 'cat v.txt', why: 'w' } } });
+  write(repo, 'noback.json', { version: 1, approval: { mode: 'record' }, ratchets: { n: { type: 'number', better: 'lower', run: 'cat v.txt', why: 'w' } } });
   write(repo, 'noback.lock.json', { version: 1, ratchets: { n: 1 } });
   assert.ok(!cli(repo, ['check']).stdout.includes(dash));
 });

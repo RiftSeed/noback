@@ -17,6 +17,14 @@ inputs:
     description: Set to true to fail also when noback.lock.json does not state exactly what is measured (noback check --tight).
     required: false
     default: 'false'
+  approvals:
+    description: auto reads the reviews of the pull request with the token, writes them to a file and passes it to the check (noback check --approvals), on pull_request, pull_request_review and push; mode review needs them. off reads nothing. The job needs the permissions contents read and pull-requests read, and the runner needs gh and jq (both are on the GitHub-hosted runners).
+    required: false
+    default: auto
+  token:
+    description: The token that reads the pull request, its reviews and its commits. It needs contents read and pull-requests read.
+    required: false
+    default: ${{ github.token }}
 runs:
   using: composite
   steps:
@@ -27,6 +35,9 @@ runs:
         NB_REPORT: ${{ inputs.report }}
         NB_TIGHT: ${{ inputs.tight }}
         NB_NO_BASE: ${{ inputs.no-base }}
+        NB_APPROVALS: ${{ inputs.approvals }}
+        NB_PR: ${{ github.event.pull_request.number }}
+        GH_TOKEN: ${{ inputs.token }}
       run: |
         args=()
         if [ "$NB_NO_BASE" = "true" ]; then
@@ -49,4 +60,49 @@ runs:
           echo "::error title=Noback::The input tight must be true or false, not \"$NB_TIGHT\"."
           exit 2
         fi
+        # Mode review: the reviews of the pull request, read here with the token and passed as a file.
+        # The tool itself reads no network. On a push, the pull request is the one this commit merged;
+        # with none, no file is written, and a decision of the push waits for an approval it cannot get.
+        approvals=""
+        if [ "$NB_APPROVALS" = "auto" ]; then
+          case "$GITHUB_EVENT_NAME" in
+            pull_request|pull_request_review|push)
+              pr="$NB_PR"
+              if [ -z "$pr" ] && [ "$GITHUB_EVENT_NAME" = "push" ]; then
+                if ! pr=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" --jq '[.[] | select(.merge_commit_sha == env.GITHUB_SHA)][0].number // empty'); then
+                  echo "::error title=Noback::The pull requests of this commit could not be read: the job needs the permission pull-requests: read, and the runner needs gh."
+                  exit 2
+                fi
+              fi
+              if [ -n "$pr" ]; then
+                dir="$RUNNER_TEMP/noback"
+                mkdir -p "$dir"
+                approvals="$dir/approvals.json"
+                if ! { gh api "repos/$GITHUB_REPOSITORY/pulls/$pr" > "$dir/pull.json" \
+                  && gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/pulls/$pr/reviews" > "$dir/reviews.json" \
+                  && gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/pulls/$pr/commits" > "$dir/commits.json" \
+                  && jq -n --arg repository "$GITHUB_REPOSITORY" --slurpfile pull "$dir/pull.json" \
+                    --slurpfile reviews "$dir/reviews.json" --slurpfile commits "$dir/commits.json" '
+                    $pull[0] as $p | {
+                      schema: "noback.approvals/1",
+                      repository: $repository,
+                      pull_request: $p.number,
+                      head_sha: $p.head.sha,
+                      merge_commit_sha: (if $p.merged then $p.merge_commit_sha else null end),
+                      author: $p.user.login,
+                      commit_logins: ([$commits[0][][] | .author.login, .committer.login] | unique),
+                      reviews: [$reviews[0][][] | {login: (.user.login // "ghost"), type: (.user.type // "User"), state, commit_id, submitted_at}]
+                    }' > "$approvals"; }; then
+                  echo "::error title=Noback::The reviews of pull request $pr could not be read: the job needs the permission pull-requests: read, and the runner needs gh and jq."
+                  exit 2
+                fi
+              fi
+              ;;
+          esac
+        elif [ "$NB_APPROVALS" != "off" ]; then
+          echo "::error title=Noback::The input approvals must be auto or off, not \"$NB_APPROVALS\"."
+          exit 2
+        fi
+        if [ -n "$approvals" ]; then args+=(--approvals "$approvals"); fi
+        if [ -n "$GITHUB_EVENT_NAME" ]; then args+=(--event "$GITHUB_EVENT_NAME"); fi
         node "$GITHUB_ACTION_PATH/bin/noback.mjs" check "${args[@]}"

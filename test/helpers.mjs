@@ -77,7 +77,8 @@ export function cli(dir, args, { env = {}, input } = {}) {
 }
 
 export const ratchet = (fields) => ({ why: 'because it matters', ...fields });
-export const config = (ratchets, extra = {}) => ({ version: 1, ...extra, ratchets });
+// `approval` is required since 0.2; the tests that are not about it run in mode record, as before.
+export const config = (ratchets, extra = {}) => ({ version: 1, approval: { mode: 'record' }, ...extra, ratchets });
 export const lockOf = (ratchets) => ({ version: 1, ratchets });
 
 // A repo with one number ratchet read from value.txt and locked at `lock`.

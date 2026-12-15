@@ -112,19 +112,24 @@ function signedOnly(root, base, valid, files) {
   }
 }
 
-// NB-21, NB-23, NB-34: new records that are valid and satisfy the base's approval mode.
+// NB-21, NB-23, NB-34, NB-42: new records that are valid and satisfy the base's approval mode. In
+// mode `review` a valid record covers, and whether a person approved it is decided by the reviews
+// of the pull request (approvals.mjs); one signed by a key of `signers` needs no review. `signed`
+// holds the ids of the records a key of the base vouches for.
 export function approvedRecords(root, base, working, today) {
   const fresh = working.deviations.records.filter((entry) => !base.deviations.files.has(entry.path));
   const { valid, invalid } = splitValid(fresh, base, root, today, working);
-  const mode = base.config?.approval.mode ?? 'record';
-  const ok = mode === 'record' ? valid : signedOnly(root, base, valid, working.deviations.files);
+  const approval = base.config?.approval ?? { mode: 'record' };
+  const vouched = approval.signers === undefined ? [] : signedOnly(root, base, valid, working.deviations.files);
+  const ok = approval.mode === 'signed' ? vouched : valid;
   // NB-23: a record that fails the signature is named, with the way to sign it.
   const unsigned = valid.filter((entry) => !ok.includes(entry)).map((entry) => ({
-    path: entry.path, id: entry.record.id, reason: `it has no valid signature by a key listed in ${base.config.approval.signers} at the base (sign it: ssh-keygen -Y sign -f <key> -n noback ${entry.path})`,
+    path: entry.path, id: entry.record.id, reason: `it has no valid signature by a key listed in ${approval.signers} at the base (sign it: ssh-keygen -Y sign -f <key> -n noback ${entry.path})`,
   }));
   return {
     approved: ok.map((entry) => entry.record).sort((a, b) => cmp(a.id, b.id)),
     invalid: [...invalid, ...unsigned].sort((a, b) => cmp(a.path, b.path)),
+    signed: new Set(vouched.map((entry) => entry.record.id)),
   };
 }
 

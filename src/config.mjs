@@ -11,7 +11,7 @@ const MAX_TIMEOUT_S = 3600;
 
 const TYPES = ['number', 'set', 'counts'];
 const DIRECTIONS = ['lower', 'higher'];
-const MODES = ['record', 'signed'];
+const MODES = ['record', 'review', 'signed'];
 
 export function onlyKeys(object, allowed, where) {
   for (const key of Object.keys(object)) {
@@ -82,28 +82,48 @@ function validateRatchet(name, raw) {
   return ratchet;
 }
 
-function validateApproval(raw) {
-  if (raw === undefined) return { mode: 'record' };
+// NB-10: the mode is stated, so that a step back is never left to a default nobody chose. A base
+// written before 0.2 has no such field, and there it meant mode `record`: the change that adds it
+// must be judged by something.
+const REQUIRED_APPROVAL = '"approval" is required: { "mode": "review", "approvers": ".noback/approvers" }, { "mode": "signed", "signers": "<allowed_signers file>" } or { "mode": "record" }';
+
+function validateApproval(raw, { base }) {
+  if (raw === undefined) {
+    if (base) return { mode: 'record' };
+    fail(`${CONFIG_FILE}: ${REQUIRED_APPROVAL}`);
+  }
   requireObject(raw, 'approval');
-  onlyKeys(raw, ['mode', 'signers'], 'approval');
+  onlyKeys(raw, ['mode', 'signers', 'approvers'], 'approval');
   if (!MODES.includes(raw.mode)) fail(`approval: "mode" must be one of ${MODES.join(', ')}`);
+  if (raw.approvers !== undefined && raw.mode !== 'review') fail('approval: "approvers" is only valid in mode review');
   if (raw.mode === 'record') {
-    if (raw.signers !== undefined) fail('approval: "signers" is only valid in mode signed');
+    if (raw.signers !== undefined) fail('approval: "signers" is only valid in mode signed or review');
     return { mode: 'record' };
+  }
+  if (raw.mode === 'review') {
+    if (!isText(raw.approvers)) fail('approval: mode review needs "approvers", the path of a file with one GitHub login per line');
+    approvalPath(raw.approvers, 'approvers');
+    if (raw.signers !== undefined && !isText(raw.signers)) fail('approval: "signers" must be the path of an allowed_signers file');
+    return raw.signers === undefined ? { mode: 'review', approvers: raw.approvers } : { mode: 'review', approvers: raw.approvers, signers: raw.signers };
   }
   if (!isText(raw.signers)) fail('approval: mode signed needs "signers", the path of an allowed_signers file');
   return { mode: 'signed', signers: raw.signers };
 }
 
-// NB-23: the list of signers, as a path inside the repository.
-export function signersPath(approval) {
-  const signers = posix.normalize(approval.signers);
-  if (posix.isAbsolute(signers) || signers.split('/').includes('..')) fail(`approval.signers "${signers}" must be inside the repository`);
-  return signers;
+// NB-23, NB-44: a file of the approval setting, as a path inside the repository.
+function approvalPath(text, field) {
+  const path = posix.normalize(text);
+  if (posix.isAbsolute(path) || path.split('/').includes('..')) fail(`approval.${field} "${path}" must be inside the repository`);
+  return path;
 }
 
+export const approversPath = (approval) => approvalPath(approval.approvers, 'approvers');
+
+// NB-23: the list of signers, as a path inside the repository.
+export const signersPath = (approval) => approvalPath(approval.signers, 'signers');
+
 // NB-08, NB-10: strict validation, returns a normalized copy.
-export function validateConfig(raw) {
+export function validateConfig(raw, { base = false } = {}) {
   requireObject(raw, CONFIG_FILE);
   onlyKeys(raw, ['version', 'judge', 'approval', 'ratchets'], CONFIG_FILE);
   if (raw.version !== 1) fail(`${CONFIG_FILE}: "version" must be 1`);
@@ -121,13 +141,13 @@ export function validateConfig(raw) {
   return {
     version: 1,
     judge: sortedUnique(judge),
-    approval: validateApproval(raw.approval),
+    approval: validateApproval(raw.approval, { base }),
     ratchets: Object.fromEntries(entries.sort((a, b) => (a[0] < b[0] ? -1 : 1))),
   };
 }
 
-export function parseConfig(text, label = CONFIG_FILE) {
-  return validateConfig(parseJson(text, label));
+export function parseConfig(text, label = CONFIG_FILE, options = {}) {
+  return validateConfig(parseJson(text, label), options);
 }
 
 export const emptyLock = () => ({ version: 1, ratchets: {} });

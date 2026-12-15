@@ -1,4 +1,5 @@
-import { DEVIATIONS_DIR } from './config.mjs';
+import { approversAt, qualify } from './approvals.mjs';
+import { DEVIATIONS_DIR, approversPath } from './config.mjs';
 import { isExpired } from './deviations.mjs';
 import { fail } from './errors.mjs';
 import { approvedRecords, coverLoosenings } from './cover.mjs';
@@ -219,19 +220,40 @@ function isLockExact(working, ratchet) {
 // The decisions this change brings with it: the new records that cover one of its loosenings, or
 // take the place of another record. They pass the check, and whoever reviews the change must still
 // read who accepted what. `signed` says whether a key of the base vouches for the name.
-function decisionsOf(approved, loosenings, signed) {
+function decisionsOf(approved, loosenings, isSigned) {
   const used = new Set(loosenings.flatMap((item) => item.records));
   // NB-34: a new record that names another in `renews` passed the check that it is a record with an end date on its ratchet.
   const decided = approved.filter((record) => used.has(record.id) || record.renews !== null);
-  const decisions = decided.map(({ id, ratchet, by, why, until, renews: renewed }) => ({ id, ratchet, by, signed, why, until, renews: renewed }));
+  const decisions = decided.map(({ id, ratchet, by, why, until, renews: renewed }) => ({ id, ratchet, by, signed: isSigned(id), why, until, renews: renewed }));
   // A new record that does neither has no effect, and is named so that it does not sit there unread.
   const refused = new Set(loosenings.flatMap((item) => item.refused.map((entry) => entry.id)));
   const idle = approved.filter((record) => !decided.includes(record) && !refused.has(record.id)).map((record) => record.id);
   return { decisions: decisions.sort((a, b) => cmp(a.id, b.id)), idle: idle.sort(cmp) };
 }
 
-export function evaluate({ root, working, base, today, before, tight = false }) {
-  const first = base ? approvedRecords(root, base, working, today) : { approved: [], invalid: [] };
+// NB-42: whether a person approved the decisions of this change. In mode `record` they are visible
+// and nobody approved them; in mode `signed` a key vouches for each one; in mode `review` they wait
+// for an approval of the pull request at its head, unless a key of `signers` vouches for them. In a
+// merge queue the wait is a warning: every pull request in the queue passed its own check.
+function approvalOf({ root, base, working, decisions, approvals, event }) {
+  const judged = Boolean(base?.config);
+  const mode = judged ? base.config.approval.mode : working.config.approval.mode;
+  // Without a base nothing is judged, and the list of the working tree only names whom to ask.
+  const side = judged ? base : working;
+  const approvers = approversAt(root, side);
+  const file = mode === 'review' ? approversPath(side.config.approval) : null;
+  const told = { mode, state: 'none', event, file, head: approvals?.head_sha ?? null, reviews_read: approvals !== null, approvers, approved_by: [], not_counted: [], pending: [] };
+  if (decisions.length === 0) return told;
+  if (mode === 'record') return { ...told, state: 'visible' };
+  const waiting = decisions.filter((item) => !item.signed);
+  if (mode === 'signed' || waiting.length === 0) return { ...told, state: 'signed' };
+  const verdict = approvals === null ? { approved_by: [], not_counted: [] } : qualify(approvals, approvers, file);
+  if (verdict.approved_by.length > 0) return { ...told, ...verdict, state: 'approved' };
+  return { ...told, ...verdict, state: event === 'merge_group' ? 'deferred' : 'pending', pending: waiting.map((item) => item.id) };
+}
+
+export function evaluate({ root, working, base, today, before, tight = false, approvals = null, event = null }) {
+  const first = base ? approvedRecords(root, base, working, today) : { approved: [], invalid: [], signed: new Set() };
   const found = base ? detectLoosenings(root, base, working) : [];
   const covered = coverLoosenings(found, first.approved, working, root, base);
   const measured = measureInOrder(root, base, judgedRatchets(working, base, covered), before);
@@ -250,12 +272,15 @@ export function evaluate({ root, working, base, today, before, tight = false }) 
   const behind = tight ? ratchets.filter((ratchet) => ratchet.verdict !== 'slipped' && !ratchet.stated).map((ratchet) => ratchet.name) : [];
   // NB-34: a new record that is not valid would stand as a decision once it is in the base.
   const failing = ratchets.some((ratchet) => ratchet.verdict === 'slipped') || loosenings.some((item) => !item.covered) || behind.length > 0 || invalid.length > 0;
-  const signed = base?.config?.approval.mode === 'signed';
-  const told = decisionsOf(approved, loosenings, signed);
+  const signedMode = base?.config?.approval.mode === 'signed';
+  const told = decisionsOf(approved, loosenings, (id) => signedMode || first.signed.has(id));
+  const approval = approvalOf({ root, base, working, decisions: told.decisions, approvals, event });
+  // NB-42: the records that wait for an approval, whole, for the output.
+  const waiting = approved.filter((record) => approval.pending.includes(record.id));
   // NB-21: a new record that does nothing fails too. Once in the base it could never be removed.
   return {
-    ratchets, loosenings, invalid, behind, judge_changes: judgeChanges(base, working), ...told,
-    deviations: inForce(counted, today), exit: failing || told.idle.length > 0 ? 1 : 0,
+    ratchets, loosenings, invalid, behind, judge_changes: judgeChanges(root, base, working), ...told, approval, waiting,
+    deviations: inForce(counted, today), exit: failing || told.idle.length > 0 || approval.state === 'pending' ? 1 : 0,
   };
 }
 

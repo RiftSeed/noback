@@ -13,6 +13,8 @@ const OPTIONS = {
   report: { type: 'string' },
   json: { type: 'boolean' },
   tight: { type: 'boolean' },
+  approvals: { type: 'string' },
+  event: { type: 'string' },
   why: { type: 'string' },
   until: { type: 'string' },
   refs: { type: 'string' },
@@ -24,7 +26,7 @@ const OPTIONS = {
 };
 
 const ALLOWED = {
-  check: ['base', 'no-base', 'report', 'json', 'tight'],
+  check: ['base', 'no-base', 'report', 'json', 'tight', 'approvals', 'event'],
   tighten: [],
   init: [],
   deviate: ['base', 'why', 'until', 'refs', 'sign', 'key', 'judge'],
@@ -41,9 +43,12 @@ The rules are in noback.json, the values they are held to in noback.lock.json.
   noback init
       write a starter noback.json with three ratchets, and lock them
   noback check [--base <ref> | --no-base] [--tight] [--report <file>] [--json]
+               [--approvals <file>] [--event <name>]
       measure every ratchet and compare it with the lock;
       with --base, the rules and the lock are read from that commit (use it in CI);
-      with --tight, a lock that is behind what is measured fails too
+      with --tight, a lock that is behind what is measured fails too;
+      in mode review, --approvals is the file of reviews the action writes,
+      and --event the event of the run (default: GITHUB_EVENT_NAME)
   noback tighten
       move the lock to what is measured now, when that is better; it never loosens
   noback deviate <ratchet> --why <text> [--until YYYY-MM-DD] [--refs a,b]
@@ -57,7 +62,8 @@ The rules are in noback.json, the values they are held to in noback.lock.json.
 exit status
   0  every ratchet holds
   1  a ratchet slipped, a rule was loosened without a record,
-     or a new record is not valid or does nothing
+     or a new record is not valid or does nothing;
+     in mode review, also while a decision waits for an approver
   2  an error; an error never counts as a pass
 
 docs: https://github.com/RiftSeed/noback

@@ -1,5 +1,6 @@
 import { appendFileSync, existsSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { bindApprovals, eventOf, readApprovals } from './approvals.mjs';
 import { CONFIG_FILE, LOCK_FILE, validateConfig } from './config.mjs';
 import { escapeText as esc } from './escape.mjs';
 import { evaluate } from './evaluate.mjs';
@@ -45,7 +46,12 @@ export function runCheck(io, options) {
   const before = trackedState(root);
   if (isCi(io.env)) assertCleanStart(before);
   const today = todayOf(io.env);
-  const result = evaluate({ root, working, base, today: today.date, before, tight: Boolean(options.tight) });
+  // NB-43: the reviews, as the action wrote them, bound to the commit under check. Read before any
+  // measure: a file for another commit is an error whatever the mode.
+  const event = eventOf(options.event, io.env);
+  if (options.approvals === '') fail('--approvals needs a file');
+  const approvals = options.approvals === undefined ? null : bindApprovals(root, readApprovals(resolve(io.cwd, options.approvals)), io.env);
+  const result = evaluate({ root, working, base, today: today.date, before, tight: Boolean(options.tight), approvals, event });
   const report = buildReport({ root, base, result, today });
   if (options.report) writeFileSync(resolve(io.cwd, options.report), stringify(report));
   if (io.env.GITHUB_STEP_SUMMARY) appendFileSync(io.env.GITHUB_STEP_SUMMARY, renderSummary(result, { byWorkingTree: !base?.config }));

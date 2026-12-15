@@ -2,7 +2,7 @@
 import { decisionText } from './decision.mjs';
 import { escapeAnnotation, escapeSummary } from './escape.mjs';
 import { movedAmount } from './moved.mjs';
-import { brief } from './render.mjs';
+import { brief, plural } from './render.mjs';
 
 export function entryText(entry) {
   if (entry.kind === 'number') return `measured ${entry.value}, lock ${entry.lock}`;
@@ -40,6 +40,20 @@ const expiredText = (ratchet) => ratchet.expired.map(
   (item) => `deviation ${item.id} expired on ${item.until}: ${item.note ?? lapsedText(item.worse[0])}`,
 );
 
+// NB-42: where a reviewer reads the result, what the approval mode says about the decisions.
+const logins = (list) => list.map((login) => `@${login}`).join(', ');
+function approvalSummary(approval) {
+  if (approval.state === 'visible') return ['- mode record: the decisions above are visible, not approved'];
+  if (approval.state === 'approved') return [`- approved by ${escapeSummary(logins(approval.approved_by))} at the last commit of the pull request`];
+  if (approval.state === 'deferred') return [`- merge queue: ${plural(approval.pending.length, 'decision')} without an approval here; each pull request in the queue passed its own check`];
+  if (approval.state !== 'pending') return [];
+  const ask = approval.approvers.length > 0 ? `ask an approver (${escapeSummary(logins(approval.approvers))}) to approve the pull request at its last commit` : 'nobody is listed as an approver at the base yet';
+  return [
+    `- PENDING approval: ${plural(approval.pending.length, 'decision')} of this change ${approval.pending.length === 1 ? 'counts' : 'count'} only once an approver approves the pull request: ${ask}`,
+    ...approval.not_counted.map((item) => `- review by ${escapeSummary(`@${item.login}`)} not counted: ${escapeSummary(item.reason)}`),
+  ];
+}
+
 export function renderSummary(result, { byWorkingTree = false } = {}) {
   const rows = result.ratchets.map(
     (ratchet) => `| ${escapeSummary(ratchet.name)} | ${ratchet.verdict} | ${cell(ratchet.lock)} | ${cell(ratchet.measured)} |`,
@@ -62,7 +76,7 @@ export function renderSummary(result, { byWorkingTree = false } = {}) {
   // NB-34: a new record that is not valid fails the check.
   const invalid = result.invalid.map((entry) => `- NOT valid: record ${escapeSummary(entry.path)}: ${escapeSummary(entry.reason)}`);
   const idle = result.idle.map((id) => `- record ${escapeSummary(id)} covers nothing and renews nothing: delete it`);
-  return `${[...parts, ...loose, ...invalid, ...idle, ...moved, ...left, ...emptied, ...behind, ...judge, ...decisions].join('\n')}\n`;
+  return `${[...parts, ...loose, ...invalid, ...idle, ...moved, ...left, ...emptied, ...behind, ...judge, ...decisions, ...approvalSummary(result.approval)].join('\n')}\n`;
 }
 
 const PLAIN_ID = /^[A-Za-z0-9._-]+$/;
@@ -84,7 +98,12 @@ export function renderAnnotations(result) {
     const where = PLAIN_ID.test(item.id) ? `file=.noback/deviations/${item.id}.json,line=1,` : '';
     return `::warning ${where}title=noback decision to review::${escapeAnnotation(text)}\n`;
   });
-  // Who may sign from now on is a decision too, taken by whoever wrote the list.
+  // NB-42: a decision that waits for an approval fails the check, and says whom to ask.
+  const ask = result.approval.approvers.length > 0 ? `ask an approver (${result.approval.approvers.map((login) => `@${login}`).join(', ')}) to approve the pull request at its last commit` : 'nobody is listed as an approver at the base yet';
+  const pending = result.approval.state === 'pending'
+    ? [`::error title=noback::${escapeAnnotation(`pending approval: ${plural(result.approval.pending.length, 'decision')} of this change ${result.approval.pending.length === 1 ? 'counts' : 'count'} only once an approver approves the pull request: ${ask}`)}\n`]
+    : [];
+  // Who may sign or approve from now on is a decision too, taken by whoever wrote the list.
   const judge = result.judge_changes.filter((item) => item.key === 'approval')
     .map((item) => `::warning file=noback.json,line=1,title=noback judge change to review::${escapeAnnotation(item.message)}\n`);
   const invalid = result.invalid.map((entry) => {
@@ -95,5 +114,5 @@ export function renderAnnotations(result) {
     const where = PLAIN_ID.test(id) ? `file=.noback/deviations/${id}.json,line=1,` : '';
     return `::error ${where}title=noback::${escapeAnnotation(`record ${id} covers nothing and renews nothing: delete it`)}\n`;
   });
-  return [...errors, ...invalid, ...idle, ...decisions, ...judge].join('');
+  return [...errors, ...invalid, ...idle, ...pending, ...decisions, ...judge].join('');
 }

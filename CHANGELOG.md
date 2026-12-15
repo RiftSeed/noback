@@ -2,6 +2,18 @@
 
 The date of a release is the date of its tag.
 
+## 0.2.0, unreleased
+
+A person approves every step back, by default where the configuration asks for it.
+
+- Mode `review`: a decision record counts only once a person listed in `.noback/approvers` approves the pull request at its last commit. The author of the pull request, the authors and committers of its commits, and bots do not count; an approval of an older commit is stale; changes requested by a listed person hold the change. Until then the check exits 1, and the report has `pending_approval` and `approval.state`.
+- `check --approvals <file>` reads the reviews from a file, so the tool still reads no network. The file is checked strictly and bound to the commit under check. `check --event <name>` names the event of the run; in a merge queue a pending decision is a warning.
+- The approvers file is read from the base and is part of the judge: a login added is a step back, a login removed is a note. The move to mode `review` and a first list are shown with a warning.
+- The action reads the reviews with the job's token on `pull_request`, `pull_request_review` and `push`, and passes them to the check. New inputs: `approvals` (`auto` or `off`) and `token`. The job needs `pull-requests: read`.
+- In mode `record` a decision is shown as visible, not approved.
+- Breaking: `approval` is required in `noback.json`, so that `record` is a choice. A base written before 0.2 is read as mode `record`.
+- Requirements NB-42, NB-43 and NB-44.
+
 ## 0.1.0
 
 The first release.

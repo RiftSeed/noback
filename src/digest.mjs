@@ -1,6 +1,7 @@
 // NB-33: what a covered item is made of, as the SHA-256 of its canonical form. `digest` is
 // taken from the working tree (what was accepted), `was` from the base (what it replaced).
 import { createHash } from 'node:crypto';
+import { approversAt } from './approvals.mjs';
 import { lstatSync } from 'node:fs';
 import { ratchetFields } from './fields.mjs';
 import { blobAt, listAt } from './git.mjs';
@@ -64,8 +65,10 @@ function baseFileDigest(root, base, path) {
 }
 
 // One reading of an item from one side: `lock` and `config` are those of the side, `file` reads a judge file.
-function readItem(item, { lock, config }, file) {
+function readItem(item, { lock, config }, file, approvers) {
   if (item === 'approval') return digestValue(config.approval);
+  // NB-44: the logins, sorted and in lower case: a comment or the order of the lines decides nothing.
+  if (item === 'approvers') return digestValue(approvers());
   if (item === 'judge') return digestValue(config.judge);
   if (item.startsWith(JUDGE_PREFIX)) return file(item.slice(JUDGE_PREFIX.length));
   if (item.startsWith('lock:')) {
@@ -80,7 +83,7 @@ function readItem(item, { lock, config }, file) {
 }
 
 // What the working tree holds for a covered item; null for items nothing can cover.
-export const digestOfItem = (item, working, root) => readItem(item, working, (path) => fileDigest(root, path));
+export const digestOfItem = (item, working, root) => readItem(item, working, (path) => fileDigest(root, path), () => approversAt(root, working));
 
 // What the base holds for the same item: what a decision about it replaced.
-export const wasOfItem = (item, base, root) => readItem(item, base, (path) => baseFileDigest(root, base, path));
+export const wasOfItem = (item, base, root) => readItem(item, base, (path) => baseFileDigest(root, base, path), () => approversAt(root, base));

@@ -5,6 +5,7 @@ import { CHANGED, createRecord, isDateText, isExpired, MIN_WHY, signRecord, WHOL
 import { escapeText as esc } from './escape.mjs';
 import { fail } from './errors.mjs';
 import { identity, repoIdentifier, repoRoot } from './git.mjs';
+import { approversAt } from './approvals.mjs';
 import { assertOwnFiles, detectLoosenings, loadBaseState, loadWorkingState, resolveBaseRef } from './judge.mjs';
 import { lapsedOn } from './evaluate.mjs';
 import { measureRatchet } from './measure.mjs';
@@ -55,6 +56,14 @@ function currentLock(def, name, lock) {
 
 // NB-33: what the decision replaces is the lock entry the working tree holds before it is rewritten.
 const wasOfLock = (lock, name) => (lockEntry(lock, name) === undefined ? ABSENT : digestLockEntry(lockEntry(lock, name)));
+
+// NB-42: in mode `review` the record says what was accepted, and an approval of the pull request decides.
+function reviewNote(root, side) {
+  if (side.config?.approval.mode !== 'review') return '';
+  const approvers = approversAt(root, side);
+  const who = approvers.length > 0 ? ` (${approvers.map((login) => `@${esc(login)}`).join(', ')})` : '';
+  return `note: in mode review this record counts only once an approver${who} approves the pull request\n`;
+}
 
 function nextLine(options, withLock) {
   const parts = ['the record', ...(options.sign ? ['its .sig'] : []), ...(withLock ? ['noback.lock.json'] : [])];
@@ -113,7 +122,7 @@ function deviateRatchet(io, root, name, options) {
   // One record renews one lapsed deviation: the others still hold the ratchet back, and are told.
   const left = (now?.expired.length ?? 0) - 1;
   const more = left > 0 ? `note: ${left} more lapsed deviation${left === 1 ? '' : 's'} on ${esc(name)}: run noback deviate once for each\n` : '';
-  io.out(`deviation ${esc(record.id)} written to ${esc(rel)}, ${what}\n${more}${nextLine(options, lockMoved)}`);
+  io.out(`deviation ${esc(record.id)} written to ${esc(rel)}, ${what}\n${more}${reviewNote(root, state)}${nextLine(options, lockMoved)}`);
   return 0;
 }
 
@@ -133,7 +142,7 @@ function deviateJudge(io, root, options) {
   if (covers.length === 0) fail('no loosening of the judge to cover');
   const record = createRecord({ ...common, covers, ratchet: null, from: null, to: null });
   const rel = persist(io, root, record, options);
-  io.out(`deviation ${esc(record.id)} written to ${esc(rel)}, covering ${esc(covers.map((entry) => entry.item).join(', '))}\n${nextLine(options, false)}`);
+  io.out(`deviation ${esc(record.id)} written to ${esc(rel)}, covering ${esc(covers.map((entry) => entry.item).join(', '))}\n${reviewNote(root, base.config ? base : working)}${nextLine(options, false)}`);
   return 0;
 }
 

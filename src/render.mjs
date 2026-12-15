@@ -60,42 +60,55 @@ const deviateCommand = (target) => `noback deviate ${esc(target)} --why "..."`;
 // Mode `record` cannot stop an agent from writing the record. It can say whose decision this is.
 const ASK_FIRST = '        (an AI agent asks the person first: this is not its decision to take)';
 
+// NB-42: in mode `review` the decision is a person's approval of the pull request. The command is
+// still shown, since the record says what was accepted, and marked as counting only with that approval.
+const who = (approval) => (approval.approvers.length > 0
+  ? `(${approval.approvers.map((login) => `@${esc(login)}`).join(', ')})`
+  : `(nobody is listed in ${esc(approval.file)} at the base yet)`);
+const ONLY_APPROVED = '(it counts only once an approver approves the pull request)';
+const isReview = (approval) => approval?.mode === 'review';
+const accept = (lead, target, approval) => (isReview(approval)
+  ? [`  fix   ${lead} Or ask an approver ${who(approval)} to review the pull request, with the decision on record:`, `        ${deviateCommand(target)}${GAP}${ONLY_APPROVED}`]
+  : [`  fix   ${lead} Or a person accepts it, on record: ${deviateCommand(target)}`]);
+const askFirst = (approval) => (isReview(approval) ? [] : [ASK_FIRST]);
+
 // NB-22: only a record of the base can be renewed. One the change itself brought, and that lapsed
 // before the change went in, is written again: `deviate` here would write a renewal the check refuses.
-function lapsedFix(ratchet, ownIds) {
+function lapsedFix(ratchet, ownIds, approval) {
   const own = ratchet.expired.find((item) => ownIds.has(item.id));
   if (own !== undefined) {
     return [
       `  fix   Undo it. Or a person accepts it again. The record is new in this change, so it is written again: delete ${DEVIATIONS_DIR}/${esc(own.id)}.json,`,
       `        take the lock of the base again (git checkout <base> -- noback.lock.json), then run ${deviateCommand(ratchet.name)} --until YYYY-MM-DD`,
       ALL_BACK,
+      ...(isReview(approval) ? [`        ${ONLY_APPROVED}`] : []),
     ];
   }
   return [
-    `  fix   Undo it. Or a person accepts it, on record: ${deviateCommand(ratchet.name)}`,
+    ...accept('Undo it.', ratchet.name, approval),
     // The command as printed accepts the value for good, which is not what a deadline was.
     ...(ratchet.expired.length > 0 ? ['        (add --until YYYY-MM-DD to set a new date: without it the value is accepted for good)'] : []),
   ];
 }
 
-function slippedBlock(ratchet, color, ownIds) {
+function slippedBlock(ratchet, color, ownIds, approval) {
   const lines = [`${bad(color)} ${esc(ratchet.name)}`, ...entryLines(ratchet), ...expiredLines(ratchet), `  why   ${esc(ratchet.why)}`];
   if (ratchet.refs.length > 0) lines.push(`  refs  ${esc(ratchet.refs.join(', '))}`);
-  lines.push(...lapsedFix(ratchet, ownIds), ASK_FIRST);
+  lines.push(...lapsedFix(ratchet, ownIds, approval), ...askFirst(approval));
   return lines.join('\n');
 }
 
-function looseningFix(loosening) {
-  if (!loosening.coverable) return 'Restore the file as it is in the base: deviation records are append-only';
+function looseningFix(loosening, approval) {
+  if (!loosening.coverable) return ['  fix   Restore the file as it is in the base: deviation records are append-only'];
   const target = loosening.key.startsWith('lock:') ? loosening.key.slice(5) : '--judge --base <ref>';
-  return `Restore it. Or a person accepts it, on record: ${deviateCommand(target)}\n${ASK_FIRST}`;
+  return [...accept('Restore it.', target, approval), ...askFirst(approval)];
 }
 
 // A record made for one state of the lock does not follow it. The way back to a state `deviate` can
 // record: the record gone, and the lock as the base holds it.
 export const AGAIN = 'delete it, take the lock of the base again (git checkout <base> -- noback.lock.json), then run noback deviate';
 
-const uncoveredBlock = (loosening, color) => [
+const uncoveredBlock = (loosening, color, approval) => [
   `${bad(color)} loosening not covered: ${esc(loosening.key)}`,
   `  ${esc(loosening.message)}`,
   ...loosening.refused.flatMap((entry) => [
@@ -104,7 +117,7 @@ const uncoveredBlock = (loosening, color) => [
     ALL_BACK,
   ]),
   ...(loosening.refused.length > 0 ? [LONG_LIVED] : []),
-  `  fix   ${looseningFix(loosening)}`,
+  ...looseningFix(loosening, approval),
 ].join('\n');
 
 // NB-34: a record that is not valid fails the check. The one that only lacks a signature says how to sign it.
@@ -149,15 +162,17 @@ function passDetail(ratchet) {
 
 function summaryLine(result, slipped, uncovered) {
   const count = result.ratchets.length;
+  const waiting = result.approval.state === 'pending' ? result.approval.pending.length : 0;
+  const pending = waiting > 0 ? `${plural(waiting, 'decision')} ${waiting === 1 ? 'waits' : 'wait'} for approval` : null;
   const invalid = result.invalid.length > 0 ? `${plural(result.invalid.length, 'new record')} ${result.invalid.length === 1 ? 'is' : 'are'} not valid` : null;
   const idle = result.idle.length > 0 ? `${plural(result.idle.length, 'new record')} ${result.idle.length === 1 ? 'does' : 'do'} nothing` : null;
   if (slipped.length === 0 && uncovered.length === 0) {
     const behind = result.behind.length > 0 ? `the lock is behind on ${result.behind.length} of ${plural(count, 'ratchet')}` : null;
-    const wrong = [behind, invalid, idle].filter(Boolean);
+    const wrong = [behind, invalid, idle, pending].filter(Boolean);
     if (wrong.length > 0) return `noback: no ratchet slipped, and ${wrong.join(', and ')}`;
     return `noback: all ${plural(count, 'ratchet')} ${count === 1 ? 'holds' : 'hold'}`;
   }
-  const tail = [uncovered.length > 0 ? `${plural(uncovered.length, 'loosening')} not covered` : null, invalid, idle].filter(Boolean).map((text) => `, ${text}`).join('');
+  const tail = [uncovered.length > 0 ? `${plural(uncovered.length, 'loosening')} not covered` : null, invalid, idle, pending].filter(Boolean).map((text) => `, ${text}`).join('');
   return `noback: ${slipped.length} of ${plural(count, 'ratchet')} slipped${tail}`;
 }
 
@@ -187,6 +202,58 @@ function emptiedNotes(ratchets) {
   return emptied.map((ratchet) => `note  ${esc(ratchet.name)}: the command printed nothing, and the lock holds ${brief(ratchet.type, ratchet.lock, false)}: check that it still measures`);
 }
 
+// NB-42: what a waiting decision accepted, in one line: the two numbers, the keys or items that moved
+// (at most three), or what a record on the judge covers.
+const SHOWN_STEPS = 3;
+const firstFew = (parts) => `${parts.slice(0, SHOWN_STEPS).join(', ')}${parts.length > SHOWN_STEPS ? `, and ${parts.length - SHOWN_STEPS} more` : ''}`;
+function stepText(record, type) {
+  if (record.ratchet === null) return `the judge (${esc(record.covers.map((entry) => entry.item).join(', '))})`;
+  const { from, to } = record;
+  if (type === 'number' || typeof to === 'number') return `${esc(record.ratchet)}: ${from ?? 'no lock'} → ${to}`;
+  if (Array.isArray(to)) {
+    const before = Array.isArray(from) ? from : [];
+    const parts = [...to.filter((item) => !before.includes(item)).map((item) => `+${esc(item)}`), ...before.filter((item) => !to.includes(item)).map((item) => `-${esc(item)}`)];
+    return `${esc(record.ratchet)}: ${firstFew(parts)}`;
+  }
+  const was = from !== null && typeof from === 'object' ? from : {};
+  const now = to !== null && typeof to === 'object' ? to : {};
+  const keys = [...new Set([...Object.keys(was), ...Object.keys(now)])].sort().filter((key) => (was[key] ?? 0) !== (now[key] ?? 0));
+  return `${esc(record.ratchet)}: ${firstFew(keys.map((key) => `${esc(key)} ${was[key] ?? 0} → ${now[key] ?? 0}`))}`;
+}
+
+function reviewLines(approval) {
+  if (!approval.reviews_read) return ['  reviews not read here: they are read in CI, where the action passes them with --approvals'];
+  if (approval.not_counted.length === 0) return ['  reviews no approval and no request for changes yet'];
+  return approval.not_counted.map((item, index) => `${index === 0 ? '  reviews ' : '          '}@${esc(item.login)}: not counted, ${esc(item.reason)}`);
+}
+
+function pendingBlock(result, color) {
+  const { approval, waiting } = result;
+  if (approval.state !== 'pending') return [];
+  const count = waiting.length;
+  const typeOf = (name) => result.ratchets.find((ratchet) => ratchet.name === name)?.type;
+  const fix = approval.approvers.length > 0
+    ? `  fix   ask an approver ${who(approval)} to approve the pull request at its last commit`
+    : `  fix   nobody is listed in ${esc(approval.file)} at the base: list the approvers in a change of their own first`;
+  return [[
+    `${bad(color)} pending approval: ${plural(count, 'decision')} of this change ${count === 1 ? 'counts' : 'count'} only once an approver approves the pull request`,
+    ...waiting.map((record) => `    ${esc(record.id)} on ${stepText(record, typeOf(record.ratchet))}, by ${esc(record.by)}: ${esc(record.why)}`),
+    ...reviewLines(approval),
+    fix,
+  ].join('\n')];
+}
+
+// NB-42: what the approval mode says, as notes: who approved, a merge queue, a file nobody reads,
+// and in mode `record` that the decisions are visible and nobody approved them.
+function approvalNotes(approval) {
+  const notes = [];
+  if (approval.state === 'visible') notes.push('note  mode record: the decisions above are visible, not approved: nothing checks who wrote them');
+  if (approval.state === 'approved') notes.push(`note  approved by ${approval.approved_by.map((login) => `@${esc(login)}`).join(', ')} at the last commit of the pull request (${approval.head.slice(0, 7)})`);
+  if (approval.state === 'deferred') notes.push(`note  merge queue: ${plural(approval.pending.length, 'decision')} without an approval here; each pull request in the queue passed its own check`);
+  if (approval.reviews_read && approval.mode !== 'review') notes.push(`note  the approvals file is not used in mode ${approval.mode}`);
+  return notes;
+}
+
 export function renderHuman(result, { color }) {
   const slipped = result.ratchets.filter((ratchet) => ratchet.verdict === 'slipped');
   // The records this change brings and the check counts: one of them that lapsed is written again, not renewed.
@@ -212,7 +279,7 @@ export function renderHuman(result, { color }) {
   // NB-40: a deviation with an end date is a deadline, so it is shown until it lapses.
   const dated = result.deviations.filter((item) => item.until !== null && item.until !== undefined)
     .map((item) => `note  deviation ${esc(item.id)} on ${item.ratchet ? esc(item.ratchet) : 'the judge'} ends on ${item.until}: ${esc(item.why)}`);
-  notes.push(...result.judge_changes.map((item) => `note  judge change: ${esc(item.message)}`), ...dated);
+  notes.push(...approvalNotes(result.approval), ...result.judge_changes.map((item) => `note  judge change: ${esc(item.message)}`), ...dated);
   // NB-21: a new record that does nothing is not left to sit there. Records are append-only.
   const idleRecords = result.idle.map((id) => [
     `${bad(color)} record ${esc(id)} in this change covers nothing and renews nothing`,
@@ -221,11 +288,12 @@ export function renderHuman(result, { color }) {
   ].join('\n'));
   const sections = [
     summaryLine(result, slipped, uncovered),
-    ...slipped.map((ratchet) => slippedBlock(ratchet, color, ownIds)),
-    ...uncovered.map((l) => uncoveredBlock(l, color)),
+    ...slipped.map((ratchet) => slippedBlock(ratchet, color, ownIds, result.approval)),
+    ...uncovered.map((l) => uncoveredBlock(l, color, result.approval)),
     ...behind,
     ...result.invalid.map((entry) => invalidLine(entry, color)),
     ...idleRecords,
+    ...pendingBlock(result, color),
     ...(decisions.length > 0 ? [decisions.join('\n')] : []),
     ...(holding.length > 0 ? [holding.join('\n')] : []),
     ...(notes.length > 0 ? [notes.join('\n')] : []),

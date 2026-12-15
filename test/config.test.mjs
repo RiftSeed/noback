@@ -4,6 +4,7 @@ import { validateConfig } from '../src/config.mjs';
 
 const base = () => ({
   version: 1,
+  approval: { mode: 'record' },
   ratchets: { w: { type: 'number', better: 'lower', run: 'echo 1', why: 'because' } },
 });
 const withRatchet = (patch) => {

@@ -20,6 +20,8 @@ const ratchetEntry = (ratchet) => ({
   emptied: ratchet.emptied,
 });
 
+const approvalEntry = ({ pending, file, ...rest }) => rest;
+
 // NB-24: the evidence. Key order is stable because the writer sorts keys.
 export function buildReport({ root, base, result, today, now = new Date() }) {
   return {
@@ -39,6 +41,9 @@ export function buildReport({ root, base, result, today, now = new Date() }) {
     decisions: result.decisions,
     idle_records: result.idle,
     behind: result.behind,
+    // NB-42: the decisions that wait for an approval, and what the approval mode found.
+    pending_approval: result.approval.pending,
+    approval: approvalEntry(result.approval),
     today: { date: today.date, source: today.source },
     exit: result.exit,
   };

@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { posix } from 'node:path';
-import { CONFIG_FILE, DEVIATIONS_DIR, LOCK_FILE, emptyLock, parseConfig, parseLock, signersPath } from './config.mjs';
+import { approversAt } from './approvals.mjs';
+import { CONFIG_FILE, DEVIATIONS_DIR, LOCK_FILE, approversPath, emptyLock, parseConfig, parseLock, signersPath } from './config.mjs';
 import { loadBaseDeviations, loadWorkingDeviations } from './deviations.mjs';
 import { fail } from './errors.mjs';
 import { changedFields } from './fields.mjs';
@@ -49,7 +50,7 @@ export function loadBaseState(root, base) {
   }
   const configFile = showAt(root, commit, CONFIG_FILE);
   const lockFile = showAt(root, commit, LOCK_FILE);
-  const config = configFile ? parseConfig(configFile.toString('utf8'), `${CONFIG_FILE} at base`) : null;
+  const config = configFile ? parseConfig(configFile.toString('utf8'), `${CONFIG_FILE} at base`, { base: true }) : null;
   const lock = lockFile ? parseLock(lockFile.toString('utf8'), `${LOCK_FILE} at base`) : emptyLock();
   // NB-17: a base ratchet without a base lock entry has nothing to be held to.
   for (const name of Object.keys(config?.ratchets ?? {})) {
@@ -69,16 +70,35 @@ export function assertJudgeReaches(root, base, working) {
     if (!paths.some((path) => matcher.test(path))) fail(`judge glob "${glob}" reaches no tracked file: a typo cannot switch the judge off`);
   }
   if (base?.config) assertNextJudge(root, base, working);
-  else if (working.config.approval.mode === 'signed') assertSigners(working.config.approval, null, trackedPaths(root));
+  else assertApprovalFiles(working.config.approval, null, trackedPaths(root));
+  // NB-44: a list of approvers that cannot be read would stop every later check. Read through a
+  // link here, it would say one thing, and read from git by the next check, another.
+  approversAt(root, base?.config ? base : { config: null });
+  assertApproversFile(root, working.config.approval);
+  approversAt(root, working);
 }
 
-// In mode `signed` the list of signers is read from the base of the next check: a change that
-// leaves none there would stop every later check, the one that adds the list included.
-function assertSigners(approval, before, paths) {
-  if (approval.mode !== 'signed' || paths.includes(signersPath(approval))) return;
-  if (before === null) fail(`approval.signers "${approval.signers}" is not a tracked file: the list of signers is committed with the change that asks for signatures`);
-  if (!deepEqual(before, approval)) fail(`approval.signers "${approval.signers}", set by this change, is not a tracked file`);
-  fail(`approval.signers "${approval.signers}" is not a tracked file in this change: no record could be signed after it`);
+function assertApproversFile(root, approval) {
+  if (approval.mode !== 'review') return;
+  const path = approversPath(approval);
+  const entry = listTrackedEntries(root).find((candidate) => candidate.path === path);
+  if (entry !== undefined && !REGULAR.has(entry.mode)) fail(`approval.approvers "${approval.approvers}" is tracked as a link, not as a file: the next check would read the link`);
+}
+
+// In mode `signed` the list of signers, and in mode `review` the list of approvers, is read from the
+// base of the next check: a change that leaves none there would stop every later check, the one
+// that adds the list included.
+function assertApprovalFiles(approval, before, paths) {
+  if (approval.mode === 'review') assertTracked('approvers', approversPath(approval), approval, before, paths);
+  if (approval.signers !== undefined) assertTracked('signers', signersPath(approval), approval, before, paths);
+}
+
+function assertTracked(field, path, approval, before, paths) {
+  if (paths.includes(path)) return;
+  const shown = `approval.${field} "${approval[field]}"`;
+  if (before === null) fail(`${shown} is not a tracked file: the list of ${field} is committed with the change that names it`);
+  if (!deepEqual(before, approval)) fail(`${shown}, set by this change, is not a tracked file`);
+  fail(`${shown} is not a tracked file in this change: no record could be ${field === 'signers' ? 'signed' : 'approved'} after it`);
 }
 
 // What the change leaves is the judge of the checks that come after it, and it is held to the same
@@ -92,7 +112,7 @@ function assertNextJudge(root, base, working) {
     if (!base.config.judge.includes(glob)) fail(`judge glob "${glob}", added by this change, reaches no tracked file: a typo cannot switch the judge off`);
     fail(`judge glob "${glob}" reaches no tracked file in this change: remove the glob in the same change, or keep a file under it`);
   }
-  assertSigners(working.config.approval, base.config.approval, paths);
+  assertApprovalFiles(working.config.approval, base.config.approval, paths);
 }
 
 // NB-15: `--base <name>`, or under GitHub Actions exactly the remote branch of GITHUB_BASE_REF.
@@ -145,35 +165,76 @@ function ratchetLoosenings(root, base, working) {
 }
 
 // What makes the judge stricter is no loosening: a glob added to `judge` protects more files, and
-// from mode `record`, where anyone who commits can write a record, a list of signers only narrows who can.
-function settingLoosenings(base, working) {
+// from mode `record`, where anyone who commits can write a record, a list of signers or of
+// approvers only narrows who can.
+const STRICTER_THAN_RECORD = ['signed', 'review'];
+function settingLoosenings(root, base, working) {
   const found = [];
   const before = base.config.approval;
-  const stricter = before.mode === 'record' && working.config.approval.mode === 'signed';
+  const stricter = before.mode === 'record' && STRICTER_THAN_RECORD.includes(working.config.approval.mode);
   if (!deepEqual(before, working.config.approval) && !stricter) found.push(loosening('approval', 'the approval setting changed'));
   const gone = base.config.judge.filter((glob) => !working.config.judge.includes(glob));
   if (gone.length > 0) found.push(loosening('judge', `removed from the judge globs: ${gone.join(', ')}`));
+  const approvers = approversChange(root, base, working);
+  if (approvers !== null && approvers.start === null && approvers.added.length > 0) {
+    found.push(loosening('approvers', `added to ${approvers.path}: ${approvers.added.join(', ')}`));
+  }
   return found;
 }
 
+// NB-44: who may approve, before and after the change, when the change is in mode `review`. A login
+// added can approve the next step back, so it is a loosening; one removed only narrows who can. The
+// start is not stopped: the move from another mode (`mode`), and a first list where the base had an
+// empty or no list (`empty`). Nobody could approve such a change, so it is shown instead.
+export function approversChange(root, base, working) {
+  const after = working.config.approval;
+  if (after.mode !== 'review') return null;
+  const now = approversAt(root, working);
+  const path = approversPath(after);
+  if (base.config.approval.mode !== 'review') return { path, start: 'mode', now, added: now, removed: [] };
+  const was = approversAt(root, base);
+  return {
+    path,
+    start: was.length === 0 ? 'empty' : null,
+    now,
+    added: now.filter((login) => !was.includes(login)),
+    removed: was.filter((login) => !now.includes(login)),
+  };
+}
+
+function approversNotes(root, base, working) {
+  const change = approversChange(root, base, working);
+  if (change === null) return [];
+  const names = change.now.length > 0 ? change.now.join(', ') : 'nobody yet';
+  if (change.start === 'mode' && base.config.approval.mode === 'record') {
+    return [{ key: 'approval', message: `a step back needs the approval of a listed person from now on: ${names} (the list this change brings: check who it names)` }];
+  }
+  if (change.start === 'empty' && change.added.length > 0) {
+    return [{ key: 'approval', message: `the first approvers: ${names} (the list at the base was empty: check who it names)` }];
+  }
+  return change.removed.length > 0 ? [{ key: 'approvers', message: `removed from ${change.path}: ${change.removed.join(', ')}` }] : [];
+}
+
 // NB-17: what the change makes stricter passes without a record, and is still told: a list of
-// signers the change brings with it decides who can accept a step back from now on.
-export function judgeChanges(base, working) {
+// signers or approvers the change brings with it decides who can accept a step back from now on.
+export function judgeChanges(root, base, working) {
   if (!base?.config) return [];
   const found = [];
   const { mode, signers } = working.config.approval;
   if (base.config.approval.mode === 'record' && mode === 'signed') {
     found.push({ key: 'approval', message: `records must be signed from now on, by a key listed in ${signers}: check whose keys that file holds` });
   }
+  found.push(...approversNotes(root, base, working));
   const added = working.config.judge.filter((glob) => !base.config.judge.includes(glob));
   if (added.length > 0) found.push({ key: 'judge', message: `added to the judge globs: ${added.join(', ')}` });
   return found;
 }
 
 // The list of who may sign is part of the judge without being listed: a change that adds a key
-// to it would otherwise pass, and that key could sign the next loosening.
+// to it would otherwise pass, and that key could sign the next loosening. The list of approvers is
+// judged by its logins instead (`approversChange`), so that a removal is no loosening.
 function signersMatcher(config) {
-  if (config.approval.mode !== 'signed') return [];
+  if (config.approval.signers === undefined) return [];
   const path = posix.normalize(config.approval.signers);
   return [{ test: (candidate) => candidate === path }];
 }
@@ -218,7 +279,7 @@ function alteredRecords(root, base, working) {
 // NB-17
 export function detectLoosenings(root, base, working) {
   const fromConfig = base.config ? [
-    ...ratchetLoosenings(root, base, working), ...settingLoosenings(base, working), ...judgeFileLoosenings(root, base),
+    ...ratchetLoosenings(root, base, working), ...settingLoosenings(root, base, working), ...judgeFileLoosenings(root, base),
   ] : [];
   return [...fromConfig, ...alteredRecords(root, base, working)].sort((a, b) => cmp(a.key, b.key));
 }

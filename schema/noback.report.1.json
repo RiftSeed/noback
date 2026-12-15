@@ -35,7 +35,7 @@
         "type": "object",
         "required": ["key", "message", "coverable", "covered", "covered_by", "records", "refused"],
         "properties": {
-          "key": { "type": "string", "description": "lock:<ratchet>, judge:<path>, ratchet-removed:<ratchet>, ratchet-changed:<ratchet>, approval, judge, or deviation-altered:<path>." },
+          "key": { "type": "string", "description": "lock:<ratchet>, judge:<path>, ratchet-removed:<ratchet>, ratchet-changed:<ratchet>, approval, approvers (logins added to the approvers file in mode review), judge, or deviation-altered:<path>." },
           "message": { "type": "string" },
           "coverable": { "type": "boolean", "description": "False for a record of the base that was changed or deleted: nothing covers that." },
           "covered": { "type": "boolean" },
@@ -83,7 +83,7 @@
           "id": { "type": "string" },
           "ratchet": { "type": ["string", "null"] },
           "by": { "type": "string", "description": "The name the record states." },
-          "signed": { "type": "boolean", "description": "True when the base asks for signed records, so a key it lists vouches for the name. False in mode record: nothing checked the name." },
+          "signed": { "type": "boolean", "description": "True when a key the base lists vouches for the name: every record in mode signed, a signed record in mode review with signers. False otherwise: nothing checked the name." },
           "why": { "type": "string" },
           "until": { "type": ["string", "null"] },
           "renews": { "type": ["string", "null"], "description": "The id of the record this one takes the place of: its deadline is moved, or dropped when until is null." }
@@ -92,11 +92,11 @@
     },
     "judge_changes": {
       "type": "array",
-      "description": "What the change makes stricter in the judge. It needs no record and is still shown: the move to signed records, and globs added to judge.",
+      "description": "What the change makes stricter in the judge. It needs no record and is still shown: the move to signed records or to mode review, the first approvers of an empty list, logins removed from the approvers file, and globs added to judge.",
       "items": {
         "type": "object",
         "required": ["key", "message"],
-        "properties": { "key": { "enum": ["approval", "judge"] }, "message": { "type": "string" } }
+        "properties": { "key": { "enum": ["approval", "approvers", "judge"] }, "message": { "type": "string" } }
       }
     },
     "idle_records": {
@@ -108,6 +108,30 @@
       "type": "array",
       "description": "With --tight, the ratchets whose lock does not state what is measured. Empty without --tight.",
       "items": { "type": "string" }
+    },
+    "pending_approval": {
+      "type": "array",
+      "description": "Since 0.2. In mode review, the ids of the decisions of this change that wait for an approver to approve the pull request at its head. While one waits, the check exits 1, except in a merge queue (approval.state deferred).",
+      "items": { "type": "string" }
+    },
+    "approval": {
+      "type": "object",
+      "description": "Since 0.2. What the approval mode of the judge says about the decisions of this change.",
+      "required": ["mode", "state", "event", "head", "reviews_read", "approvers", "approved_by", "not_counted"],
+      "properties": {
+        "mode": { "enum": ["record", "review", "signed"] },
+        "state": { "enum": ["none", "visible", "signed", "approved", "pending", "deferred"], "description": "none: no decision in this change. visible: mode record, the decisions are shown and nobody approved them. signed: a key of the base vouches for each one. approved: an approver approved the pull request at its head. pending: they wait for that approval. deferred: they wait, in a merge queue, where it is a warning." },
+        "event": { "type": ["string", "null"], "description": "The event of the run: --event, or GITHUB_EVENT_NAME, or null." },
+        "head": { "type": ["string", "null"], "description": "The head of the pull request the approvals file speaks of, or null without one." },
+        "reviews_read": { "type": "boolean", "description": "True when an approvals file was given with --approvals." },
+        "approvers": { "type": "array", "description": "In mode review, the logins listed in the approvers file of the base (of the working tree when no base judges), in lower case.", "items": { "type": "string" } },
+        "approved_by": { "type": "array", "description": "The logins whose approval counts.", "items": { "type": "string" } },
+        "not_counted": {
+          "type": "array",
+          "description": "The logins whose latest review does not count, each with the reason.",
+          "items": { "type": "object", "required": ["login", "reason"], "properties": { "login": { "type": "string" }, "reason": { "type": "string" } } }
+        }
+      }
     }
   },
   "$defs": {
