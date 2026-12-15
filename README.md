@@ -88,7 +88,7 @@ Then require a review from code owners in the rules of your main branch.
 you@example.com namespaces="noback" ssh-ed25519 AAAAC3...
 ```
 
-Each line is the e-mail address of a person, the namespace, and that person's public key: the content of their `.pub` file.
+Each line is the e-mail address of a person, the namespace, and that person's public key: the content of their `.pub` file. Signatures are made and checked with `ssh-keygen`, which comes with OpenSSH.
 
 ```json
 "approval": { "mode": "signed", "signers": ".noback/allowed_signers" }
@@ -131,6 +131,15 @@ jobs:
 
 The action finds the base by itself on a pull request, in a merge queue and on a push. A run started by hand or on a schedule has no base: there the check stops with exit status 2, unless you pass one with `base`.
 
+With two long-lived branches (`develop` and `main`, say), a promotion from one to the other is checked without a base. Why, and what that asks of the branches, is under "One branch is the base" in the limits below. With the action:
+
+```yaml
+      - uses: RiftSeed/noback@v0.1.0
+        with:
+          # true only for the promotion: the pull request from develop of this repository into main, and the push that merges it
+          no-base: ${{ github.ref == 'refs/heads/main' || (github.base_ref == 'main' && github.head_ref == 'develop' && github.event.pull_request.head.repo.full_name == github.repository) }}
+```
+
 In any other CI system, clone the full history, fetch the main branch by its full name, and install a released copy outside the checkout:
 
 ```
@@ -138,6 +147,8 @@ git fetch origin +refs/heads/main:refs/remotes/origin/main
 npm install --global noback@0.1.0
 noback check --base origin/main
 ```
+
+Run it on merge requests. On the main branch itself, give as base the commit the branch pointed to before the push, which most CI systems expose: `origin/main` is by then the commit under check, and a change may not judge itself.
 
 Do not run the copy in the project's `node_modules` in CI: the change installs it, from files the change can edit. A global install does not read the project's `.npmrc`. `npx noback` and a dev dependency (`npm install --save-dev noback`) are for your own machine.
 
@@ -257,7 +268,13 @@ Safety-critical standards call an accepted exception a *deviation*: allowed, as 
 npx noback deviate suppressions --why "The type of the price list is fixed in the next change" --until 2027-03-01
 ```
 
-This writes a record (who, when, from, to, why) next to the code and moves the lock. Commit both with the change. With `--until`, the old value is due again the day after that date: the debt is tracked instead of forgotten. Only a renewal moves that date: the same command, run once the date has passed, writes a record that names the one it takes the place of, and it is a decision like the first. A renewal moves the date and never the value: when it lapses, what the first record asked back is still due. Any other decision on the same ratchet leaves the deadline where it is. When the date has passed, the whole value is due back to where the record started. If another decision was taken on the same ratchet in the meantime, the check asks about it again on that day, and the same command answers.
+This writes a record (who, when, from, to, why) next to the code and moves the lock. Commit both with the change.
+
+With `--until`, the debt is tracked instead of forgotten:
+
+- The day after the date, the whole value is due back to where the record started. If another decision was taken on the same ratchet in the meantime, the check asks about it again on that day.
+- The same command answers, once the date has passed. It writes a renewal: a record that names the one it takes the place of, and a decision like the first. With `--until` it sets a new date; without it, the value is accepted for good.
+- A renewal moves the date and never the value: when it lapses, what the first record asked back is still due. No other decision on the same ratchet moves a deadline.
 
 The check then passes for that ratchet, and it shows the decision to whoever reviews the change:
 
@@ -265,7 +282,7 @@ The check then passes for that ratchet, and it shows the decision to whoever rev
 decision in this change: 20261214-suppressions-6d97a20f on suppressions, by Dev <dev@example.com> (name not verified), until 2027-03-01: The type of the price list is fixed in the next change
 ```
 
-A record states what it replaced and what it accepted, both by digest, and the repository it was written for. It cannot be copied to another value, another moment or another repository, and it covers nothing once either side changes. Records are append-only: a change that edits or deletes one fails. So does a change that brings a record that is not valid: one with an end date whose `from` or `to` was edited by hand, a copy, one dated in the future, one without the signature the repository asks for. The output names it with the reason. A new record that covers nothing fails the check too: a record can never be removed once it is merged, so one that does nothing is deleted before.
+A record states what it replaced and what it accepted, both by digest, and the repository it was written for. It cannot be copied to another value, another moment or another repository, and it covers nothing once either side changes. Records are append-only: a change that edits or deletes one fails. So does a change that brings a record that is not valid: one with an end date whose values are not the ones its lock entry replaced and accepted, or on which nothing would be due back, a renewal that is not the step the change takes, a copy, one dated in the future, one without the signature the repository asks for. The output names it with the reason. A new record that covers nothing fails the check too: a record can never be removed once it is merged, so one that does nothing is deleted before.
 
 A change to the judge itself (a ratchet removed, a measure rewritten) is accepted with `noback deviate --judge --base main --why "..."`.
 
@@ -287,7 +304,9 @@ npx noback tighten
 git add noback.lock.json
 ```
 
-If `tighten` answers `worse` for a ratchet, your branch had accepted that value with a record written against the old lock. Run `noback deviate` for it again. The check then fails on the record that is no longer needed and names it: delete it.
+Then commit the merge: the check compares commits. If `tighten` answers `worse` for a ratchet, your branch had accepted that value with a record written against the old lock. Run `noback deviate` for it again. The check then fails on the record that is no longer needed and names it: delete it.
+
+The same steps answer a record that no longer fits its own change: a `tighten` after a `deviate` on the same ratchet, or a deviation whose date passed before the change was merged. The check names the record and prints the steps: delete it, take the lock of the base again, run `noback deviate` once.
 
 ## Evidence
 
@@ -317,8 +336,8 @@ The line to remember: a `match` ratchet runs no code of the change, so the chang
 - A `set` knows items by name. A test that is renamed is one item removed and one added: it needs a record, or the rename and the lock go in the same reviewed change.
 - The starter ratchets are text searches. They see a spelling, not what the code does: a test inside a block comment, a test body emptied, a deleted test replaced by an empty one, an option object that skips a test, a test skipped on a condition, the other tests left out with `.only`, a test file renamed so that the runner no longer loads it, a lint rule switched off in a configuration file or a threshold lowered there are not seen. They also stop honest edits that look the same: a suppression moved from one existing file to another, or the spelling written inside a string. List such files under `judge`, and measure with `run` what a search cannot see.
 - A file git does not track is not measured: `git add` comes before the check.
-- **One branch is the base.** Each change is checked against the branch it merges into. A promotion from one long-lived branch to another (`develop` into `main`, say) carries records and lock steps that were each checked on their way into the first branch; read as one change they need not add up, and the check can stop on a record that no longer does anything and can no longer be deleted. Check a promotion with `--no-base`: it measures every ratchet against the lock and leaves the judging of each change to the check that ran when it entered the first branch. This holds when the second branch takes changes only through promotions.
-- A deadline asks a value back, not a place. On the day it lapses a per-file count is judged like any change: what a file deleted since held counts for what the deviation accepted, as long as the total is no worse than where the deviation started.
+- **One branch is the base.** Each change is checked against the branch it merges into. With two long-lived branches (`develop` and `main`, say), a promotion from the first to the second carries records and lock steps that were each checked when they entered the first branch. Checked again as one change against the second branch they may not fit: a record that was paid back does nothing any more, and it cannot be deleted from a branch that already holds it. So a promotion is checked with `--no-base`, which measures every ratchet against the lock and leaves the judging of each change to the check that ran when it entered the first branch. With `--no-base` a change is judged by its own lock and its own rules: use it only for the promotion (the pull request from the first branch of the same repository, and the push that merges it), and let the second branch take changes only that way. A fix that cannot wait goes into the first branch and is promoted like the rest. The action has the input `no-base` for this; anywhere else it is the flag of the command.
+- A deadline asks a value back, not a place. If a file was deleted in the meantime, what it held makes room: on a per-file count the deadline is met when the total is back to where the deviation started, even if the line that was accepted is still there.
 - It does not judge whether a measure is meaningful. A ratchet is only as good as its command.
 - A measure that varies between runs will produce false alarms. Ratchet only what is deterministic.
 
@@ -341,9 +360,9 @@ Software for aircraft, cars and industrial machines is built under rules that ma
 
 Noback's own repository runs under Noback: zero runtime dependencies, a lint against network modules and code built at run time, a test list that may only grow, and a specification of numbered requirements where every one is named by a test. Its CI runs the copy of the tool from the base commit, not the copy under review, before any step that runs code of the change. See [SPEC.md](SPEC.md) and [noback.json](https://github.com/RiftSeed/noback/blob/main/noback.json).
 
-Before its first release it went through hostile reviews and a release board. The reviewers were AI sessions, each started fresh with one role: an agent that wants the check green without doing the work, an architect, a quality engineer, a release manager, a sceptic of the whole idea. Every way in that was found is listed in [ATTACKS.md](ATTACKS.md), with the requirement that now closes it.
+Before its first release it went through hostile reviews and a release board. The reviewers were AI sessions, each started fresh with one role: an agent that wants the check green without doing the work, an architect, a quality engineer, a release manager, a sceptic of the whole idea. Every way in that was found is listed in [ATTACKS.md](ATTACKS.md), with the requirement that now closes it, or the limit it remains.
 
-It was also replayed over the recent history of four open-source projects of different size and language, with the three starter ratchets: 1,046 commits in all, each project's commits checked one after the other. No check ended in an error. 82 commits were stopped: in each, a file gained a comment that silences a warning or a test switched off, or the count of test declarations went down. Whether each of those was wanted is for the people of those projects to say: a stop is a question to a person, not a verdict. The script is [scripts/replay.mjs](https://github.com/RiftSeed/noback/blob/main/scripts/replay.mjs): it runs on any repository, and runs none of its code.
+It was also replayed over the recent history of four open-source projects of different size and language, with the three starter ratchets: 1,046 commits in all, each project's commits checked one after the other. No check ended in an error. 82 commits were stopped: in each, a file gained a comment that silences a warning or a test switched off, or the count of test declarations went down. Whether each of those was wanted is for the people of those projects to say: a stop is a question to a person, not a verdict. The script is [scripts/replay.mjs](https://github.com/RiftSeed/noback/blob/main/scripts/replay.mjs): it runs on any repository that does not use Noback yet, keeps the lock exact after every commit, and runs none of the repository's code.
 
 ## How it compares
 

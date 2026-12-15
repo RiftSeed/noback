@@ -9,6 +9,10 @@ inputs:
     description: Path of the JSON evidence report to write.
     required: false
     default: ''
+  no-base:
+    description: Set to true to check without a base (noback check --no-base). The tree is then judged by its own lock and rules. Only for a promotion between two long-lived branches, where every change was judged when it entered the first one.
+    required: false
+    default: 'false'
   tight:
     description: Set to true to fail also when noback.lock.json does not state exactly what is measured (noback check --tight).
     required: false
@@ -22,9 +26,16 @@ runs:
         NB_BASE: ${{ inputs.base }}
         NB_REPORT: ${{ inputs.report }}
         NB_TIGHT: ${{ inputs.tight }}
+        NB_NO_BASE: ${{ inputs.no-base }}
       run: |
         args=()
-        if [ "$NB_BASE" = "0000000000000000000000000000000000000000" ]; then
+        if [ "$NB_NO_BASE" = "true" ]; then
+          echo "::notice title=Noback::Checked without a base, as the workflow asks: the tree is judged by its own lock and rules. This is for a promotion between two long-lived branches."
+          args+=(--no-base)
+        elif [ "$NB_NO_BASE" != "false" ]; then
+          echo "::error title=Noback::The input no-base must be true or false, not \"$NB_NO_BASE\"."
+          exit 2
+        elif [ "$NB_BASE" = "0000000000000000000000000000000000000000" ]; then
           # The first push of a branch: no commit before it exists to judge from.
           echo "::notice title=Noback::This push created the branch, so no earlier commit can judge it: it is judged by its own tree. A pull request is judged by its base."
           args+=(--no-base)

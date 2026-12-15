@@ -418,28 +418,31 @@ test('NB-18 stored: a check leaves nothing behind in the temporary directory', (
 });
 
 test('NB-21 idle: a promotion between two long-lived branches carries records it cannot delete, and is checked with --no-base', () => {
-  const repo = numberRepo({ value: 3, lock: 3 });
-  git(repo, 'branch', 'develop');
-  git(repo, 'checkout', '-q', '-b', 'first', 'develop');
-  write(repo, 'value.txt', '5\n');
-  assert.equal(cli(repo, ['deviate', 'n', '--why', 'accepted for the migration', '--until', '2026-03-01'], on('2026-01-10')).status, 0);
-  commitAll(repo, 'accepted until March');
-  assert.equal(cli(repo, ['check', '--base', 'develop'], on('2026-01-10')).status, 0);
-  git(repo, 'checkout', '-q', 'develop');
-  git(repo, 'merge', '-q', '--ff-only', 'first');
-  git(repo, 'checkout', '-q', '-b', 'second', 'develop');
-  write(repo, 'value.txt', '3\n');
-  assert.equal(cli(repo, ['tighten'], on('2026-02-10')).status, 0);
-  commitAll(repo, 'paid back');
-  assert.equal(cli(repo, ['check', '--base', 'develop', '--tight'], on('2026-02-10')).status, 0);
-  git(repo, 'checkout', '-q', 'develop');
-  git(repo, 'merge', '-q', '--ff-only', 'second');
-  // Read as one change against main, the record does nothing, and develop cannot delete it any more.
-  const asOne = cli(repo, ['check', '--base', 'main'], on('2026-02-15'));
-  assert.equal(asOne.status, 1, asOne.stdout);
-  assert.match(asOne.stdout, /covers nothing and renews nothing/);
-  const promoted = cli(repo, ['check', '--no-base', '--tight'], { env: { NOBACK_TODAY: '2026-02-15', CI: 'true' } });
-  assert.equal(promoted.status, 0, promoted.stdout + promoted.stderr);
+  for (const [until, stop] of [[[], /covers nothing and renews nothing/], [['--until', '2026-03-01'], /on its end date nothing would be due back/]]) {
+    const repo = numberRepo({ value: 3, lock: 3 });
+    git(repo, 'branch', 'develop');
+    git(repo, 'checkout', '-q', '-b', 'first', 'develop');
+    write(repo, 'value.txt', '5\n');
+    assert.equal(cli(repo, ['deviate', 'n', '--why', 'accepted for the migration', ...until], on('2026-01-10')).status, 0);
+    commitAll(repo, 'accepted');
+    assert.equal(cli(repo, ['check', '--base', 'develop'], on('2026-01-10')).status, 0);
+    git(repo, 'checkout', '-q', 'develop');
+    git(repo, 'merge', '-q', '--ff-only', 'first');
+    git(repo, 'checkout', '-q', '-b', 'second', 'develop');
+    write(repo, 'value.txt', '3\n');
+    assert.equal(cli(repo, ['tighten'], on('2026-02-10')).status, 0);
+    commitAll(repo, 'paid back');
+    assert.equal(cli(repo, ['check', '--base', 'develop', '--tight'], on('2026-02-10')).status, 0);
+    git(repo, 'checkout', '-q', 'develop');
+    git(repo, 'merge', '-q', '--ff-only', 'second');
+    // Read as one change against main, the record does nothing, and develop cannot delete it any more.
+    const asOne = cli(repo, ['check', '--base', 'main'], on('2026-02-15'));
+    assert.equal(asOne.status, 1, asOne.stdout);
+    assert.match(asOne.stdout, stop);
+    assert.ok(asOne.stdout.includes('note  If the record came from another long-lived branch it cannot be deleted: see "One branch is the base" in the README'), asOne.stdout);
+    const promoted = cli(repo, ['check', '--no-base', '--tight'], { env: { NOBACK_TODAY: '2026-02-15', CI: 'true' } });
+    assert.equal(promoted.status, 0, promoted.stdout + promoted.stderr);
+  }
 });
 
 test('NB-21 idle: a new record that covers nothing and renews nothing fails the check, and the fix is to delete it', () => {

@@ -18,9 +18,11 @@ const REGULAR = new Set(['100644', '100755']);
 // in the place of the rules or of the lock, a folder or a link among the records, or a file there
 // that is no record, would pass here and then stop every later check, or sit there for good.
 export function assertOwnFiles(root) {
-  for (const { path, mode } of listTrackedEntries(root)) {
-    // The folder of the records, or the one above it, tracked as one entry: a link, or a submodule.
-    if (DEVIATIONS_DIR === path || DEVIATIONS_DIR.startsWith(`${path}/`)) fail(`${path} is tracked as a link or a submodule, not as a folder: the next check would find no record there`);
+  const entries = listTrackedEntries(root);
+  const tracked = new Set(entries.map((entry) => entry.path));
+  for (const { path, mode } of entries) {
+    // The folder of the records, or the one above it, tracked as one entry: a file, a link, or a submodule.
+    if (DEVIATIONS_DIR === path || DEVIATIONS_DIR.startsWith(`${path}/`)) fail(`${path} is tracked as a file, a link or a submodule, not as a folder: the next check would find no record there`);
     const isOwn = path === CONFIG_FILE || path === LOCK_FILE;
     if (!isOwn && !path.startsWith(`${DEVIATIONS_DIR}/`)) continue;
     if (!REGULAR.has(mode)) fail(`${path} is tracked as a link, not as a file: the next check could not read it`);
@@ -28,6 +30,7 @@ export function assertOwnFiles(root) {
     const name = path.slice(DEVIATIONS_DIR.length + 1);
     if (name.includes('/')) fail(`${path}: a record stands directly in ${DEVIATIONS_DIR}, not in a folder under it`);
     if (!name.endsWith('.json') && !name.endsWith('.json.sig')) fail(`${path} is neither a record (.json) nor its signature (.json.sig): nothing in ${DEVIATIONS_DIR} can be removed later, so remove it now`);
+    if (name.endsWith('.json.sig') && !tracked.has(path.slice(0, -4))) fail(`${path} is a signature with no record: nothing in ${DEVIATIONS_DIR} can be removed later, so remove it now`);
   }
 }
 
@@ -105,7 +108,7 @@ export function resolveBaseRef(option, env) {
 
 const loosening = (key, message, coverable = true) => ({ key, message, coverable });
 const own = (object, key) => (Object.hasOwn(object, key) ? object[key] : undefined);
-function lockLoosening(root, name, ratchet, baseLock, workLock) {
+function lockLoosening(root, name, ratchet, baseLock, workLock, turned) {
   const before = lockEntry(baseLock, name);
   if (before === undefined || checkValue(ratchet.type, before) !== null) return null;
   const after = lockEntry(workLock, name);
@@ -113,9 +116,15 @@ function lockLoosening(root, name, ratchet, baseLock, workLock) {
   if (checkValue(ratchet.type, after) !== null) return loosening(`lock:${name}`, `the lock entry of "${name}" is not a ${ratchet.type} value`);
   const held = normalizeValue(ratchet.type, before, name);
   // NB-39: the lock of a change may follow a moved file.
-  const worse = worsening(ratchet.type, ratchet.better, normalizeValue(ratchet.type, after, name), held, goneKeys(hasFileKeys(ratchet), held, root));
-  if (worse.length === 0) return null;
-  return loosening(`lock:${name}`, 'the lock entry is weaker than in the base');
+  const next = normalizeValue(ratchet.type, after, name);
+  const worse = worsening(ratchet.type, ratchet.better, next, held, goneKeys(hasFileKeys(ratchet), held, root));
+  if (worse.length > 0) return loosening(`lock:${name}`, 'the lock entry is weaker than in the base');
+  // A change that turns the direction round is judged in the new direction too: a lock that only
+  // got "better" the old way may sit at the far end the new way.
+  if (turned !== undefined && turned !== ratchet.better && worsening(ratchet.type, turned, next, held).length > 0) {
+    return loosening(`lock:${name}`, `the direction of "${name}" changed, and the lock entry is weaker than in the base in the new direction`);
+  }
+  return null;
 }
 
 function ratchetLoosenings(root, base, working) {
@@ -129,7 +138,7 @@ function ratchetLoosenings(root, base, working) {
     }
     const fields = changedFields(before, after);
     if (fields.length > 0) found.push(loosening(`ratchet-changed:${name}`, `ratchet "${name}" changed: ${fields.join(', ')}`));
-    const weaker = lockLoosening(root, name, before, base.lock, working.lock);
+    const weaker = lockLoosening(root, name, before, base.lock, working.lock, after.better);
     if (weaker) found.push(weaker);
   }
   return found;

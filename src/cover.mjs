@@ -42,7 +42,12 @@ function unboundReason(record, { all, known, today, defs }) {
   if (record.ratchet === null) return null;
   const renewed = record.renews === null ? null
     : all.find((other) => other.id === record.renews && other.ratchet === record.ratchet && known.has(other.id) && isExpired(other, today));
-  if (renewed === undefined) return `it renews ${record.renews}, which is no record of the base on the same ratchet whose end date has passed`;
+  if (renewed === undefined) {
+    const reason = `it renews ${record.renews}, which is no record of the base on the same ratchet whose end date has passed`;
+    // `deviate` renews what it finds lapsed, also a record of this change, which the base cannot vouch for.
+    const isNew = all.some((other) => other.id === record.renews) && !known.has(record.renews);
+    return isNew ? `${reason}. Both records are new in this change: delete them, take the lock of the base again (git checkout <base> -- noback.lock.json), then run noback deviate` : reason;
+  }
   if (record.until === null) return null;
   const cover = lockCover(record);
   if (record.to === null || digestLockEntry(record.to) !== cover.digest) return 'its "to" is not the value it accepted';

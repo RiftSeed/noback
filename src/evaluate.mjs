@@ -1,6 +1,8 @@
+import { DEVIATIONS_DIR } from './config.mjs';
 import { isExpired } from './deviations.mjs';
 import { fail } from './errors.mjs';
 import { approvedRecords, coverLoosenings } from './cover.mjs';
+import { digestOfItem, wasOfItem } from './digest.mjs';
 import { detectLoosenings, judgeChanges, judgedRatchets } from './judge.mjs';
 import { globsOf, measureDetailed } from './measure.mjs';
 import { goneKeys, hasFileKeys } from './moved.mjs';
@@ -107,6 +109,52 @@ function expiredFor(root, ratchet, records, today, counted) {
   return judged.filter((item) => item !== null);
 }
 
+// NB-34: a new record with an end date promises that a value is due back on that date. The promise
+// is judged the way the date will be: what is measured now, against where the record started and
+// where each record it renews started, by the rule of the lapse. When none of them asks anything
+// back today the date is hollow (the step was already accepted for good by another record, or it
+// names files that are not there, or its lock is not what is measured), and the record is refused.
+// A value that cannot be compared is left to the lapse, which stops on it.
+const HOLLOW = 'on its end date nothing would be due back: what is measured now is not worse than where it started';
+
+function hollowRecords(root, ratchets, approved, counted) {
+  return approved.filter((record) => {
+    const ratchet = record.until === null ? undefined : ratchets.find((candidate) => candidate.name === record.ratchet);
+    if (ratchet === undefined) return false;
+    const line = lineOf(record, counted);
+    if (line.some((member) => member.from === null || checkValue(ratchet.type, member.from) !== null)) return false;
+    return line.every((member) => worseAtLapse(root, ratchet, normalizeValue(ratchet.type, member.from, member.id)).length === 0);
+  });
+}
+
+// NB-34: a renewal is shown as a decision whether or not the lock moved, so its cover is checked
+// here: it is a step on the way from the lock the base holds to the lock of the change (the whole
+// way, or no way at all when the lock did not move). Otherwise its values state nothing real.
+const UNREAL = 'its cover is not a step from the lock the base holds to the lock of this change';
+
+function isOnTheWay(record, approved, was, digest) {
+  const key = `lock:${record.ratchet}`;
+  const steps = approved.flatMap((other) => other.covers.filter((entry) => entry.item === key));
+  const reach = (from) => {
+    const seen = new Set([from]);
+    for (const queue = [from]; queue.length > 0;) {
+      const at = queue.shift();
+      for (const step of steps.filter((candidate) => candidate.was === at && !seen.has(candidate.digest))) {
+        seen.add(step.digest);
+        queue.push(step.digest);
+      }
+    }
+    return seen;
+  };
+  const own = record.covers.find((entry) => entry.item === key);
+  return reach(was).has(own.was) && reach(own.digest).has(digest);
+}
+
+function unrealRenewals(root, base, working, approved) {
+  return approved.filter((record) => record.renews !== null
+    && !isOnTheWay(record, approved, wasOfItem(`lock:${record.ratchet}`, base, root), digestOfItem(`lock:${record.ratchet}`, working, root)));
+}
+
 function applyExpiry(root, ratchets, records, today, counted) {
   return ratchets.map((ratchet) => {
     const expired = expiredFor(root, ratchet, records, today, counted);
@@ -133,7 +181,9 @@ const inForce = (records, today) => records
 // can reach them. Then the commands of the base, then those only the change holds, each group in
 // name order; the result goes back to name order, so the output does not show the difference.
 function measureInOrder(root, base, picks, before) {
-  const inBase = (pick) => Boolean(base?.config) && Object.hasOwn(base.config.ratchets, pick.name);
+  // A command is the base's when the base holds the ratchet with that very command: one the change
+  // rewrote, with a record that covers the rewrite, is a command of the change.
+  const inBase = (pick) => Boolean(base?.config) && Object.hasOwn(base.config.ratchets, pick.name) && base.config.ratchets[pick.name].run === pick.def.run;
   const searches = picks.filter((pick) => !pick.def.run);
   const commands = picks.filter((pick) => pick.def.run);
   const ordered = [...searches, ...commands.filter(inBase), ...commands.filter((pick) => !inBase(pick))];
@@ -170,11 +220,19 @@ function decisionsOf(approved, loosenings, signed) {
 }
 
 export function evaluate({ root, working, base, today, before, tight = false }) {
-  const { approved, invalid } = base ? approvedRecords(root, base, working, today) : { approved: [], invalid: [] };
+  const first = base ? approvedRecords(root, base, working, today) : { approved: [], invalid: [] };
   const found = base ? detectLoosenings(root, base, working) : [];
-  const loosenings = coverLoosenings(found, approved, working, root, base);
-  const measured = measureInOrder(root, base, judgedRatchets(working, base, loosenings), before);
+  const covered = coverLoosenings(found, first.approved, working, root, base);
+  const measured = measureInOrder(root, base, judgedRatchets(working, base, covered), before);
   const records = working.deviations.records.map((entry) => entry.record);
+  // NB-34: a record whose end date is hollow covers nothing, like any other record that is not valid.
+  const unreal = base ? unrealRenewals(root, base, working, first.approved) : [];
+  const hollow = hollowRecords(root, measured, first.approved, standing(working, base, first.approved)).filter((record) => !unreal.includes(record));
+  const approved = first.approved.filter((record) => !hollow.includes(record) && !unreal.includes(record));
+  const refusedLate = [...unreal.map((record) => [record, UNREAL]), ...hollow.map((record) => [record, HOLLOW])]
+    .map(([record, reason]) => ({ path: `${DEVIATIONS_DIR}/${record.id}.json`, id: record.id, reason }));
+  const invalid = [...first.invalid, ...refusedLate].sort((a, b) => cmp(a.path, b.path));
+  const loosenings = refusedLate.length > 0 ? coverLoosenings(found, approved, working, root, base) : covered;
   const counted = standing(working, base, approved);
   // `stated`: the lock of the change already says what is measured.
   const ratchets = applyExpiry(root, measured, records, today, counted).map((ratchet) => ({ ...ratchet, stated: isLockExact(working, ratchet) }));

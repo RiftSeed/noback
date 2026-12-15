@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { cli, commitAll, config, git, lockOf, makeRepo, numberRepo, ratchet, write } from './helpers.mjs';
 
-const JUDGE_LINE = 'judge: working tree (a change can edit its own judge here; use --base in CI)';
+const JUDGE_LINE = 'judge: working tree (a change can edit its own judge here: in CI every change is checked with --base)';
 
 function featureRepo() {
   const repo = numberRepo({ value: 3, lock: 3 });

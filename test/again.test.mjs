@@ -78,7 +78,10 @@ function lapsedRepo() {
 test('NB-22 renewal: a lapsed deviation is renewed with a new record, which says what it takes the place of', () => {
   const repo = lapsedRepo();
   const [old] = ids(repo);
-  assert.equal(cli(repo, ['check', '--base', 'main'], on('2026-03-02')).status, 1);
+  const lapsed = cli(repo, ['check', '--base', 'main'], on('2026-03-02'));
+  assert.equal(lapsed.status, 1);
+  // The command as printed would accept the value for good: the line under it says how to keep a date.
+  assert.ok(lapsed.stdout.includes('  fix   Undo it. Or a person accepts it, on record: noback deviate n --why "..."\n        (add --until YYYY-MM-DD to set a new date: without it the value is accepted for good)\n'), lapsed.stdout);
   const made = cli(repo, ['deviate', 'n', '--why', 'the migration needs one more quarter', '--until', '2026-06-01'], on('2026-03-02'));
   assert.equal(made.status, 0, made.stderr);
   assert.ok(made.stdout.includes(`it takes the place of the lapsed ${old}`), made.stdout);

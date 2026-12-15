@@ -59,8 +59,10 @@ test('NB-17 own files: a folder, a link or a file that is no record under the de
     [(repo) => { write(repo, `${DIR}/notes.txt`, 'kept here\n'); git(repo, 'add', DIR); }, /notes\.txt is neither a record \(\.json\) nor its signature \(\.json\.sig\)/],
     [(repo) => asLink(repo, 'noback.lock.json'), /noback\.lock\.json is tracked as a link, not as a file: the next check could not read it/],
     [(repo) => asLink(repo, 'noback.json'), /noback\.json is tracked as a link, not as a file/],
-    [(repo) => asLink(repo, '.noback'), /\.noback is tracked as a link or a submodule, not as a folder/],
-    [(repo) => asLink(repo, DIR), /\.noback\/deviations is tracked as a link or a submodule, not as a folder/],
+    [(repo) => asLink(repo, '.noback'), /\.noback is tracked as a file, a link or a submodule, not as a folder/],
+    [(repo) => asLink(repo, DIR), /\.noback\/deviations is tracked as a file, a link or a submodule, not as a folder/],
+    [(repo) => { write(repo, DIR, 'no folder here\n'); git(repo, 'add', DIR); }, /\.noback\/deviations is tracked as a file, a link or a submodule, not as a folder/],
+    [(repo) => { write(repo, `${DIR}/20260101-n-00000000.json.sig`, 'a signature of nothing\n'); git(repo, 'add', DIR); }, /20260101-n-00000000\.json\.sig is a signature with no record/],
   ]) {
     const repo = numberRepo();
     git(repo, 'checkout', '-q', '-b', 'change');
@@ -125,6 +127,7 @@ test('NB-22 renews: only a record of the base whose end date has passed can be r
   const both = cli(together, ['check', '--base', 'main'], on('2026-01-10'));
   assert.equal(both.status, 1, both.stdout);
   assert.ok(both.stdout.includes(`it renews ${fresh}, which is no record of the base`), both.stdout);
+  assert.ok(both.stdout.includes('Both records are new in this change: delete them, take the lock of the base again (git checkout <base> -- noback.lock.json), then run noback deviate'), both.stdout);
 });
 
 test('NB-22 renews: a new record cannot renew a lapsed record of another ratchet', () => {

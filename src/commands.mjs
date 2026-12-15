@@ -18,7 +18,7 @@ import { todayOf } from './today.mjs';
 import { stringify } from './util.mjs';
 import { isSame, lockValue, worsening } from './values.mjs';
 
-const JUDGE_LINE = 'judge: working tree (a change can edit its own judge here; use --base in CI)';
+const JUDGE_LINE = 'judge: working tree (a change can edit its own judge here: in CI every change is checked with --base)';
 const ADOPTION_LINE = 'judge: working tree (the base has no noback.json)';
 const isCi = (env) => env.CI !== undefined && env.CI !== '' && env.CI !== 'false';
 

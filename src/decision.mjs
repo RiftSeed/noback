@@ -5,6 +5,7 @@ export function decisionText(item, esc) {
   const on = item.ratchet ? esc(item.ratchet) : 'the judge';
   const who = `${esc(item.by)} (${item.signed ? 'signed' : 'name not verified'})`;
   const renews = item.renews ? `, in place of ${esc(item.renews)}` : '';
-  const until = item.until ? `, until ${item.until}` : '';
+  // A decision on a ratchet that names no date stands for good, and says so.
+  const until = item.until ? `, until ${item.until}` : item.ratchet ? ', with no end date' : '';
   return `${esc(item.id)} on ${on}, by ${who}${renews}${until}: ${esc(item.why)}`;
 }

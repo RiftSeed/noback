@@ -60,7 +60,10 @@ const ASK_FIRST = '        (an AI agent asks the person first: this is not its d
 function slippedBlock(ratchet, color) {
   const lines = [`${bad(color)} ${esc(ratchet.name)}`, ...entryLines(ratchet), ...expiredLines(ratchet), `  why   ${esc(ratchet.why)}`];
   if (ratchet.refs.length > 0) lines.push(`  refs  ${esc(ratchet.refs.join(', '))}`);
-  lines.push(`  fix   Undo it. Or a person accepts it, on record: ${deviateCommand(ratchet.name)}`, ASK_FIRST);
+  lines.push(`  fix   Undo it. Or a person accepts it, on record: ${deviateCommand(ratchet.name)}`);
+  // NB-22: the command as printed accepts the value for good, which is not what a deadline was.
+  if (ratchet.expired.length > 0) lines.push('        (add --until YYYY-MM-DD to set a new date: without it the value is accepted for good)');
+  lines.push(ASK_FIRST);
   return lines.join('\n');
 }
 
@@ -70,18 +73,28 @@ function looseningFix(loosening) {
   return `Restore it. Or a person accepts it, on record: ${deviateCommand(target)}\n${ASK_FIRST}`;
 }
 
+// A record made for one state of the lock does not follow it. The way back to a state `deviate` can
+// record: the record gone, and the lock as the base holds it.
+export const AGAIN = 'delete it, take the lock of the base again (git checkout <base> -- noback.lock.json), then run noback deviate';
+
 const uncoveredBlock = (loosening, color) => [
   `${bad(color)} loosening not covered: ${esc(loosening.key)}`,
   `  ${esc(loosening.message)}`,
-  ...loosening.refused.map((entry) => `  record ${esc(entry.id)} covers nothing: ${entry.reason}; delete it and record the decision again`),
+  ...loosening.refused.flatMap((entry) => [
+    `  record ${esc(entry.id)} covers nothing: ${entry.reason}`,
+    `        ${AGAIN}`,
+  ]),
+  ...(loosening.refused.length > 0 ? [LONG_LIVED] : []),
   `  fix   ${looseningFix(loosening)}`,
 ].join('\n');
 
 // NB-34: a record that is not valid fails the check. The one that only lacks a signature says how to sign it.
 const INVALID_FIX = '  fix   Delete the file. A decision is recorded with noback deviate, by a person';
+// A record that reached this branch from another one is already in that branch for good.
+const LONG_LIVED = '  note  If the record came from another long-lived branch it cannot be deleted: see "One branch is the base" in the README';
 const invalidLine = (entry, color) => [
   `${bad(color)} deviation record ${esc(entry.path)} is invalid and covers nothing: ${esc(entry.reason)}`,
-  ...(entry.reason.includes('ssh-keygen -Y sign') ? [] : [INVALID_FIX]),
+  ...(entry.reason.includes('ssh-keygen -Y sign') ? [] : [INVALID_FIX, LONG_LIVED]),
 ].join('\n');
 const improvedNote = (ratchet) => `${GAP}improved${ratchet.stated ? '' : ': run noback tighten'}`;
 // The total is the same and it sits under other keys: nothing improved, and the lock names what moved.
@@ -183,7 +196,7 @@ export function renderHuman(result, { color }) {
   const idleRecords = result.idle.map((id) => [
     `${bad(color)} record ${esc(id)} in this change covers nothing and renews nothing`,
     `  fix   Delete ${DEVIATIONS_DIR}/${esc(id)}.json: once a record is in the base it can never be removed`,
-    '  note  If the record came from another long-lived branch it cannot be deleted: see "One branch is the base" in the README',
+    LONG_LIVED,
   ].join('\n'));
   const sections = [
     summaryLine(result, slipped, uncovered),

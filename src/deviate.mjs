@@ -5,7 +5,7 @@ import { CHANGED, createRecord, isDateText, MIN_WHY, signRecord, WHOLE, writeRec
 import { escapeText as esc } from './escape.mjs';
 import { fail } from './errors.mjs';
 import { identity, repoIdentifier, repoRoot } from './git.mjs';
-import { detectLoosenings, loadBaseState, loadWorkingState, resolveBaseRef } from './judge.mjs';
+import { assertOwnFiles, detectLoosenings, loadBaseState, loadWorkingState, resolveBaseRef } from './judge.mjs';
 import { lapsedOn } from './evaluate.mjs';
 import { measureRatchet } from './measure.mjs';
 import { lockEntry, writeLock } from './state.mjs';
@@ -70,13 +70,18 @@ function deviateRatchet(io, root, name, options) {
   assertSignedWhenRequired(state.config.approval, options);
   const held = currentLock(def, name, state.lock);
   // NB-22: a deadline is the day a value is due back, and without a lock entry there is none.
-  if (held === null && options.until !== undefined) fail(`"${name}" has no lock entry, so --until has no value to return to: run noback tighten first, or leave --until out`);
+  if (held === null && options.until !== undefined) {
+    const isOther = lockEntry(state.lock, name) !== undefined;
+    fail(isOther
+      ? `the lock entry of "${name}" is not a ${def.type} value, so --until has no value to return to: record the new value first, without --until`
+      : `"${name}" has no lock entry, so --until has no value to return to: run noback tighten first, or leave --until out`);
+  }
   const records = state.deviations.records.map((entry) => entry.record);
   // With a lock to compare with, a record is written only for something to accept: a value worse
   // than the lock, or a lapsed deviation that asks for an old value back. The second is a renewal.
   const now = held === null ? null : lapsedOn(root, name, def, lockEntry(state.lock, name), records, todayOf(io.env).date);
   if (now !== null && now.ratchet.worse.length === 0 && now.expired.length === 0) {
-    fail(`"${name}" is not worse than its lock, and no lapsed deviation holds it back: there is nothing to accept`);
+    fail(`"${name}" is not worse than its lock, and no lapsed deviation holds it back: there is nothing to accept. If this change moved the lock, take the lock of the base again first (git checkout <base> -- noback.lock.json)`);
   }
   const to = now === null ? measureRatchet(name, def, root) : now.ratchet.measured;
   // NB-22: the record names the lapsed deviation it takes the place of. Nothing else moves a deadline.
@@ -95,7 +100,10 @@ function deviateRatchet(io, root, name, options) {
   const lockMoved = held === null || !isSame(held, to);
   writeLock(root, { ...state.lock.ratchets, [name]: to });
   const what = renewed ? `it takes the place of the lapsed ${esc(renewed.id)}` : `lock of ${esc(name)} set to the measured value`;
-  io.out(`deviation ${esc(record.id)} written to ${esc(rel)}, ${what}\n${nextLine(options, lockMoved)}`);
+  // One record renews one lapsed deviation: the others still hold the ratchet back, and are told.
+  const left = (now?.expired.length ?? 0) - 1;
+  const more = left > 0 ? `note: ${left} more lapsed deviation${left === 1 ? '' : 's'} on ${esc(name)}: run noback deviate once for each\n` : '';
+  io.out(`deviation ${esc(record.id)} written to ${esc(rel)}, ${what}\n${more}${nextLine(options, lockMoved)}`);
   return 0;
 }
 
@@ -121,6 +129,7 @@ function deviateJudge(io, root, options) {
 
 export function runDeviate(io, positionals, options) {
   const root = repoRoot(io.cwd);
+  assertOwnFiles(root);
   if (options.judge) {
     if (positionals.length > 0) fail('deviate --judge takes no ratchet name');
     return deviateJudge(io, root, options);

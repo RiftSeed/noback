@@ -96,3 +96,12 @@ jobs:
       - name: It was stopped there too
         shell: bash
         run: test "${{ steps.first.outcome }}" = "failure"
+      - name: Without a base, as for a promotion, the lock still stops it
+        id: promotion
+        continue-on-error: true
+        uses: ./tool
+        with:
+          no-base: true
+      - name: It was stopped there as well
+        shell: bash
+        run: test "${{ steps.promotion.outcome }}" = "failure"

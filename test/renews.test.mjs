@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { digestLockEntry } from '../src/digest.mjs';
 import { cli, commitAll, config, git, lockOf, makeRepo, numberRepo, ratchet, tmp, write } from './helpers.mjs';
 
 const DIR = '.noback/deviations';
@@ -90,12 +91,14 @@ test('NB-22 renews: a record written by hand that names no lapsed record renews 
 test('NB-22 renews: a record written by hand that names the lapsed record is shown as the decision it is', () => {
   const repo = datedRepo();
   const [dated] = ids(repo);
-  const forged = forge(repo, dated, { id: '20260302-n-00000000', until: null, at: '2026-03-02T10:00:00.000Z', renews: dated, why: 'written by hand to move the deadline' });
+  // Its cover is what this change does to the lock, which is nothing: the lock stays at 5.
+  const stays = [{ item: 'lock:n', was: digestLockEntry(5), digest: digestLockEntry(5) }];
+  const forged = forge(repo, dated, { id: '20260302-n-00000000', covers: stays, until: null, at: '2026-03-02T10:00:00.000Z', renews: dated, why: 'written by hand to move the deadline' });
   git(repo, 'checkout', '-q', '-b', 'change');
   commitAll(repo, 'a record written by hand');
   const held = cli(repo, ['check', '--base', 'main'], { env: { NOBACK_TODAY: '2026-03-02', GITHUB_STEP_SUMMARY: join(tmp(), 'summary.md') } });
   assert.equal(held.status, 0, held.stdout);
-  assert.ok(held.stdout.includes(`decision in this change: ${forged} on n, by Test Dev <dev@example.com> (name not verified), in place of ${dated}: written by hand to move the deadline`), held.stdout);
+  assert.ok(held.stdout.includes(`decision in this change: ${forged} on n, by Test Dev <dev@example.com> (name not verified), in place of ${dated}, with no end date: written by hand to move the deadline`), held.stdout);
   assert.match(held.stdout, /^::warning file=\.noback\/deviations\/20260302-n-00000000\.json,line=1,title=noback decision to review::this change takes the place of the deviation \S+ on "n", by Test Dev <dev@example\.com> \(name not verified\): written by hand to move the deadline$/m);
 });
 

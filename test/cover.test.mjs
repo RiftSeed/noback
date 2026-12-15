@@ -226,7 +226,7 @@ test('NB-33 was: a record whose was or digest was changed names which of them no
   edit({ digest: sha('6') });
   const { status, stdout } = againstMain(repo);
   assert.equal(status, 1);
-  assert.match(stdout, /covers nothing: the working tree no longer holds what this record accepted/);
+  assert.match(stdout, /covers nothing: the working tree no longer holds what this record accepted\n {8}delete it, take the lock of the base again \(git checkout <base> -- noback\.lock\.json\), then run noback deviate/);
 });
 
 test('NB-33 was: a judge file edited again on the base, so that the record replaced something else, covers nothing', () => {

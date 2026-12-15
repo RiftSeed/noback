@@ -254,6 +254,9 @@ test('NB-37 action: a composite action that runs check from its own copy with th
   // The report: optional, and only passed when a path is given.
   assert.match(action, /^  report:\n(?:    .*\n)*?    default: ''/m);
   assert.match(action, /if \[ -n "\$NB_REPORT" \]; then args\+=\(--report "\$NB_REPORT"\)/);
+  // A promotion between two long-lived branches is checked without a base, and only when the workflow says so.
+  assert.match(action, /^  no-base:\n(?:    .*\n)*?    default: 'false'/m);
+  assert.match(action, /if \[ "\$NB_NO_BASE" = "true" \]; then\n\s+echo "::notice title=Noback::.*\n\s+args\+=\(--no-base\)\n\s+elif \[ "\$NB_NO_BASE" != "false" \]; then\n.*\n\s+exit 2/);
   assert.doesNotMatch(action.slice(action.indexOf('run: |')), /inputs\./, 'inputs reach the shell through env, not by interpolation');
 });
 

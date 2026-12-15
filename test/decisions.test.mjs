@@ -19,7 +19,7 @@ test('NB-21 decision: a covered loosening passes, and the output names who accep
   const repo = accepted();
   const { status, stdout } = cli(repo, ['check', '--base', 'main']);
   assert.equal(status, 0, stdout);
-  assert.match(stdout, /^decision in this change: \S+ on n, by Test Dev <dev@example\.com> \(name not verified\): accepted for the migration$/m);
+  assert.match(stdout, /^decision in this change: \S+ on n, by Test Dev <dev@example\.com> \(name not verified\), with no end date: accepted for the migration$/m);
 });
 
 test('NB-21 decision: an end date is part of the line', () => {
