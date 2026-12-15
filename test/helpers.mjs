@@ -10,6 +10,8 @@ export const posixOnly = process.platform === 'win32' ? { skip: 'needs a POSIX f
 
 // A name that is not valid UTF-8 exists on Linux only: NTFS and the file system of macOS refuse it.
 export const anyByteNames = process.platform === 'linux' ? {} : { skip: 'this file system refuses a file name that is not UTF-8' };
+// /dev/full, a device on which every write fails for lack of space, exists on Linux only.
+export const linuxOnly = process.platform === 'linux' ? {} : { skip: 'needs /dev/full' };
 
 export const ROOT = fileURLToPath(new URL('..', import.meta.url));
 export const BIN = join(ROOT, 'bin', 'noback.mjs');

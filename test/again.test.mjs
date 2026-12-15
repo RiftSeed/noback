@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { cli, commitAll, config, git, lockOf, makeRepo, numberRepo, ratchet, write } from './helpers.mjs';
+import { cli, commitAll, config, git, lockOf, makeRepo, numberRepo, posixOnly, ratchet, write } from './helpers.mjs';
 
 const DIR = '.noback/deviations';
 const REASON = 'accepted for the migration';
@@ -149,7 +149,7 @@ test('NB-17 loosening: a change of type alone is named as such', () => {
   assert.match(stdout, /loosening not covered: ratchet-changed:n\n {2}ratchet "n" changed: type\n/);
 });
 
-test('NB-06 run: a measure killed by a signal is a measure error, whatever it printed', { skip: process.platform === 'win32' ? 'needs a POSIX shell' : false }, () => {
+test('NB-06 run: a measure killed by a signal is a measure error, whatever it printed', posixOnly, () => {
   const repo = makeRepo({
     'noback.json': config({ n: ratchet({ type: 'number', better: 'lower', run: 'echo 1; kill -9 $$' }) }),
     'noback.lock.json': lockOf({ n: 1 }),

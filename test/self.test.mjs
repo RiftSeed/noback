@@ -222,7 +222,7 @@ test('NB-30 self: the test list may only grow', () => {
 // the tests marked for a platform are skipped, and to Noback a skipped test is a missing test:
 // there the check must name exactly those tests, and nothing else.
 function skippedOnThisPlatform() {
-  const marks = [...(process.platform === 'linux' ? [] : ['anyByteNames']), ...(process.platform === 'win32' ? ['posixOnly'] : [])];
+  const marks = [...(process.platform === 'linux' ? [] : ['anyByteNames', 'linuxOnly']), ...(process.platform === 'win32' ? ['posixOnly'] : [])];
   if (marks.length === 0) return [];
   const marked = new RegExp(`^test\\('(.*)', (?:${marks.join('|')}), `, 'gm');
   const files = readdirSync(join(ROOT, 'test')).filter((name) => name.endsWith('.test.mjs'));

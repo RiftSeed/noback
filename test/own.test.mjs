@@ -161,7 +161,8 @@ test('NB-38 stored form: reading a file as git stores it leaves the index and th
     'noback.lock.json': lockOf({ n: 3 }),
   });
   write(repo, 'scripts/measure.sh', 'cat value.txt\n# edited and not staged\n');
-  write(repo, 'scripts/new "quoted".sh', 'echo 1\n');
+  // Windows refuses a double quote in a file name: a single one stands in for it there.
+  write(repo, process.platform === 'win32' ? "scripts/new 'quoted'.sh" : 'scripts/new "quoted".sh', 'echo 1\n');
   const objects = () => git(repo, 'count-objects', '-v');
   const before = { index: readFileSync(join(repo, '.git/index')), objects: objects(), status: git(repo, 'status', '--porcelain') };
   const { status, stdout } = cli(repo, ['check', '--base', 'main']);

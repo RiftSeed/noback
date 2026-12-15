@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { closeSync, existsSync, openSync } from 'node:fs';
+import { closeSync, openSync } from 'node:fs';
 import { main } from '../src/cli.mjs';
-import { BIN, cleanEnv, cli, config, lockOf, makeRepo, numberRepo, posixOnly, ratchet, tmp, write } from './helpers.mjs';
+import { BIN, cleanEnv, cli, config, linuxOnly, lockOf, makeRepo, numberRepo, posixOnly, ratchet, tmp, write } from './helpers.mjs';
 
 test('NB-05 report: a worse number prints the two numbers', () => {
   const repo = numberRepo({ value: 5, lock: 3 });
@@ -86,7 +86,7 @@ test('NB-09 exit: a reader that closes the output early does not change the stat
   assert.deepEqual(await exitWithClosedOutput(numberRepo({ value: 4, lock: 3 })), { status: 1, stderr: '' });
 });
 
-test('NB-09 exit: an output that cannot be written is an error, never a pass', { skip: existsSync('/dev/full') ? false : 'needs /dev/full' }, () => {
+test('NB-09 exit: an output that cannot be written is an error, never a pass', linuxOnly, () => {
   const full = openSync('/dev/full', 'w');
   const done = spawnSync(process.execPath, [BIN, 'check'], { cwd: numberRepo({ value: 3, lock: 3 }), env: cleanEnv(), stdio: ['ignore', full, 'pipe'], encoding: 'utf8' });
   closeSync(full);
