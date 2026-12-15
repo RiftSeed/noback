@@ -15,6 +15,18 @@ export const WORKFLOW_FILE = '.github/workflows/noback.yml';
 export const CHECK_NAME = 'noback';
 export const ACTION = `RiftSeed/noback@v${VERSION}`;
 
+// NB-58: two branches that both moved the lock meet in a conflict, whatever lines they moved, so that
+// no record is merged beside a lock it was not written against.
+export const ATTRIBUTES_FILE = '.gitattributes';
+export const ATTRIBUTES_LINE = `${LOCK_FILE} merge=binary`;
+export const attributesText = () => `# Written by noback init: two branches that both moved the lock meet in a conflict, which noback merge-lock --resolve settles.\n${ATTRIBUTES_LINE}\n`;
+
+// Whether a line of an existing .gitattributes names a merge rule for the lock.
+export function hasLockMergeRule(text) {
+  return text.split(/\r?\n/).map((line) => line.trim().split(/\s+/)).some(([pattern, ...attributes]) => [LOCK_FILE, `/${LOCK_FILE}`].includes(pattern)
+    && attributes.some((attribute) => /^-?merge(?:=|$)/.test(attribute)));
+}
+
 export const approversText = (logins) => `# Who may approve a step back: one GitHub login per line.\n${logins.map((login) => `${login}\n`).join('')}`;
 
 // What must have an owner, and a path that stands for it: the records, the rules, the lock, the workflows.

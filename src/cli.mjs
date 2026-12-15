@@ -1,6 +1,7 @@
 import { parseArgs } from 'node:util';
 import { runCheck, runInit, runTighten } from './commands.mjs';
 import { runDeviate } from './deviate.mjs';
+import { runMergeLock } from './mergelock.mjs';
 import { escapeText } from './escape.mjs';
 import { fail } from './errors.mjs';
 import { forgetFileDigests } from './digest.mjs';
@@ -25,6 +26,7 @@ const OPTIONS = {
   record: { type: 'boolean' },
   github: { type: 'boolean' },
   'tests-by-name': { type: 'boolean' },
+  resolve: { type: 'boolean' },
   help: { type: 'boolean', short: 'h' },
   version: { type: 'boolean', short: 'v' },
 };
@@ -34,9 +36,10 @@ const ALLOWED = {
   tighten: [],
   init: ['approver', 'record', 'github', 'tests-by-name'],
   deviate: ['base', 'why', 'until', 'refs', 'sign', 'key', 'judge'],
+  'merge-lock': ['resolve'],
 };
 
-const MAX_POSITIONALS = { check: 0, tighten: 0, init: 0, deviate: Infinity };
+const MAX_POSITIONALS = { check: 0, tighten: 0, init: 0, deviate: Infinity, 'merge-lock': 3 };
 
 // NB-40
 const USAGE = `noback: what got better does not go back
@@ -66,6 +69,12 @@ The rules are in noback.json, the values they are held to in noback.lock.json.
   noback deviate --judge --base <ref> --why <text>
       accept a change to the rules themselves, on record
   both forms of deviate: --sign --key <file> signs the record
+  noback merge-lock --resolve
+      after git merge stops on noback.lock.json: keep the side that moved, the less
+      strict where both did, the measured value where it is better, and write the
+      records of this branch again against the lock of the base; stages the result
+  noback merge-lock <ancestor> <ours> <theirs>
+      the same as a git merge driver (%O %A %B): it settles a ratchet only one side moved
   noback --version
       print the version
 
@@ -114,6 +123,7 @@ function dispatch(argv, io) {
   if (command === 'check') return runCheck(io, values);
   if (command === 'tighten') return runTighten(io);
   if (command === 'deviate') return runDeviate(io, rest, values);
+  if (command === 'merge-lock') return runMergeLock(io, rest, values);
   return runInit(io, values);
 }
 

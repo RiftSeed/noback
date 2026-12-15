@@ -28,7 +28,11 @@ A person approves every step back, by default where the configuration asks for i
 - The expiry message lists what the lapsed record owes, shows apart what a record in force still covers, and prints the step that pays it back and the command that renews it. The report has `owes`, `still_covered` and `by` on each lapsed deviation.
 - The annotation and the step summary of a decision show its values from and to; the report has `from` and `to` on each decision.
 - `noback deviate a b --why "..."` takes several ratchets, and writes one record for each.
-- Requirements NB-42, NB-43, NB-44, NB-45, NB-46, NB-47, NB-48, NB-50, NB-51, NB-53, NB-54, NB-55, NB-56 and NB-57.
+- With `--tight`, a lock that is behind what is measured is a warning on a push, and a slip still fails, so two pull requests that each tighten the lock and merge one after the other leave the base branch green. On a pull request `--tight` asks only for what the change measures differently from its base: a `match` ratchet is measured again from the blobs of the base commit, a `run` ratchet is compared with the lock of the base. The report has `behind_warned`.
+- `noback merge-lock --resolve`, after `git merge` stops on `noback.lock.json`: it reads the three stages of the index, so it works with `main` and with `origin/main`, keeps the side that moved and the less strict where both did, measures, writes the records of the branch again against the lock of the base with the same reason and end date, and stages the result; `git commit` ends the merge. It never takes a value worse than the base that no record of the branch accepted: it names `noback deviate` instead. In mode `signed` it prints the command that signs each record.
+- `noback merge-lock %O %A %B` is the same as a git merge driver, for one clone: it settles the ratchets that one side moved, and leaves the others to a conflict.
+- `init` writes `.gitattributes` with `noback.lock.json merge=binary` where there is none, so that two branches that both moved the lock meet in a conflict; an existing file gets the line printed. The README has the merge recipe, tested against real git, and says what is not confirmed on GitHub's merge button.
+- Requirements NB-42, NB-43, NB-44, NB-45, NB-46, NB-47, NB-48, NB-50, NB-51, NB-52, NB-53, NB-54, NB-55, NB-56, NB-57 and NB-58.
 
 ## 0.1.0
 

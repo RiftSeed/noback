@@ -150,7 +150,40 @@ export function listAt(root, commit, dir, { links = false } = {}) {
   return splitNul(git(root, ['ls-tree', '-r', '-z', commit, ...where], { buffer: true }))
     .map(splitRecord)
     .filter(({ fields }) => fields[1] === 'blob' || (links && fields[1] === 'commit'))
-    .map(({ fields, ...entry }) => ({ sha: fields[2], link: fields[1] === 'commit', ...entry }));
+    .map(({ fields, ...entry }) => ({ sha: fields[2], link: fields[1] === 'commit', mode: fields[0], ...entry }));
+}
+
+// NB-52: the contents of many blobs in one process, in the order of `shas`.
+export function blobsOf(root, shas) {
+  if (shas.length === 0) return [];
+  let out;
+  try {
+    out = execFileSync('git', ['cat-file', '--batch'], { cwd: root, input: `${shas.join('\n')}\n`, maxBuffer: MAX_BUFFER, stdio: ['pipe', 'pipe', 'pipe'] });
+  } catch (error) {
+    throw new NobackError(`git cat-file failed: ${reason(error)}`, { cause: error });
+  }
+  const found = [];
+  for (let at = 0; found.length < shas.length;) {
+    const end = out.indexOf(0x0a, at);
+    const [, type, size] = out.subarray(at, end).toString('latin1').split(' ');
+    if (type !== 'blob' || end === -1) fail(`git cat-file: ${shas[found.length]} is not a blob`);
+    found.push(out.subarray(end + 1, end + 1 + Number(size)));
+    at = end + 1 + Number(size) + 1;
+  }
+  return found;
+}
+
+// NB-58: the paths a merge left unmerged, each with its stages: 1 the ancestor, 2 this side, 3 the other.
+export function unmergedEntries(root) {
+  return splitNul(git(root, ['ls-files', '-u', '-z'], { buffer: true })).map((record) => {
+    const { fields, ...entry } = splitRecord(record);
+    return { mode: fields[0], sha: fields[1], stage: Number(fields[2]), ...entry };
+  });
+}
+
+// NB-58: stages exactly these paths, a removed one included.
+export function stagePaths(root, paths) {
+  if (paths.length > 0) git(root, ['add', '-A', '--', ...paths]);
 }
 
 export const blobAt = (root, sha) => git(root, ['cat-file', 'blob', sha], { buffer: true });

@@ -86,7 +86,10 @@ export function renderSummary(result, { byWorkingTree = false } = {}) {
     return `- decision in this change: ${decisionText(item, escapeSummary)}${values === null ? '' : ` (${escapeSummary(item.ratchet)}: ${values})`}`;
   });
   const deferred = deferredItems(result).map((found) => `- deferred: ${escapeSummary(deferredText(found))}`);
-  const behind = result.behind.map((name) => `- ${escapeSummary(name)}: the lock is behind what is measured (--tight)`);
+  const behind = [
+    ...result.behind.map((name) => `- ${escapeSummary(name)}: the lock is behind what is measured (--tight)`),
+    ...result.behind_warned.map((name) => `- ${escapeSummary(name)}: the lock is behind what is measured (--tight), a warning on a push`),
+  ];
   const emptied = result.ratchets.filter((ratchet) => ratchet.emptied)
     .map((ratchet) => `- ${escapeSummary(ratchet.name)}: the command printed nothing, and the lock holds ${brief(ratchet.type, ratchet.lock, false)}: check that it still measures`);
   const judge = result.judge_changes.map((item) => `- judge change: ${escapeSummary(item.message)}`);
@@ -141,5 +144,7 @@ export function renderAnnotations(result) {
     const where = PLAIN_ID.test(found.item.id) ? `file=.noback/deviations/${found.item.id}.json,line=1,` : '';
     return `::warning ${where}title=noback deadline passed::${escapeAnnotation(deferredText(found))}\n`;
   });
-  return [...errors, ...invalid, ...idle, ...pending, ...unowned, ...decisions, ...deferred, ...judge].join('');
+  // NB-52
+  const warned = result.behind_warned.map((name) => `::warning title=noback lock behind::${escapeAnnotation(`the lock of "${name}" is behind what is measured: run noback tighten in the next change`)}\n`);
+  return [...errors, ...invalid, ...idle, ...pending, ...unowned, ...decisions, ...deferred, ...warned, ...judge].join('');
 }

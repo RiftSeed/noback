@@ -6,6 +6,7 @@ import { headCommit } from './git.mjs';
 import { approvedRecords, coverLoosenings } from './cover.mjs';
 import { digestOfItem, wasOfItem } from './digest.mjs';
 import { detectLoosenings, judgeChanges, judgedRatchets } from './judge.mjs';
+import { matchAtCommit } from './match.mjs';
 import { globsOf, measureDetailed } from './measure.mjs';
 import { goneKeys, hasFileKeys, lineMoves } from './moved.mjs';
 import { assertUnchanged, trackedState } from './tree.mjs';
@@ -285,6 +286,41 @@ function isLockExact(working, ratchet) {
   return isSame(normalizeValue(ratchet.type, entry, ratchet.name), ratchet.measured);
 }
 
+// NB-52, round 6 of the plan to ten (15 Dec 2026, the engineering lead: "two PRs that each tighten the
+// same lock, merged without updating, never turn main red"). With --tight, which ratchets whose lock
+// is behind fail. On a push none does: the lock that two merged pull requests leave behind is a
+// warning there, and a slip still fails. On a pull request
+// the lock of the change must state exactly only what the change measures differently from its base:
+// a `match` ratchet is measured again on the blobs of the base commit, by the same rule; a `run`
+// ratchet is not run there, and the lock of the base stands for it. Any other event, or none, and a
+// ratchet the base does not hold, ask for the whole lock as before (NB-41).
+function movedKeysBehind(root, base, working, ratchet, def) {
+  if (!Object.hasOwn(base.config.ratchets, ratchet.name)) return true;
+  const entry = lockEntry(working.lock, ratchet.name);
+  if (entry === undefined || checkValue(ratchet.type, entry) !== null) return true;
+  const lock = normalizeValue(ratchet.type, entry, ratchet.name);
+  const held = lockEntry(base.lock, ratchet.name);
+  if (!def.match && (held === undefined || checkValue(ratchet.type, held) !== null)) return true;
+  const reference = def.match ? matchAtCommit(ratchet.name, def, root, base.commit) : normalizeValue(ratchet.type, held, ratchet.name);
+  const { measured } = ratchet;
+  if (ratchet.type === 'number') return measured !== reference && lock !== measured;
+  if (ratchet.type === 'set') {
+    const [now, before, held] = [measured, reference, lock].map((items) => new Set(items));
+    const moved = [...measured.filter((item) => !before.has(item)), ...reference.filter((item) => !now.has(item))];
+    return moved.some((item) => held.has(item) !== now.has(item));
+  }
+  const keys = [...new Set([...Object.keys(measured), ...Object.keys(reference)])];
+  return keys.some((key) => ownCount(measured, key) !== ownCount(reference, key) && ownCount(lock, key) !== ownCount(measured, key));
+}
+
+function judgeBehind({ root, base, working, event, picks }, ratchets) {
+  const names = ratchets.map((ratchet) => ratchet.name);
+  if (event === 'push') return { behind: [], warned: names };
+  if (!base?.config || !PULL_REQUEST_EVENTS.includes(event)) return { behind: names, warned: [] };
+  const defOf = (name) => picks.find((pick) => pick.name === name).def;
+  return { behind: ratchets.filter((ratchet) => movedKeysBehind(root, base, working, ratchet, defOf(ratchet.name))).map((ratchet) => ratchet.name), warned: [] };
+}
+
 // The decisions this change brings with it: the new records that cover one of its loosenings, or
 // take the place of another record. They pass the check, and whoever reviews the change must still
 // read who accepted what. `signed` says whether a key of the base vouches for the name.
@@ -326,7 +362,8 @@ export function evaluate({ root, working, base, today, before, tight = false, ap
   const found = base ? detectLoosenings(root, base, working) : [];
   const covered = coverLoosenings(found, first.approved, working, root, base);
   // NB-50: locally, with no base, a moved line is read against HEAD.
-  const measured = measureInOrder(root, base, judgedRatchets(working, base, covered), before, base?.commit ?? headCommit(root));
+  const picks = judgedRatchets(working, base, covered);
+  const measured = measureInOrder(root, base, picks, before, base?.commit ?? headCommit(root));
   const records = working.deviations.records.map((entry) => entry.record);
   // NB-34: a record whose end date is hollow covers nothing, like any other record that is not valid.
   const unreal = base ? unrealRenewals(root, base, working, first.approved) : [];
@@ -340,7 +377,8 @@ export function evaluate({ root, working, base, today, before, tight = false, ap
   // `stated`: the lock of the change already says what is measured.
   const deferrable = canDefer({ base, working, event });
   const ratchets = applyExpiry(root, measured, { records, today, counted, deferrable }).map((ratchet) => ({ ...ratchet, stated: isLockExact(working, ratchet) }));
-  const behind = tight ? ratchets.filter((ratchet) => ratchet.verdict !== 'slipped' && !ratchet.stated).map((ratchet) => ratchet.name) : [];
+  const loose = tight ? ratchets.filter((ratchet) => ratchet.verdict !== 'slipped' && !ratchet.stated) : [];
+  const { behind, warned } = judgeBehind({ root, base, working, event, picks }, loose);
   // NB-34: a new record that is not valid would stand as a decision once it is in the base.
   const failing = ratchets.some((ratchet) => ratchet.verdict === 'slipped') || loosenings.some((item) => !item.covered) || behind.length > 0 || invalid.length > 0;
   const signedMode = base?.config?.approval.mode === 'signed';
@@ -350,7 +388,7 @@ export function evaluate({ root, working, base, today, before, tight = false, ap
   const waiting = approved.filter((record) => approval.pending.includes(record.id));
   // NB-21: a new record that does nothing fails too. Once in the base it could never be removed.
   return {
-    ratchets, loosenings, invalid, behind, judge_changes: judgeChanges(root, base, working), ...told, approval, waiting,
+    ratchets, loosenings, invalid, behind, behind_warned: warned, judge_changes: judgeChanges(root, base, working), ...told, approval, waiting,
     deviations: inForce(counted, today), exit: failing || told.idle.length > 0 || approval.state === 'pending' ? 1 : 0,
   };
 }

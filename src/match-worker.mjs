@@ -9,7 +9,8 @@ import { readFileSync } from 'node:fs';
 
 // NB-50: with `texts` (base64 of contents, not paths) the output is, for each text, the identity of
 // each match: its line trimmed and the next line that is not empty, trimmed. UTF-8 reading only.
-const { pattern, files = [], texts = null } = JSON.parse(readFileSync(0, 'utf8'));
+// NB-52: with `blobs` (base64 of contents) the output is one count per content, read as a file is.
+const { pattern, files = [], texts = null, blobs = null } = JSON.parse(readFileSync(0, 'utf8'));
 // m: `^` and `$` match at every line boundary, as the specification says.
 const regex = new RegExp(pattern, 'gm');
 const MARK = /^(?:\ufeff|\ufffe|\u00ef\u00bb\u00bf|\u00ff\u00fe|\u00fe\u00ff)/;
@@ -68,8 +69,9 @@ function utf32(bytes, littleEndian) {
 }
 const hasBom = (bytes) => bytes.length >= 2 && ((bytes[0] === 0xff && bytes[1] === 0xfe) || (bytes[0] === 0xfe && bytes[1] === 0xff));
 
-function countFile(encoded) {
-  const bytes = readFileSync(Buffer.from(encoded, 'base64'));
+const countFile = (encoded) => countBytes(readFileSync(Buffer.from(encoded, 'base64')));
+
+function countBytes(bytes) {
   const asUtf8 = count(bytes.toString('utf8'));
   if (!bytes.includes(0) && !hasBom(bytes)) return asUtf8;
   return Math.max(
@@ -106,4 +108,5 @@ function identities(encoded) {
   return found;
 }
 
-process.stdout.write(JSON.stringify(texts === null ? files.map(countFile) : texts.map(identities)));
+const counted = () => (blobs === null ? files.map(countFile) : blobs.map((encoded) => countBytes(Buffer.from(encoded, 'base64'))));
+process.stdout.write(JSON.stringify(texts === null ? counted() : texts.map(identities)));

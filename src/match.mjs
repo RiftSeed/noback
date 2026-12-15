@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { DEFAULT_TIMEOUT_S } from './config.mjs';
 import { NobackError, fail } from './errors.mjs';
 import { compileGlob, matchesAny } from './glob.mjs';
-import { listTrackedEntries } from './git.mjs';
+import { blobsOf, listAt, listTrackedEntries } from './git.mjs';
 import { underRoot } from './paths.mjs';
 import { countsFromEntries } from './values.mjs';
 
@@ -109,4 +109,18 @@ export function matchFiles(name, ratchet, root, settled = []) {
   const entries = found.map((file, index) => [file.rel, counts[index]]);
   const value = ratchet.type === 'number' ? entries.reduce((sum, [, count]) => sum + count, 0) : countsFromEntries(entries);
   return { value, notSearched, linkedDirectories, idleGlobs: idle };
+}
+
+// NB-52: what the same pattern and globs count in the tree of a commit, read from the blobs git
+// stores there: no code runs, and nothing of the working tree is read. A link and a submodule are
+// not followed, so a key behind one reads as moved and is held exact: the strict side.
+export function matchAtCommit(name, ratchet, root, commit) {
+  const wanted = ratchet.match.in.filter((glob) => !glob.startsWith('!')).map(compileGlob);
+  const leftOut = ratchet.match.in.filter((glob) => glob.startsWith('!')).map((glob) => compileGlob(glob.slice(1)));
+  const reached = listAt(root, commit)
+    .filter((entry) => entry.mode !== LINK_MODE && matchesAny(entry.path, wanted) && !matchesAny(entry.path, leftOut) && !matchesAny(entry.path, OWN_FILES));
+  const contents = blobsOf(root, reached.map((entry) => entry.sha));
+  const counts = contents.length === 0 ? [] : search(name, ratchet, root, { blobs: contents.map((bytes) => bytes.toString('base64')) }, contents.length);
+  const entries = reached.map((entry, index) => [entry.path, counts[index]]);
+  return ratchet.type === 'number' ? entries.reduce((sum, [, count]) => sum + count, 0) : countsFromEntries(entries);
 }

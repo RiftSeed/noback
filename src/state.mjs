@@ -24,7 +24,7 @@ export function loadLock(root) {
   const text = readOptional(root, LOCK_FILE);
   if (text === null) return emptyLock();
   if (CONFLICT.test(text)) {
-    fail(`${LOCK_FILE} holds a merge conflict: take the file of the base branch, the one this change is judged by (git checkout <base branch> -- ${LOCK_FILE}), then run noback tighten`);
+    fail(`${LOCK_FILE} holds a merge conflict: take the file of the base branch, the one this change is judged by (git checkout <base branch> -- ${LOCK_FILE}), then run noback tighten; or, while the merge is in progress, run noback merge-lock --resolve, which also writes the records of this branch again`);
   }
   return parseLock(text);
 }

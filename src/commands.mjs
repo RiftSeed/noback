@@ -17,8 +17,8 @@ import { renderAnnotations, renderSummary } from './summary.mjs';
 import { buildReport } from './report.mjs';
 import { detectJudge, detectRunners } from './detect.mjs';
 import { byNameRatchet, RUNNERS, starterConfig, TEST_PLACES, testGlobs } from './starter.mjs';
-import { ACTION, APPROVERS_FILE, approversText, CHECK_NAME, CODEOWNERS_FILE, codeownersText, defaultBranch, missingOwnerLines, WORKFLOW_FILE, workflowText, writeAll } from './setup.mjs';
-import { loadConfig, loadLock, lockEntry, writeLock } from './state.mjs';
+import { ACTION, APPROVERS_FILE, ATTRIBUTES_FILE, ATTRIBUTES_LINE, attributesText, hasLockMergeRule, approversText, CHECK_NAME, CODEOWNERS_FILE, codeownersText, defaultBranch, missingOwnerLines, WORKFLOW_FILE, workflowText, writeAll } from './setup.mjs';
+import { loadConfig, loadLock, lockEntry, readOptional, writeLock } from './state.mjs';
 import { todayOf } from './today.mjs';
 import { stringify } from './util.mjs';
 import { isSame, lockValue, worsening } from './values.mjs';
@@ -76,7 +76,7 @@ export function runCheck(io, options) {
   return report.exit;
 }
 
-function tightenOne(root, name, def, lockRaw, measured) {
+export function tightenOne(root, name, def, lockRaw, measured) {
   if (lockRaw === undefined) return { kept: measured, line: `locked ${esc(name)} at its measured value`, worse: false };
   const lock = lockValue(def.type, lockRaw, name);
   // NB-50: a line moved since HEAD is no step back, and the lock takes the values per file.
@@ -187,6 +187,13 @@ function ownerAdvice(found, logins) {
   return [`${found.file} gives no owner to some files of the rules; add these lines to it:\n${missing.map((line) => `  ${line}`).join('\n')}`];
 }
 
+// NB-58: the merge rule of the lock, written where there is no .gitattributes, else named.
+function attributesAdvice(existing) {
+  if (existing === undefined) return [];
+  if (existing === null) return [`wrote ${ATTRIBUTES_FILE}: ${ATTRIBUTES_LINE}, so that two branches that both moved the lock meet in a conflict, which noback merge-lock --resolve settles`];
+  return hasLockMergeRule(existing) ? [] : [`${ATTRIBUTES_FILE} has no merge rule for ${LOCK_FILE}; add this line to it: ${ATTRIBUTES_LINE}`];
+}
+
 function nextSteps(options) {
   if (options.record && !options.github) return [RECORD_NEXT];
   const steps = options.github
@@ -206,6 +213,7 @@ export function runInit(io, options = {}) {
   const review = !options.record;
   const owners = review || options.github;
   const found = owners ? codeownersInTree(root) : null;
+  const attributes = owners ? readOptional(root, ATTRIBUTES_FILE) : undefined;
   const tracked = trackedPaths(root);
   const tests = testGlobs(tracked);
   // NB-53: the configurations of the tools, by path, then the optional globs.
@@ -231,7 +239,8 @@ export function runInit(io, options = {}) {
     [CODEOWNERS_FILE]: codeownersText(logins, starter.judge),
     [WORKFLOW_FILE]: options.github ? workflowText(defaultBranch(root)) : '',
   };
-  writeAll(root, planned.map((file) => [file, texts[file]]));
+  const extra = attributes === null ? [[ATTRIBUTES_FILE, attributesText()]] : [];
+  writeAll(root, [...planned.map((file) => [file, texts[file]]), ...extra]);
   const width = Math.max(...entries.map(([name]) => name.length));
   const values = entries.map(([name, value]) => `  ${name.padEnd(width)}   ${brief(config.ratchets[name].type, value, true)}`);
   const who = logins.length > 0 ? `A step back needs the approval of ${logins.map((login) => `@${login}`).join(' or ')} on the pull request (mode review).` : NOBODY_YET;
@@ -243,6 +252,7 @@ export function runInit(io, options = {}) {
     review ? who : RECORD_LINE,
     ...(!review && options.github && found === null ? [`the lines of ${CODEOWNERS_FILE} have no owner yet: mode record needs one in CI, add a login at the end of each line`] : []),
     ...ownerAdvice(found, logins),
+    ...attributesAdvice(attributes),
     ...nextSteps(options),
   ];
   io.out(`${lines.join('\n')}\n`);

@@ -43,6 +43,8 @@ export function buildReport({ root, base, result, today, now = new Date() }) {
     decisions: result.decisions,
     idle_records: result.idle,
     behind: result.behind,
+    // NB-52: on a push, the ratchets whose lock is behind, as a warning.
+    behind_warned: result.behind_warned,
     // NB-42: the decisions that wait for an approval, and what the approval mode found.
     pending_approval: result.approval.pending,
     approval: approvalEntry(result.approval),

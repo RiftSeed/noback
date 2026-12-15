@@ -24,7 +24,7 @@ On GitHub, from a clone of your repository:
    npx noback init --approver your-login --github
    ```
 
-   `init` measures the repository as it is today and writes `noback.json` with the starter ratchets and the configurations of your linter, type checker, test runner and coverage under `judge`, `noback.lock.json` with their values, `.noback/approvers`, `.github/CODEOWNERS` and the workflow `.github/workflows/noback.yml`. It overwrites nothing: when a CODEOWNERS file exists, it prints the lines that file misses.
+   `init` measures the repository as it is today and writes `noback.json` with the starter ratchets and the configurations of your linter, type checker, test runner and coverage under `judge`, `noback.lock.json` with their values, `.noback/approvers`, `.github/CODEOWNERS`, a `.gitattributes` line that makes two changes of the lock meet in a conflict (see "Two branches that both moved the lock") and the workflow `.github/workflows/noback.yml`. It overwrites nothing: when a CODEOWNERS or `.gitattributes` file exists, it prints the lines that file misses.
 2. Commit the files on a branch, push it and open a pull request. The check `noback` runs on it.
 3. Protect the default branch: in the settings of the repository, add a rule that asks for a pull request with a review from code owners, dismisses stale approvals when new commits are pushed, and requires the status check `noback`.
 
@@ -393,17 +393,53 @@ noback check --base origin/main --tight
 
 The check then also fails when the lock does not state exactly what is measured, and says to run `noback tighten` and commit the lock. With the action: `with: { tight: true }`. The price is one more file in most changes.
 
-Two branches that both moved the lock meet in a merge conflict. Take the lock of the base branch, the one your change is judged by, then let Noback restate it:
+A record that no longer fits its own change (a `tighten` after a `deviate` on the same ratchet, or a deviation whose date passed before the change was merged) is named by the check, with the steps: delete it, take the lock of the base again (`git checkout <base> -- noback.lock.json`), run `noback deviate` once. The lock is one file, so taking it from the base takes back every ratchet: delete the other records of the same change on a ratchet too, run `noback deviate` once for each ratchet they covered, with the same `--until` if it had one, and run `noback tighten` again if the change had tightened.
+
+## Two branches that both moved the lock
+
+With `--tight` most changes move `noback.lock.json`, so two branches open at the same time often both move it. Bring the base branch into yours, after `git fetch`:
+
+```sh merge
+git merge origin/main
+```
+
+When git merged `noback.lock.json` without a conflict, there is nothing to do but the check:
+
+```sh clean
+npx noback check --base origin/main --tight
+```
+
+When `noback.lock.json` conflicts, Noback settles it, and the merge is committed:
+
+```sh conflict
+npx noback merge-lock --resolve
+git commit --no-edit
+```
+
+`merge-lock --resolve` reads the three versions of the lock that git keeps during a merge, so it works the same after `git merge main` and after `git merge origin/main`. Ratchet by ratchet, and file by file on a per-file count, it keeps the side that moved; where both moved, the less strict of the two. Then it measures, as `tighten` does, and moves the lock to what is measured where that is better. A record of your branch is written again against the lock of the base, with the same reason and end date, and the old file is removed; a record that the merged lock no longer needs is removed. It stages what it wrote. Settle the other conflicts first: it measures the merged files, so it refuses while one is left, and it leaves `noback.json` to you, since the rules of both sides are decisions.
+
+It never takes a value worse than the lock of the base that a record of your branch did not accept. When the merge asks for more than your record accepted, or for a step back that no record covers, the lock keeps the entry of the base, the record goes, and the output names the ratchet and the command `noback deviate`: that is a decision again.
+
+In mode `signed` it cannot sign for you. Before the commit, it prints the command that signs each record it wrote, `ssh-keygen -Y sign -f <your key> -n noback .noback/deviations/<id>.json`, then `git add .noback`.
+
+**Every change of the lock is a conflict.** `init` writes this line to `.gitattributes`, or prints it when the file exists:
 
 ```
-git checkout origin/main -- noback.lock.json
-npx noback tighten
-git add noback.lock.json
+noback.lock.json merge=binary
 ```
 
-Then commit the merge: the check compares commits. If `tighten` answers `worse` for a ratchet, your branch had accepted that value with a record written against the old lock. Run `noback deviate` for it again. The check then fails on the record that is no longer needed and names it: delete it.
+Without it git merges two locks line by line. That is exact when they moved different ratchets, but a record merged beside a tightening of other files of the same ratchet stays bound to the lock it was written against, and the check of the base branch fails on it. With the line, two branches that both moved the lock stop on a conflict, which the commands above settle.
 
-The same steps answer a record that no longer fits its own change: a `tighten` after a `deviate` on the same ratchet, or a deviation whose date passed before the change was merged. The check names the record and prints the steps: delete it, take the lock of the base again, run `noback deviate` once. The lock is one file, so taking it from the base takes back every ratchet: delete the other records of the same change on a ratchet too, run `noback deviate` once for each ratchet they covered, with the same `--until` if it had one, and run `noback tighten` again if the change had tightened.
+**On GitHub.** The merge button runs no merge driver of your own, and whether it honours `merge=binary` is not confirmed yet. Where it does not, a pull request whose lock merges line by line is merged without the steps above. Two settings keep the base branch green: a merge queue, which checks each pull request merged onto the ones before it, or the branch rule that asks for branches to be up to date before merging, so that the merge happens on your branch, with the line above in force. On a push, a lock that is only behind what is measured, as two merged tightenings can leave it, is a warning and not a failure; a slip still fails. On a pull request, `--tight` asks only for what the change measures differently from its base.
+
+**A merge driver, for one clone.** To let git settle the merges where the two branches moved different ratchets, register the driver in your clone and name it in `.git/info/attributes`, which overrides `.gitattributes` for you alone:
+
+```
+git config merge.noback.driver "npx noback merge-lock %O %A %B"
+echo "noback.lock.json merge=noback" >> .git/info/attributes
+```
+
+A ratchet that both branches moved still stops on a conflict, for `--resolve`: the driver sees the three locks, not the records. Keep `merge=noback` out of `.gitattributes` itself: in a clone where the driver is not registered, git falls back to a merge line by line.
 
 ## Evidence
 
@@ -442,6 +478,8 @@ The line to remember: a `match` ratchet runs no code of the change, so the chang
 - A lapsed deadline does not stop a pull request that leaves its ratchet as the base holds it: the push that lands on the base branch is what fails. So the base branch turns red on the first merge after the date, whatever that merge holds: that is the signal to pay back or renew.
 - A deadline asks a value back, not a place. If a file was deleted in the meantime, what it held makes room: on a per-file count the deadline is met when the total is back to where the deviation started, even if the line that was accepted is still there.
 - A deadline lives on its ratchet. When a change removes the ratchet, which takes a record on the judge, the deadline goes with it and no later check names it. A ratchet added again under the same name is held by that deadline again.
+- With `--tight`, a lock that is behind what is measured is a warning on a push, so that two pull requests merged one after the other do not turn the base branch red: until a change states it, what is better than that lock is not held. On a pull request a `run` ratchet is compared with the lock of the base, since its command is not run there: a base whose lock is behind asks each pull request that measures it to state it.
+- `merge-lock --resolve` takes the branch merged in as the base, and settles a merge, not a rebase. It writes again only the records of this branch on a ratchet, and only one for each ratchet: a record on the judge, or several records on one ratchet, are left to a person. The merge driver settles only the ratchets that one side moved. GitHub's merge button runs no merge driver of the repository, and whether it honours `merge=binary` is not confirmed: without a merge queue or branches kept up to date, a record merged there beside a tightening of the same ratchet can turn the base branch red.
 - It does not judge whether a measure is meaningful. A ratchet is only as good as its command.
 - A measure that varies between runs will produce false alarms. Ratchet only what is deterministic.
 

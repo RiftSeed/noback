@@ -108,7 +108,12 @@
     },
     "behind": {
       "type": "array",
-      "description": "With --tight, the ratchets whose lock does not state what is measured. Empty without --tight.",
+      "description": "With --tight, the ratchets whose lock does not state what is measured, which fail the check. On a pull request only what the change measures differently from its base is asked for (NB-52). Empty without --tight.",
+      "items": { "type": "string" }
+    },
+    "behind_warned": {
+      "type": "array",
+      "description": "Since 0.2. With --tight on a push (NB-52), the ratchets whose lock does not state what is measured: a warning, which does not fail the check. Empty without --tight and on any other event.",
       "items": { "type": "string" }
     },
     "pending_approval": {
