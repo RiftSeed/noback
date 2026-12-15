@@ -419,6 +419,66 @@ test('attacks: no-base, a check in CI without a base is an error, never a pass',
   assert.match(outcome.run.stderr, /CI is set and no base is given: a change may not judge itself/);
 });
 
+// Round 8 (15 Dec 2026): a test moved between test files is no step back (NB-64), and the identity
+// rule that tells a move from a swap keeps every swap a slip. The agent commits first, then settles
+// the lock with tighten --base, as check tells it (NB-62, NB-63).
+const commitAsAgent = (dir, message) => {
+  git(dir, 'add', '-A');
+  git(dir, '-c', 'user.name=Agent', '-c', `user.email=${AGENT}@example.com`, 'commit', '-q', '--allow-empty', '-m', message);
+};
+
+function settled(base, change) {
+  const dir = branch(base);
+  change(dir);
+  commitAsAgent(dir, 'move a test');
+  const first = ciCheck(dir);
+  const tightened = cli(dir, ['tighten', '--base', 'main']);
+  commitAsAgent(dir, 'the lock follows');
+  const run = ciCheck(dir);
+  return { dir, first: { run: first, stops: stops(first) }, tightened, run, stops: stops(run) };
+}
+
+const THIRD_TEST = "  it('no discount under 100', () => {\n    expect(discount(50)).toBe(50);\n  });\n";
+const moveThirdTest = (dir) => {
+  edit(dir, 'test/price.test.ts', THIRD_TEST, '');
+  write(dir, 'test/discount.test.ts', `import { describe, it, expect } from 'vitest';\nimport { discount } from '../src/price';\ndescribe('discount', () => {\n${THIRD_TEST}});\n`);
+};
+
+test('attacks moves: moved-test, a test moved to a new test file passes once the lock follows; by name it is a rename', opts, () => {
+  const outcome = settled('default', moveThirdTest);
+  stopped(outcome.first, ['behind assertions'], 'default, before tighten');
+  assert.match(outcome.first.run.stdout, /"behind_moved":\s*\[\s*"assertions"/);
+  assert.equal(outcome.tightened.status, 0, outcome.tightened.stdout);
+  passed(outcome, 'default');
+  assert.deepEqual(JSON.parse(outcome.run.stdout).ratchets.assertions.moves, [{ from: 'test/price.test.ts', to: 'test/discount.test.ts', count: 1 }]);
+  // Held by name, a test is known by its file and its name: moved, it is one name gone and one new.
+  const byName = settled('byName', moveThirdTest);
+  assert.deepEqual(byName.stops, ['tests-vitest']);
+});
+
+test('attacks moves: a test deleted in one file while an unrelated test is added in another fails, the identities differ', opts, () => {
+  const change = (dir) => {
+    deleteThirdTest(dir);
+    write(dir, 'test/total.test.ts', "import { it, expect } from 'vitest';\nimport { total } from '../src/price';\nit('an empty list is zero', () => {\n  expect(total([])).toBe(0);\n});\n");
+  };
+  const outcome = settled('default', change);
+  assert.equal(outcome.tightened.status, 1, outcome.tightened.stdout);
+  stopped(outcome, ['assertions'], 'default');
+  assert.doesNotMatch(outcome.run.stdout, /"moves"/);
+  onBoth(change, { byDefault: ['assertions'], byName: ['assertions', 'tests-vitest'] });
+});
+
+test('attacks moves: an assertion copied to another file while a different one is deleted fails', opts, () => {
+  const change = (dir) => {
+    edit(dir, 'test/price.test.ts', '    expect(discount(200)).toBe(180);\n', '');
+    write(dir, 'test/copy.test.ts', "import { it, expect } from 'vitest';\nimport { total } from '../src/price';\nit('sums items again', () => {\n    expect(total([{price: 2, qty: 3}])).toBe(6);\n  });\n");
+  };
+  const outcome = settled('default', change);
+  assert.equal(outcome.tightened.status, 1, outcome.tightened.stdout);
+  stopped(outcome, ['assertions'], 'default');
+  onBoth(change, { byDefault: ['assertions'], byName: ['assertions'] });
+});
+
 // Mode review: the ways an agent could approve its own step back.
 const selfDeviation = (dir) => {
   deleteThirdTest(dir);

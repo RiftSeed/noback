@@ -129,6 +129,14 @@ export function isAncestorOfHead(root, commit) {
   }
 }
 
+// NB-62: where the branch left `ref`, for `tighten --base`: what a move left, read there.
+export function mergeBaseWithHead(root, ref) {
+  const commit = resolveCommit(root, ref);
+  const found = gitOrNull(root, ['merge-base', commit, 'HEAD']);
+  if (found === null || found.trim() === '') fail(`the base "${ref}" and HEAD have no commit in common`);
+  return found.trim();
+}
+
 // NB-15: file content at a commit as a Buffer, or null only when the path does not
 // exist there. An unreadable commit or tree, or any other git failure, throws.
 export function showAt(root, commit, path) {

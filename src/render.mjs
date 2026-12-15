@@ -165,9 +165,11 @@ const invalidLine = (entry, color) => [
   `${bad(color)} deviation record ${esc(entry.path)} is invalid and covers nothing: ${esc(entry.reason)}`,
   ...(entry.reason.includes('ssh-keygen -Y sign') ? [] : [INVALID_FIX, ...(entry.reason.includes(BASE_LOCK) ? [ALL_BACK] : []), LONG_LIVED]),
 ].join('\n');
-const improvedNote = (ratchet) => `${GAP}improved${ratchet.stated ? '' : ': run noback tighten'}`;
+const improvedNote = (ratchet, command) => `${GAP}improved${ratchet.stated ? '' : `: run ${command}`}`;
 // The total is the same and it sits under other keys: nothing improved, and the lock names what moved.
-const RESTATE = `${GAP}same total, elsewhere: run noback tighten`;
+const restate = (command) => `${GAP}same total, elsewhere: run ${command}`;
+// NB-62: a line moved between files is read against the base, so its lock is settled with --base.
+const tightenFor = (ratchet, command = 'noback tighten') => (ratchet.moves?.length > 0 ? command : 'noback tighten');
 
 
 // One line for a value: a number, the size of a set, or a total and where it sits.
@@ -179,11 +181,12 @@ export function brief(type, value, fileKeys) {
   return `${total} in ${plural(Object.keys(value).length, fileKeys ? 'file' : 'key')}`;
 }
 
-function passDetail(ratchet) {
+function passDetail(ratchet, command) {
   const improved = ratchet.verdict === 'improved';
+  const tighten = tightenFor(ratchet, command);
   if (ratchet.type === 'number') {
     const sign = ratchet.better === 'lower' ? '≤' : '≥';
-    return `${ratchet.measured} ${sign} ${ratchet.lock}${improved ? improvedNote(ratchet) : ''}`;
+    return `${ratchet.measured} ${sign} ${ratchet.lock}${improved ? improvedNote(ratchet, tighten) : ''}`;
   }
   if (ratchet.type === 'set') {
     const added = ratchet.difference?.added.length ?? 0;
@@ -193,7 +196,7 @@ function passDetail(ratchet) {
   }
   const amount = movedAmount(ratchet.moved);
   const moved = amount > 0 ? `, ${amount} moved from deleted files` : '';
-  const next = improved ? improvedNote(ratchet) : ratchet.difference !== null && !ratchet.stated ? RESTATE : '';
+  const next = improved ? improvedNote(ratchet, tighten) : ratchet.difference !== null && !ratchet.stated ? restate(tighten) : '';
   return `${brief('counts', ratchet.measured, ratchet.fileKeys)}${moved}${next}`;
 }
 
@@ -301,7 +304,17 @@ function unownedBlock(codeowners, color) {
   ].join('\n')];
 }
 
+// NB-63: each move named, and the command that makes the lock follow it.
+function movedBehindBlock(ratchet, command, color) {
+  return [
+    `${bad(color)} ${esc(ratchet.name)}`,
+    ...ratchet.moves.map((move) => `    ${moveText(move, esc)}, and the lock does not follow: a later change would fail on these files`),
+    `  fix   run ${esc(command)} and commit noback.lock.json`,
+  ].join('\n');
+}
+
 export function renderHuman(result, { color }) {
+  const command = result.tighten ?? 'noback tighten';
   const slipped = result.ratchets.filter((ratchet) => ratchet.verdict === 'slipped');
   // The records this change brings and the check counts: one of them that lapsed is written again, not renewed.
   const ownIds = new Set(result.decisions.map((item) => item.id));
@@ -311,18 +324,19 @@ export function renderHuman(result, { color }) {
   const holding = [
     ...result.loosenings.filter((l) => l.covered)
       .map((l) => `${good(color)} loosening ${esc(l.key)} covered by ${l.records.map(esc).join(', then ')}`),
-    ...passing.map((ratchet) => `${good(color)} ${esc(ratchet.name).padEnd(width)}${GAP}${passDetail(ratchet)}`),
+    ...passing.map((ratchet) => `${good(color)} ${esc(ratchet.name).padEnd(width)}${GAP}${passDetail(ratchet, esc(command))}`),
   ];
   const idle = result.ratchets.flatMap((ratchet) => ratchet.idle_globs.map((glob) => `note  ${esc(ratchet.name)}: the glob "${esc(glob)}" reaches no tracked file now`));
   // NB-50: a line moved from a file that fell to one that rose is named with both files.
   const moves = result.ratchets.flatMap((ratchet) => ratchet.moves.map((move) => `note  ${esc(ratchet.name)}: ${moveText(move, esc)}`));
   const notes = [...notSearchedNotes(result.ratchets), ...emptiedNotes(result.ratchets), ...idle, ...moves];
-  // NB-41
-  const behind = result.behind.map((name) => [
+  // NB-41, NB-63: a move whose lock does not follow fails on any event, and says how to settle it.
+  const movedBehind = result.behind_moved ?? [];
+  const behind = result.behind.map((name) => (movedBehind.includes(name) ? movedBehindBlock(result.ratchets.find((ratchet) => ratchet.name === name), command, color) : [
     `${bad(color)} ${esc(name)}`,
     '    the lock does not state what is measured now',
     '  fix   run noback tighten and commit noback.lock.json (asked by --tight)',
-  ].join('\n'));
+  ].join('\n')));
   // A decision that arrives with the change is shown to whoever reviews it, never only counted as a pass.
   const decisions = result.decisions.map((item) => `decision in this change: ${decisionText(item, esc)}`);
   // NB-40: a deviation with an end date is a deadline, so it is shown until it lapses.

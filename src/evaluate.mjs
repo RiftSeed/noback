@@ -321,6 +321,22 @@ function judgeBehind({ root, base, working, event, picks }, ratchets) {
   return { behind: ratchets.filter((ratchet) => movedKeysBehind(root, base, working, ratchet, defOf(ratchet.name))).map((ratchet) => ratchet.name), warned: [] };
 }
 
+// NB-63, round 8 of the plan to ten (15 Dec 2026, the engineering lead: "a move PR merged without
+// --tight, then every unrelated PR fails with src/price.ts 1 → 2, a file it never touched"). A move
+// is read against the commit before the change, so it is known only in the change that makes it:
+// the next change reads the moved line as already there. The lock must follow a move in the same
+// change, with or without --tight and on every event, for each file the move left or reached.
+function followsMoves(working, ratchet) {
+  const entry = lockEntry(working.lock, ratchet.name);
+  if (entry === undefined || checkValue(ratchet.type, entry) !== null) return false;
+  const lock = normalizeValue(ratchet.type, entry, ratchet.name);
+  return ratchet.moves.every(({ from, to }) => [from, to].every((key) => ownCount(lock, key) === ownCount(ratchet.measured, key)));
+}
+
+const movesBehind = (working, ratchets) => ratchets
+  .filter((ratchet) => ratchet.verdict !== 'slipped' && ratchet.moves.length > 0 && !followsMoves(working, ratchet))
+  .map((ratchet) => ratchet.name);
+
 // The decisions this change brings with it: the new records that cover one of its loosenings, or
 // take the place of another record. They pass the check, and whoever reviews the change must still
 // read who accepted what. `signed` says whether a key of the base vouches for the name.
@@ -378,7 +394,10 @@ export function evaluate({ root, working, base, today, before, tight = false, ap
   const deferrable = canDefer({ base, working, event });
   const ratchets = applyExpiry(root, measured, { records, today, counted, deferrable }).map((ratchet) => ({ ...ratchet, stated: isLockExact(working, ratchet) }));
   const loose = tight ? ratchets.filter((ratchet) => ratchet.verdict !== 'slipped' && !ratchet.stated) : [];
-  const { behind, warned } = judgeBehind({ root, base, working, event, picks }, loose);
+  const judged = judgeBehind({ root, base, working, event, picks }, loose);
+  const behindMoved = movesBehind(working, ratchets);
+  const behind = [...new Set([...judged.behind, ...behindMoved])].sort(cmp);
+  const warned = judged.warned.filter((name) => !behindMoved.includes(name));
   // NB-34: a new record that is not valid would stand as a decision once it is in the base.
   const failing = ratchets.some((ratchet) => ratchet.verdict === 'slipped') || loosenings.some((item) => !item.covered) || behind.length > 0 || invalid.length > 0;
   const signedMode = base?.config?.approval.mode === 'signed';
@@ -388,7 +407,7 @@ export function evaluate({ root, working, base, today, before, tight = false, ap
   const waiting = approved.filter((record) => approval.pending.includes(record.id));
   // NB-21: a new record that does nothing fails too. Once in the base it could never be removed.
   return {
-    ratchets, loosenings, invalid, behind, behind_warned: warned, judge_changes: judgeChanges(root, base, working), ...told, approval, waiting,
+    ratchets, loosenings, invalid, behind, behind_warned: warned, behind_moved: behindMoved, judge_changes: judgeChanges(root, base, working), ...told, approval, waiting,
     deviations: inForce(counted, today), exit: failing || told.idle.length > 0 || approval.state === 'pending' ? 1 : 0,
   };
 }

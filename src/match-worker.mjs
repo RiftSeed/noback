@@ -6,11 +6,13 @@
 // alone would hide every match in it. The count is the highest among these readings.
 // A byte order mark is dropped from each reading, or `^` would never match on the first line.
 import { readFileSync } from 'node:fs';
+import { weightAt } from './rows.mjs';
 
 // NB-50: with `texts` (base64 of contents, not paths) the output is, for each text, the identity of
 // each match: its line trimmed and the next line that is not empty, trimmed. UTF-8 reading only.
 // NB-52: with `blobs` (base64 of contents) the output is one count per content, read as a file is.
-const { pattern, files = [], texts = null, blobs = null } = JSON.parse(readFileSync(0, 'utf8'));
+// NB-65: with `rows`, a match inside a table of cases counts once per row of the table.
+const { pattern, rows = false, files = [], texts = null, blobs = null } = JSON.parse(readFileSync(0, 'utf8'));
 // m: `^` and `$` match at every line boundary, as the specification says.
 const regex = new RegExp(pattern, 'gm');
 const MARK = /^(?:\ufeff|\ufffe|\u00ef\u00bb\u00bf|\u00ff\u00fe|\u00fe\u00ff)/;
@@ -23,10 +25,12 @@ function noLength() {
 
 // Counted one by one: a list of every match of a large file would be built only to be measured.
 function count(text) {
+  const searched = text.replace(MARK, '');
+  const weight = rows ? weightAt(searched) : () => 1;
   let total = 0;
-  for (const found of text.replace(MARK, '').matchAll(regex)) {
+  for (const found of searched.matchAll(regex)) {
     if (found[0] === '') noLength();
-    total += 1;
+    total += weight(found.index);
   }
   return total;
 }
@@ -97,13 +101,16 @@ function nextFilled(text, from) {
 
 function identities(encoded) {
   const text = Buffer.from(encoded, 'base64').toString('utf8').replace(MARK, '');
+  const weight = rows ? weightAt(text) : () => 1;
   const found = [];
   for (const match of text.matchAll(regex)) {
     if (match[0] === '') noLength();
     const start = text.lastIndexOf('\n', match.index - 1) + 1;
     const end = text.indexOf('\n', match.index);
     const line = text.slice(start, end === -1 ? text.length : end).trim();
-    found.push(`${line}\n${end === -1 ? '' : nextFilled(text, end + 1)}`);
+    // A match counted once per row is that many findings of the same identity.
+    const identity = `${line}\n${end === -1 ? '' : nextFilled(text, end + 1)}`;
+    for (let taken = weight(match.index); taken > 0; taken -= 1) found.push(identity);
   }
   return found;
 }

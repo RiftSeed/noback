@@ -108,7 +108,8 @@ export const byNameRatchet = (runner) => ({
   why: 'A test may be added, never removed or renamed without a decision.',
 });
 
-const ratchet = (type, better, pattern, globs, why) => ({ type, better, match: { pattern, in: globs }, why });
+// NB-65: `rows` on the two that count cases, so that a table counts once per row.
+const ratchet = (type, better, pattern, globs, why, rows = false) => ({ type, better, match: { pattern, in: globs, ...(rows ? { rows } : {}) }, why });
 
 // The test globs that reach a tracked file the starter reads.
 export function testGlobs(paths) {
@@ -133,8 +134,8 @@ export function starterConfig(tests) {
       ...(onTests ? { 'expect-error': ratchet('counts', 'lower', EXPECT_ERROR, [...SOURCE, ...tests.map((glob) => `!${glob}`)], 'A @ts-expect-error outside the tests hides a type error; in a test it states one, and is not counted.') } : {}),
       'skipped-tests': ratchet('counts', 'lower', SKIPPED, SOURCE, 'A skipped test checks nothing.'),
       ...(onTests ? { 'focused-tests': ratchet('counts', 'lower', FOCUSED, inTests, 'A test marked only leaves the other tests out of the run.') } : {}),
-      tests: ratchet('number', 'higher', TESTS, SOURCE, 'A test may be added or moved, never removed without a decision.'),
-      ...(onTests ? { assertions: ratchet('counts', 'higher', ASSERTIONS, inTests, 'An assertion is what a test checks: one deleted, or a test emptied, checks less.') } : {}),
+      tests: ratchet('number', 'higher', TESTS, SOURCE, 'A test may be added or moved, never removed without a decision.', true),
+      ...(onTests ? { assertions: ratchet('counts', 'higher', ASSERTIONS, inTests, 'An assertion is what a test checks: one deleted, or a test emptied, checks less.', true) } : {}),
     },
   };
 }

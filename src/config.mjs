@@ -40,7 +40,8 @@ function stringList(value, where) {
 
 function validateMatch(raw, where) {
   requireObject(raw, where);
-  onlyKeys(raw, ['pattern', 'in'], where);
+  onlyKeys(raw, ['pattern', 'in', 'rows'], where);
+  if (raw.rows !== undefined && typeof raw.rows !== 'boolean') fail(`${where}: "rows" must be true or false`);
   if (typeof raw.pattern !== 'string' || raw.pattern === '') fail(`${where}: "pattern" must be a non-empty string`);
   let regex;
   try {
@@ -53,7 +54,7 @@ function validateMatch(raw, where) {
   const globs = stringList(raw.in, `${where}.in`);
   if (globs.some((glob) => glob === '!')) fail(`${where}: "in" has a glob that is only "!"`);
   if (!globs.some((glob) => !glob.startsWith('!'))) fail(`${where}: "in" needs at least one glob that does not start with "!"`);
-  return { pattern: raw.pattern, in: globs };
+  return { pattern: raw.pattern, in: globs, ...(raw.rows === undefined ? {} : { rows: raw.rows }) };
 }
 
 function validateRatchet(name, raw) {

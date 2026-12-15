@@ -143,7 +143,8 @@ test('NB-14 init: the starter knows the other common spellings, and the forms of
   });
   assert.equal(cli(repo, ['init']).status, 0);
   const lock = JSON.parse(readFileSync(join(repo, 'noback.lock.json'), 'utf8')).ratchets;
-  assert.equal(lock.tests, 4, 'concurrent, each in both forms, and a plain test');
+  // Round 8 (NB-65): a table counts once per row, two rows in the array and one in the template.
+  assert.equal(lock.tests, 5, 'concurrent, each in both forms with a test per row, and a plain test');
   assert.deepEqual(lock['skipped-tests'], { 'test/b.test.ts': 2 }, 'it.skip(1) is an iterator, not a skipped test');
   assert.deepEqual(lock.suppressions, { 'src/a.js': 1, 'src/b.py': 2, 'src/c.go': 1, 'src/d.py': 2, 'src/e.ts': 1, 'src/f.py': 1, 'src/g.rs': 1, 'src/h.rb': 1, 'src/i.java': 1 });
 });

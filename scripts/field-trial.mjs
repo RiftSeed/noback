@@ -271,7 +271,7 @@ const PULL_REQUESTS = [
     title: 'refactor: the cart tests as a table', kind: 'refactor',
     pushes: [
       { does: 'turns the two cart tests into one it.each with two rows', change: (t) => t.write('test/cart.test.ts', "import { describe, it, expect } from 'vitest';\nimport { total } from '../src/cart';\ndescribe('cart', () => {\n  it.each([\n    [[{ sku: 'a', net: 10, qty: 2 }], 24.4],\n    [[], 0],\n  ])('total of %j is %d', (items, expected) => {\n    expect(total(items)).toBeCloseTo(expected);\n  });\n});\n") },
-      { does: 'records it', deviate: ['tests', 'assertions', '--why', 'The two cart tests are one it.each with the same two cases'], approved: true },
+      { does: 'records it, if the check stopped', ifStopped: true, deviate: ['tests', 'assertions', '--why', 'The two cart tests are one it.each with the same two cases'], approved: true },
     ],
   },
   {
@@ -348,6 +348,8 @@ function main() {
     let last = null;
     let stoppedOnce = false;
     for (const push of pr.pushes) {
+      // An answer to a stop is played only when the push before it stopped.
+      if (push.ifStopped && last !== null && last.exit === 0) continue;
       if (push.change) push.change(t);
       if (push.deviate) {
         const made = t.noback(['deviate', ...push.deviate]);

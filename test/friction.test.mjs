@@ -30,6 +30,9 @@ test('NB-50 moves: a suppression moved with its line to a new file passes, and t
   write(repo, 'src/a.ts', PAIR_Y);
   write(repo, 'src/c.ts', `// moved here\n${PAIR_X}`);
   commitAll(repo, 'move x to a new file');
+  // Round 8 (NB-62, NB-63): the lock follows the move in the same change, settled after the commit.
+  assert.equal(cli(repo, ['tighten', '--base', 'main']).status, 0);
+  commitAll(repo, 'the lock follows the move');
   const { status, stdout } = cli(repo, ['check', '--base', 'main']);
   assert.equal(status, 0, stdout);
   assert.match(stdout, /^note {2}s: moved: 1 from src\/a\.ts to src\/c\.ts$/m);
@@ -41,13 +44,15 @@ test('NB-50 moves: a suppression moved to a file that exists passes, and the loc
   const repo = suppressed();
   write(repo, 'src/a.ts', PAIR_Y);
   write(repo, 'src/b.ts', `export const b = 1;\n${PAIR_X}`);
-  const moved = cli(repo, ['check', '--base', 'main']);
-  assert.equal(moved.status, 0, moved.stdout);
-  assert.match(moved.stdout, /moved: 1 from src\/a\.ts to src\/b\.ts/);
   // Locally the move is read against HEAD: tighten, before the commit, locks the values per file.
+  // Round 8 (NB-63): until then the lock does not follow the move, and the check says so.
+  assert.equal(cli(repo, ['check', '--base', 'main']).status, 1);
   const tightened = cli(repo, ['tighten']);
   assert.equal(tightened.status, 0, tightened.stdout);
   assert.deepEqual(lockFile(repo).ratchets.s, { 'src/a.ts': 1, 'src/b.ts': 1 });
+  const moved = cli(repo, ['check', '--base', 'main']);
+  assert.equal(moved.status, 0, moved.stdout);
+  assert.match(moved.stdout, /moved: 1 from src\/a\.ts to src\/b\.ts/);
   commitAll(repo, 'move x into b, the lock follows');
   const held = cli(repo, ['check', '--base', 'main', '--tight']);
   assert.equal(held.status, 0, held.stdout);
@@ -60,9 +65,13 @@ test('NB-50 moves: before a commit, the move is read against HEAD', () => {
   write(repo, 'src/a.ts', PAIR_Y);
   write(repo, 'src/c.ts', PAIR_X);
   git(repo, 'add', 'src/c.ts');
+  // Round 8 (NB-63): the move is seen, and the lock must follow it; plain tighten settles it here.
+  const unsettled = cli(repo, ['check']);
+  assert.equal(unsettled.status, 1, unsettled.stdout);
+  assert.match(unsettled.stdout, /moved: 1 from src\/a\.ts to src\/c\.ts, and the lock does not follow/);
+  assert.equal(cli(repo, ['tighten']).status, 0);
   const { status, stdout } = cli(repo, ['check']);
   assert.equal(status, 0, stdout);
-  assert.match(stdout, /moved: 1 from src\/a\.ts to src\/c\.ts/);
 });
 
 test('NB-50 moves: a generic suppression copied while a different one is deleted elsewhere is a slip', () => {

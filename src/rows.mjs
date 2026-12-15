@@ -1,0 +1,304 @@
+// NB-65: a table of cases runs its body once per row. Round 8 of the plan to ten (15 Dec 2026, the
+// engineering lead and the veteran: "tests turned into an it.each table still fail"). Where a match
+// ratchet sets `rows`, a match inside a table counts once per row: `it.each`, `test.each` and
+// `describe.each` (an array literal or a tagged template), and `@pytest.mark.parametrize` (a list or
+// a tuple literal). Only text is read. A table the text does not spell out (a variable, a call, a
+// literal that does not close) is not a table here, and what it holds counts once, as before.
+
+const JS_OPENER = /\b(?:it|test|describe)(?:\.\w+)*\.each[ \t]*([(`])/g;
+const PY_OPENER = /^[ \t]*@(?:pytest\.)?mark\.parametrize[ \t]*\(/gm;
+const PY_TARGET = /^[ \t]*(?:async[ \t]+)?(?:def|class)\b/;
+const CLOSE = { '(': ')', '[': ']', '{': '}' };
+
+const lineStart = (text, at) => text.lastIndexOf('\n', at - 1) + 1;
+
+// After a string or a comment of JavaScript that starts at `at`, or `at` itself when none does.
+// A regular expression literal is not told apart from a division: a bracket in one can make a table
+// unreadable, and then it counts once.
+function skipJs(text, at) {
+  const c = text[at];
+  if (c === '/' && text[at + 1] === '/') {
+    const end = text.indexOf('\n', at);
+    return end === -1 ? text.length : end;
+  }
+  if (c === '/' && text[at + 1] === '*') {
+    const end = text.indexOf('*/', at + 2);
+    return end === -1 ? -1 : end + 2;
+  }
+  if (c === "'" || c === '"') {
+    for (let i = at + 1; i < text.length; i += 1) {
+      if (text[i] === '\\') i += 1;
+      else if (text[i] === c) return i + 1;
+      else if (text[i] === '\n') return -1;
+    }
+    return -1;
+  }
+  if (c === '`') {
+    const end = templateEnd(text, at);
+    return end === -1 ? -1 : end + 1;
+  }
+  return at;
+}
+
+// The index of the backtick that closes the template opened at `at`, -1 when none does.
+function templateEnd(text, at) {
+  for (let i = at + 1; i < text.length; i += 1) {
+    if (text[i] === '\\') i += 1;
+    else if (text[i] === '`') return i;
+    else if (text[i] === '$' && text[i + 1] === '{') {
+      const close = closeOf(text, i + 1, skipJs);
+      if (close === -1) return -1;
+      i = close;
+    }
+  }
+  return -1;
+}
+
+// The index of the bracket that closes the one at `open`, -1 when it does not close.
+function closeOf(text, open, skip) {
+  const stack = [CLOSE[text[open]]];
+  for (let i = open + 1; i < text.length;) {
+    const next = skip(text, i);
+    if (next === -1) return -1;
+    if (next !== i) {
+      i = next;
+      continue;
+    }
+    const c = text[i];
+    if (CLOSE[c] !== undefined) stack.push(CLOSE[c]);
+    else if (c === ')' || c === ']' || c === '}') {
+      if (stack.pop() !== c) return -1;
+      if (stack.length === 0) return i;
+    }
+    i += 1;
+  }
+  return -1;
+}
+
+// The elements of the list or tuple literal opened at `open`, and where it closes; null when it
+// does not close. A trailing comma adds none.
+function elementsOf(text, open, skip) {
+  let count = 0;
+  let filled = false;
+  for (let i = open + 1; i < text.length;) {
+    const next = skip(text, i);
+    if (next === -1) return null;
+    if (next !== i) {
+      if (!/^\s*(?:\/\/|\/\*|#)/.test(text.slice(i, next))) filled = true;
+      i = next;
+      continue;
+    }
+    const c = text[i];
+    if (CLOSE[c] !== undefined) {
+      const close = closeOf(text, i, skip);
+      if (close === -1) return null;
+      filled = true;
+      i = close + 1;
+      continue;
+    }
+    if (c === ')' || c === ']' || c === '}') {
+      if (c !== CLOSE[text[open]]) return null;
+      return { rows: count + (filled ? 1 : 0), close: i };
+    }
+    if (c === ',') {
+      if (filled) count += 1;
+      filled = false;
+    } else if (!/\s/.test(c)) filled = true;
+    i += 1;
+  }
+  return null;
+}
+
+// Past white space and comments.
+function skipBlank(text, at, skip) {
+  let i = at;
+  while (i < text.length) {
+    if (/\s/.test(text[i])) {
+      i += 1;
+      continue;
+    }
+    const next = skip(text, i);
+    const isComment = next !== i && next !== -1 && /^(?:\/\/|\/\*|#)/.test(text.slice(i, i + 2));
+    if (!isComment) return i;
+    i = next;
+  }
+  return i;
+}
+
+const isInComment = (text, at) => /\/\/|^[ \t]*\*|^[ \t]*#/.test(text.slice(lineStart(text, at), at));
+
+// `it.each([...])(name, body)` or `it.each\`...\`(name, body)`: rows, and the span up to the close of the body call.
+function jsTable(text, match) {
+  if (isInComment(text, match.index)) return null;
+  const open = match.index + match[0].length - 1;
+  let rows;
+  let after;
+  if (match[1] === '`') {
+    const end = templateEnd(text, open);
+    if (end === -1) return null;
+    const lines = text.slice(open + 1, end).split('\n').map((line) => line.trim()).filter((line) => line !== '');
+    rows = Math.max(0, lines.length - 1);
+    after = end + 1;
+  } else {
+    const first = skipBlank(text, open + 1, skipJs);
+    if (text[first] !== '[') return null;
+    const table = elementsOf(text, first, skipJs);
+    if (table === null) return null;
+    const shut = skipBlank(text, table.close + 1, skipJs);
+    if (text[shut] !== ')') return null;
+    rows = table.rows;
+    after = shut + 1;
+  }
+  const call = skipBlank(text, after, skipJs);
+  if (text[call] !== '(') return null;
+  const end = closeOf(text, call, skipJs);
+  return end === -1 ? null : { start: lineStart(text, match.index), end, rows };
+}
+
+// After a string or a comment of Python that starts at `at`, or `at` itself when none does.
+function skipPy(text, at) {
+  const c = text[at];
+  if (c === '#') {
+    const end = text.indexOf('\n', at);
+    return end === -1 ? text.length : end;
+  }
+  if (c !== "'" && c !== '"') return at;
+  const quote = text.startsWith(c.repeat(3), at) ? c.repeat(3) : c;
+  for (let i = at + quote.length; i < text.length; i += 1) {
+    if (text[i] === '\\') i += 1;
+    else if (text.startsWith(quote, i)) return i + quote.length;
+    else if (quote.length === 1 && text[i] === '\n') return -1;
+  }
+  return -1;
+}
+
+// The arguments of the call whose parenthesis opens at `open`, as [start, end) pairs, and its close.
+function argumentsOf(text, open) {
+  const found = [];
+  let from = open + 1;
+  for (let i = open + 1; i < text.length;) {
+    const next = skipPy(text, i);
+    if (next === -1) return null;
+    if (next !== i) {
+      i = next;
+      continue;
+    }
+    const c = text[i];
+    if (CLOSE[c] !== undefined) {
+      const close = closeOf(text, i, skipPy);
+      if (close === -1) return null;
+      i = close + 1;
+      continue;
+    }
+    if (c === ',' || c === ')') {
+      if (text.slice(from, i).trim() !== '') found.push([from, i]);
+      if (c === ')') return { args: found, close: i };
+      from = i + 1;
+    }
+    i += 1;
+  }
+  return null;
+}
+
+const KEYWORD = /^\s*(\w+)\s*=(?!=)\s*/;
+
+// The rows of `argvalues`, the second positional argument or the one named so; null when it is no literal.
+function argvaluesRows(text, args) {
+  const positional = args.filter(([start, end]) => !KEYWORD.test(text.slice(start, end)));
+  const named = args.find(([start, end]) => KEYWORD.exec(text.slice(start, end))?.[1] === 'argvalues');
+  const picked = named ?? positional[1];
+  if (picked === undefined) return null;
+  const [start, end] = picked;
+  const skipName = named === undefined ? 0 : KEYWORD.exec(text.slice(start, end))[0].length;
+  const at = skipBlank(text, start + skipName, skipPy);
+  if (text[at] !== '[' && text[at] !== '(') return null;
+  const table = elementsOf(text, at, skipPy);
+  return table === null || text.slice(table.close + 1, end).trim() !== '' ? null : table.rows;
+}
+
+const indentOf = (line) => line.length - line.trimStart().length;
+
+// The end of the logical line that starts at `at`: a newline outside brackets and strings.
+function logicalEnd(text, at) {
+  for (let i = at; i < text.length;) {
+    const next = skipPy(text, i);
+    if (next === -1) return -1;
+    if (next !== i) {
+      i = next;
+      continue;
+    }
+    if (CLOSE[text[i]] !== undefined) {
+      const close = closeOf(text, i, skipPy);
+      if (close === -1) return -1;
+      i = close + 1;
+      continue;
+    }
+    if (text[i] === '\n') return i;
+    i += 1;
+  }
+  return text.length;
+}
+
+// `@pytest.mark.parametrize(names, values)` above other decorators and a `def` or a `class`: rows,
+// and the span up to the last line of its body, which ends where the indentation does.
+function pyTable(text, match) {
+  const open = match.index + match[0].length - 1;
+  const call = argumentsOf(text, open);
+  if (call === null) return null;
+  const rows = argvaluesRows(text, call.args);
+  if (rows === null) return null;
+  let at = logicalEnd(text, call.close);
+  while (at !== -1 && at < text.length) {
+    const start = at + 1;
+    const end = logicalEnd(text, start);
+    if (end === -1) return null;
+    const line = text.slice(start, end);
+    if (line.trim() === '' || line.trimStart().startsWith('#') || line.trimStart().startsWith('@')) {
+      at = end;
+      continue;
+    }
+    if (!PY_TARGET.test(line)) return null;
+    return { start: lineStart(text, match.index), end: bodyEnd(text, end, indentOf(line)), rows };
+  }
+  return null;
+}
+
+function bodyEnd(text, headerEnd, indent) {
+  let last = headerEnd;
+  for (let at = headerEnd; at < text.length;) {
+    const start = at + 1;
+    const end = logicalEnd(text, start);
+    if (end === -1) return last;
+    const line = text.slice(start, end);
+    const isBlank = line.trim() === '' || line.trimStart().startsWith('#');
+    if (!isBlank && indentOf(line) <= indent) return last;
+    if (!isBlank) last = end;
+    at = end;
+  }
+  return last;
+}
+
+export function tableSpans(text) {
+  const spans = [];
+  if (text.includes('.each')) {
+    for (const match of text.matchAll(JS_OPENER)) {
+      const span = jsTable(text, match);
+      if (span !== null) spans.push(span);
+    }
+  }
+  if (text.includes('parametrize')) {
+    for (const match of text.matchAll(PY_OPENER)) {
+      const span = pyTable(text, match);
+      if (span !== null) spans.push(span);
+    }
+  }
+  return spans;
+}
+
+// How many times a match that starts at an index counts: the product of the rows of every table
+// whose span holds it, 1 outside any.
+export function weightAt(text) {
+  const spans = tableSpans(text);
+  if (spans.length === 0) return () => 1;
+  return (index) => spans.reduce((weight, span) => (index >= span.start && index <= span.end ? weight * span.rows : weight), 1);
+}

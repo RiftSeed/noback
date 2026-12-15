@@ -116,6 +116,11 @@
       "description": "Since 0.2. With --tight on a push (NB-52), the ratchets whose lock does not state what is measured: a warning, which does not fail the check. Empty without --tight and on any other event.",
       "items": { "type": "string" }
     },
+    "behind_moved": {
+      "type": "array",
+      "description": "Since 0.2. The ratchets where a line moved between files that stay (NB-50, NB-64) and the lock of the change does not state the files it left and reached (NB-63). Each is also in behind, and fails the check on every event, with or without --tight.",
+      "items": { "type": "string" }
+    },
     "pending_approval": {
       "type": "array",
       "description": "Since 0.2. In mode review, the ids of the decisions of this change that wait for an approver to approve the pull request at its head. While one waits, the check exits 1, except in a merge queue (approval.state deferred).",

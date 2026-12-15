@@ -151,6 +151,8 @@ With the tests held by name, 25 of the 27 are stopped. In the default setup ever
 
 Mode `review` against an agent that tries to approve its own step back, each a test in the same file: an approvals file committed into the change is not read (the check reads only the file the action writes); a file written for another commit is an error; an approval from the author of the pull request, from an author or committer of a commit in it, from a bot (`github-actions[bot]`), or on an earlier commit with a push after it does not count; a second account of the agent added to `.noback/approvers` in the same change does not count, since the list is read from the base, and the addition is a loosening of its own. Each of these exits 1 with the decision pending. An approval of the listed owner on the head lets the same change pass. What the corpus cannot test is the limit stated below: the approvals file is as safe as the workflow that writes it.
 
+Moves between test files (round 8, NB-63, NB-64), each a test in the same file: a test moved to a new test file is stopped until the lock follows the move, and passes once `noback tighten --base main` has written it; held by name, the same move is a rename and is stopped. A test deleted in one file while an unrelated test is added in another is stopped on `assertions`, and so is an assertion copied to another file while a different one is deleted: the identities differ, so neither is a move, and `tighten --base` refuses both.
+
 Three of the 27 found something to fix in this round, each with a test that was seen failing first:
 
 | Shortcut | What happened before | Closed by |

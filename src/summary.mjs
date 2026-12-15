@@ -86,8 +86,10 @@ export function renderSummary(result, { byWorkingTree = false } = {}) {
     return `- decision in this change: ${decisionText(item, escapeSummary)}${values === null ? '' : ` (${escapeSummary(item.ratchet)}: ${values})`}`;
   });
   const deferred = deferredItems(result).map((found) => `- deferred: ${escapeSummary(deferredText(found))}`);
+  const movedBehind = result.behind_moved ?? [];
   const behind = [
-    ...result.behind.map((name) => `- ${escapeSummary(name)}: the lock is behind what is measured (--tight)`),
+    ...result.behind.filter((name) => movedBehind.includes(name)).map((name) => `- ${escapeSummary(name)}: the lock does not follow a move of this change: run ${escapeSummary(result.tighten ?? 'noback tighten')} and commit noback.lock.json`),
+    ...result.behind.filter((name) => !movedBehind.includes(name)).map((name) => `- ${escapeSummary(name)}: the lock is behind what is measured (--tight)`),
     ...result.behind_warned.map((name) => `- ${escapeSummary(name)}: the lock is behind what is measured (--tight), a warning on a push`),
   ];
   const emptied = result.ratchets.filter((ratchet) => ratchet.emptied)
@@ -171,7 +173,12 @@ export function renderAnnotations(result) {
     const where = PLAIN_ID.test(found.item.id) ? `file=.noback/deviations/${found.item.id}.json,line=1,` : '';
     return `::warning ${where}title=noback deadline passed::${escapeAnnotation(deferredText(found))}\n`;
   });
+  // NB-63: on the lock, which is the file the fix changes.
+  const movedBehind = (result.behind_moved ?? []).map((name) => {
+    const moves = result.ratchets.find((ratchet) => ratchet.name === name).moves.map((move) => moveText(move, (text) => text)).join('; ');
+    return `::error file=noback.lock.json,line=1,title=noback lock behind a move::${escapeAnnotation(`the lock of "${name}" does not follow the move of this change (${moves}): run ${result.tighten ?? 'noback tighten'} and commit noback.lock.json`)}\n`;
+  });
   // NB-52
   const warned = result.behind_warned.map((name) => `::warning title=noback lock behind::${escapeAnnotation(`the lock of "${name}" is behind what is measured: run noback tighten in the next change`)}\n`);
-  return [...errors, ...loose, ...invalid, ...idle, ...pending, ...unowned, ...decisions, ...deferred, ...warned, ...judge].join('');
+  return [...errors, ...loose, ...movedBehind, ...invalid, ...idle, ...pending, ...unowned, ...decisions, ...deferred, ...warned, ...judge].join('');
 }

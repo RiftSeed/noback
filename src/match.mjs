@@ -51,7 +51,7 @@ function search(name, ratchet, root, input, size) {
   const seconds = ratchet.timeout ?? DEFAULT_TIMEOUT_S;
   const result = spawnSync(process.execPath, [WORKER], {
     cwd: root,
-    input: JSON.stringify({ pattern: ratchet.match.pattern, ...input }),
+    input: JSON.stringify({ pattern: ratchet.match.pattern, rows: ratchet.match.rows === true, ...input }),
     encoding: 'utf8',
     timeout: seconds * 1000,
     killSignal: 'SIGKILL',

@@ -115,15 +115,17 @@ export function movedCounts(better, value, lock, gone = NONE) {
 }
 
 // NB-50: `excuse` holds, per file, how many findings of its rise moved there from a file that fell.
+// NB-64: where higher is better, how many findings of its fall moved from it to a file that rose.
 function worseCounts(better, value, lock, gone, excuse) {
   const entries = countEntries(value, lock);
   const moved = movedCounts(better, value, lock, gone);
+  const excused = (e) => (excuse !== null && Object.hasOwn(excuse, e.key) ? excuse[e.key] : 0);
   if (better === 'lower') {
-    const rest = (e) => e.value - e.lock - (excuse !== null && Object.hasOwn(excuse, e.key) ? excuse[e.key] : 0);
+    const rest = (e) => e.value - e.lock - excused(e);
     const rises = entries.filter((e) => rest(e) > 0);
     return moved && sum(rises.map(rest)) <= moved.freed ? [] : rises;
   }
-  const falls = entries.filter((e) => e.value < e.lock);
+  const falls = entries.filter((e) => e.lock - e.value - excused(e) > 0);
   return moved && moved.taken >= moved.freed ? falls.filter((e) => !gone.has(e.key)) : falls;
 }
 

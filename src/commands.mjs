@@ -6,7 +6,7 @@ import { CONFIG_FILE, LOCK_FILE, validateConfig } from './config.mjs';
 import { escapeText as esc } from './escape.mjs';
 import { evaluate } from './evaluate.mjs';
 import { fail } from './errors.mjs';
-import { headCommit, repoRoot, trackedPaths } from './git.mjs';
+import { headCommit, mergeBaseWithHead, repoRoot, trackedPaths } from './git.mjs';
 import { assertJudgeReaches, assertOwnFiles, loadBaseState, loadWorkingState, resolveBaseRef } from './judge.mjs';
 import { NOTHING_REACHED } from './match.mjs';
 import { globsOf, measureDetailed, measureRatchet } from './measure.mjs';
@@ -41,6 +41,15 @@ function chooseBase(root, options, env) {
   return base;
 }
 
+// NB-62: the command that settles a move, as check prints it. In a pull request on GitHub Actions
+// the branch it targets, as a clone names it; else the ref check was given; with no base, the move
+// is read against HEAD and plain tighten settles it.
+function tightenCommand(base, options, env) {
+  if (base === null) return 'noback tighten';
+  if (env.GITHUB_BASE_REF) return `noback tighten --base origin/${env.GITHUB_BASE_REF}`;
+  return options.base === undefined ? 'noback tighten' : `noback tighten --base ${options.base}`;
+}
+
 export function runCheck(io, options) {
   const root = repoRoot(io.cwd);
   assertOwnFiles(root);
@@ -58,7 +67,7 @@ export function runCheck(io, options) {
   // NB-45: mode `record` in CI, and who owns the records at the base.
   const codeowners = codeownersCheck(root, base, base?.config ?? working.config, isCi(io.env), working.config);
   const evaluated = evaluate({ root, working, base, today: today.date, before, tight: Boolean(options.tight), approvals, event });
-  const result = { ...evaluated, codeowners, exit: evaluated.exit === 1 || codeowners.state === 'unowned' ? 1 : 0 };
+  const result = { ...evaluated, codeowners, tighten: tightenCommand(base, options, io.env), exit: evaluated.exit === 1 || codeowners.state === 'unowned' ? 1 : 0 };
   const report = buildReport({ root, base, result, today });
   if (options.report) writeFileSync(resolve(io.cwd, options.report), stringify(report));
   if (io.env.GITHUB_STEP_SUMMARY) appendFileSync(io.env.GITHUB_STEP_SUMMARY, renderSummary(result, { byWorkingTree: !base?.config }));
@@ -76,11 +85,13 @@ export function runCheck(io, options) {
   return report.exit;
 }
 
-export function tightenOne(root, name, def, lockRaw, measured) {
+// `since` is where a moved line is read from before the change: HEAD, or with --base the commit
+// where the branch left that ref (NB-62).
+export function tightenOne(root, name, def, lockRaw, measured, since = headCommit(root)) {
   if (lockRaw === undefined) return { kept: measured, line: `locked ${esc(name)} at its measured value`, worse: false };
   const lock = lockValue(def.type, lockRaw, name);
-  // NB-50: a line moved since HEAD is no step back, and the lock takes the values per file.
-  const lines = hasFileKeys(def) ? lineMoves(root, name, def, headCommit(root), measured, lock) : null;
+  // NB-50: a line moved since then is no step back, and the lock takes the values per file.
+  const lines = hasFileKeys(def) ? lineMoves(root, name, def, since, measured, lock) : null;
   if (worsening(def.type, def.better, measured, lock, goneKeys(hasFileKeys(def), lock, root), lines?.excuse ?? null).length > 0) {
     return { kept: lockRaw, line: `worse ${esc(name)}: left untouched, loosening is a decision for a person`, worse: true };
   }
@@ -90,21 +101,29 @@ export function tightenOne(root, name, def, lockRaw, measured) {
   return { kept: measured, line: `tightened ${esc(name)}: ${brief(def.type, lock, fileKeys)} → ${brief(def.type, measured, fileKeys)}`, worse: false };
 }
 
+// NB-62: with --base, a move already committed on the branch is read against where it began.
+function tightenSince(root, options) {
+  if (options.base === undefined) return headCommit(root);
+  if (options.base === '') fail('--base needs a ref');
+  return mergeBaseWithHead(root, options.base);
+}
+
 // NB-12: measure everything first so a measure error writes nothing.
-export function runTighten(io) {
+export function runTighten(io, options = {}) {
   const root = repoRoot(io.cwd);
   const config = loadConfig(root);
   const lock = loadLock(root);
+  const since = tightenSince(root, options);
   const names = Object.keys(config.ratchets);
   // A ratchet that has a lock entry was measured with its globs before: one of them may reach nothing now.
   const settled = (name) => (lockEntry(lock, name) === undefined ? [] : globsOf(config.ratchets[name]));
-  const detailed = names.map((name) => measureDetailed(name, config.ratchets[name], root, settled(name), { lockRaw: lockEntry(lock, name), before: headCommit(root) }));
+  const detailed = names.map((name) => measureDetailed(name, config.ratchets[name], root, settled(name), { lockRaw: lockEntry(lock, name), before: since }));
   const measured = detailed.map((detail) => detail.value);
   const ratchets = { ...lock.ratchets };
   const lines = [];
   let worse = 0;
   names.forEach((name, index) => {
-    const step = tightenOne(root, name, config.ratchets[name], lockEntry(lock, name), measured[index]);
+    const step = tightenOne(root, name, config.ratchets[name], lockEntry(lock, name), measured[index], since);
     ratchets[name] = step.kept;
     lines.push(step.line);
     if (step.worse) worse += 1;

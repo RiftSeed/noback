@@ -33,7 +33,7 @@ const OPTIONS = {
 
 const ALLOWED = {
   check: ['base', 'no-base', 'report', 'json', 'tight', 'approvals', 'event'],
-  tighten: [],
+  tighten: ['base'],
   init: ['approver', 'record', 'github', 'tests-by-name'],
   deviate: ['base', 'why', 'until', 'refs', 'sign', 'key', 'judge'],
   'merge-lock': ['resolve'],
@@ -61,8 +61,10 @@ The rules are in noback.json, the values they are held to in noback.lock.json.
       with --tight, a lock that is behind what is measured fails too;
       in mode review, --approvals is the file of reviews the action writes,
       and --event the event of the run (default: GITHUB_EVENT_NAME)
-  noback tighten
-      move the lock to what is measured now, when that is better; it never loosens
+  noback tighten [--base <ref>]
+      move the lock to what is measured now, when that is better; it never loosens;
+      with --base, a line moved between files is read against the commit where
+      the branch left that ref, so a move already committed is settled too
   noback deviate <ratchet> --why <text> [--until YYYY-MM-DD] [--refs a,b]
       accept a worse value as the decision of a person, on record;
       several ratchets may be named: one record for each, with the same reason
@@ -121,7 +123,7 @@ function dispatch(argv, io) {
   if (!Object.hasOwn(ALLOWED, command)) fail(`unknown command "${command}" (commands: ${Object.keys(ALLOWED).join(', ')}; see noback --help)`);
   checkOptions(command, values, rest);
   if (command === 'check') return runCheck(io, values);
-  if (command === 'tighten') return runTighten(io);
+  if (command === 'tighten') return runTighten(io, values);
   if (command === 'deviate') return runDeviate(io, rest, values);
   if (command === 'merge-lock') return runMergeLock(io, rest, values);
   return runInit(io, values);

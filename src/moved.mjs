@@ -72,15 +72,23 @@ function minus(a, b) {
   return left;
 }
 
+// NB-64: where higher is better the roles turn round. A fall in a file that stays is excused by the
+// findings that left it and arrived in a file that rose in the same change, by the same identity,
+// each once, while the total measured is no lower than the total of the lock. A test moved to another
+// test file keeps its assertions; a test deleted while a different one is added elsewhere does not.
+// `excuse` is keyed by the file it excuses: the one that rose where lower is better, the one that fell
+// where higher is better. A move is named from the file the findings left to the one they reached.
+const holds = (better, value, lock) => (better === 'lower' ? totalOf(value) <= totalOf(lock) : totalOf(value) >= totalOf(lock));
+
 export function lineMoves(root, name, def, commit, value, lock) {
-  if (!hasFileKeys(def) || def.better !== 'lower' || !commit || totalOf(value) > totalOf(lock)) return null;
+  if (!hasFileKeys(def) || !commit || !holds(def.better, value, lock)) return null;
   const paths = trackedPaths(root);
   const keys = sortedUnique([...Object.keys(value), ...Object.keys(lock)]);
   const rising = keys.filter((key) => own(value, key) > own(lock, key));
-  const candidates = keys.filter((key) => own(value, key) < own(lock, key) && paths.has(key));
-  if (rising.length === 0 || candidates.length === 0) return null;
-  const texts = new Map([...rising, ...candidates].map((key) => [key, readNow(root, key)]));
-  const falling = candidates.filter((key) => texts.get(key) !== null);
+  const fallen = keys.filter((key) => own(value, key) < own(lock, key) && paths.has(key));
+  if (rising.length === 0 || fallen.length === 0) return null;
+  const texts = new Map([...rising, ...fallen].map((key) => [key, readNow(root, key)]));
+  const falling = fallen.filter((key) => texts.get(key) !== null);
   if (falling.length === 0) return null;
   const files = [...rising, ...falling];
   const found = identitiesIn(name, def, root, [...files.map((key) => texts.get(key) ?? EMPTY), ...files.map((key) => showAt(root, commit, key) ?? EMPTY)]);
@@ -98,7 +106,8 @@ export function lineMoves(root, name, def, commit, value, lock) {
         source.left.set(identity, source.left.get(identity) - 1);
         source.room -= 1;
         room -= 1;
-        excuse[to] = own(excuse, to) + 1;
+        const excused = def.better === 'lower' ? to : source.from;
+        excuse[excused] = own(excuse, excused) + 1;
         const pair = `${source.from}\0${to}`;
         moves.set(pair, { from: source.from, to, count: (moves.get(pair)?.count ?? 0) + 1 });
       }
