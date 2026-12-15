@@ -69,7 +69,7 @@ function nothingToAccept(name, records, today) {
     .filter((record) => record.ratchet === name && record.until !== null && !isExpired(record, today))
     .sort((a, b) => cmp(a.until, b.until) || cmp(a.id, b.id))[0];
   const dated = running ? `The deviation ${esc(running.id)} on it runs until ${running.until}: it can be renewed after that day, not before. ` : '';
-  const moved = 'If this change moved the lock, take the lock of the base again first (git checkout <base> -- noback.lock.json)';
+  const moved = 'If this change moved the lock, take the lock of the base again first (git checkout <base> -- noback.lock.json): that takes back the lock of every ratchet, so delete the other records of this change too and run noback deviate once for each ratchet they covered';
   return `"${name}" is not worse than its lock, and no lapsed deviation holds it back: there is nothing to accept. ${dated}${moved}`;
 }
 

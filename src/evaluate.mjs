@@ -116,14 +116,16 @@ function expiredFor(root, ratchet, records, today, counted) {
 // names files that are not there, or its lock is not what is measured), and the record is refused.
 // A value that cannot be compared is left to the lapse, which stops on it.
 const HOLLOW = 'on its end date nothing would be due back: what is measured now is not worse than where it started';
-const hollowReason = (ratchet) => (ratchet?.fileKeys ? `${HOLLOW}, counting all files together` : HOLLOW);
+const HOLLOW_FIX = 'Delete the record, take the lock of the base again (git checkout <base> -- noback.lock.json), then run noback deviate without --until';
+const hollowReason = (ratchet) => `${ratchet?.fileKeys ? `${HOLLOW}, counting all files together` : HOLLOW}. ${HOLLOW_FIX}`;
 
-// On a per-file count a deleted file frees what it held (NB-22), and any file a starting value
-// names can be gone on the day with no record at all, an emptied one above all. So the date is
-// judged as if each of them were: by the total.
+// On a per-file count a deleted file frees what it held (NB-22), and any file can be gone or
+// emptied on the day with no record at all. So the date is judged by the total, in either
+// direction. Found in review on 15 Dec 2026: with only the files of the start counted as gone,
+// a step that moved a check back into such a file kept its date where higher is better.
 function dueOnItsDay(ratchet, from) {
-  const anyGone = ratchet.fileKeys ? new Set(Object.keys(from)) : undefined;
-  return worsening(ratchet.type, ratchet.better, ratchet.measured, from, anyGone);
+  if (!ratchet.fileKeys) return worsening(ratchet.type, ratchet.better, ratchet.measured, from);
+  return worsening('number', ratchet.better, total(ratchet.measured), total(from));
 }
 
 function hollowRecords(root, ratchets, approved, counted) {

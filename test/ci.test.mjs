@@ -106,3 +106,22 @@ test('NB-32 adoption: in CI a base without noback.json is allowed and still says
   assert.equal(status, 0, stdout);
   assert.match(stdout.split('\n')[0], /^judge: working tree \(the base has no noback\.json\)/);
 });
+
+test('NB-32 judge: the step summary says that the working tree judged when the base has no noback.json, and says nothing of it when the base judged', () => {
+  const repo = makeRepo({ 'notes.txt': 'before noback\n' });
+  git(repo, 'checkout', '-q', '-b', 'feature');
+  write(repo, 'value.txt', '3\n');
+  write(repo, 'noback.json', config({ n: ratchet({ type: 'number', better: 'lower', run: 'cat value.txt' }) }));
+  write(repo, 'noback.lock.json', lockOf({ n: 3 }));
+  commitAll(repo, 'noback arrives');
+  const LINE = '- judged by the working tree, with no base';
+  const first = join(tmp(), 'summary.md');
+  assert.equal(cli(repo, ['check', '--base', 'main'], { env: { CI: 'true', GITHUB_STEP_SUMMARY: first } }).status, 0);
+  assert.ok(readFileSync(first, 'utf8').includes(LINE));
+  git(repo, 'branch', '-q', '-f', 'main', 'feature');
+  write(repo, 'notes.txt', 'after noback\n');
+  commitAll(repo, 'a change judged by the base');
+  const second = join(tmp(), 'summary.md');
+  assert.equal(cli(repo, ['check', '--base', 'main'], { env: { CI: 'true', GITHUB_STEP_SUMMARY: second } }).status, 0);
+  assert.ok(!readFileSync(second, 'utf8').includes(LINE));
+});

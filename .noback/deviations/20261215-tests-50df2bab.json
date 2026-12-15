@@ -1,9 +1,9 @@
 {
-  "at": "2026-12-15T02:07:20.471Z",
+  "at": "2026-12-15T07:38:09.281Z",
   "by": "RiftSeed <noreply@riftseed.com>",
   "covers": [
     {
-      "digest": "3089a102580c57c5cce7fa34e97c196b9884901adb986a1d1bfa98cab193b17b",
+      "digest": "b55c0938364963bde46305609d941ba68909de9eb2ef62ccd94b804e9d7e8a32",
       "item": "lock:tests",
       "was": "8249882bd34997b61355412093f276d79bfbd8198e9c9d9295193d7b9f6b3914"
     }
@@ -13,7 +13,7 @@
     "NB-14 init: writes a starter config with two match ratchets and locks them",
     "NB-22 lapse: a file deleted later for another reason does not pay for a lapsed deviation, even after tighten"
   ],
-  "id": "20261215-tests-0d8b3bb4",
+  "id": "20261215-tests-50df2bab",
   "ratchet": "tests",
   "refs": [],
   "repo": "39bb67ea19110bd916d62fc74ac98200c56e3c0f",
@@ -111,6 +111,7 @@
     "NB-22 renews: a record written by hand that names the lapsed record is shown as the decision it is",
     "NB-22 renews: a renewal names the record it takes the place of, and the check shows it",
     "NB-22 renews: a renewal of a renewal frees the first record too",
+    "NB-22 renews: a renewal that names no record at all is not told that both records are new",
     "NB-22 renews: after three renewals the value is still due back to where the first record started",
     "NB-22 renews: only a record of the base whose end date has passed can be renewed",
     "NB-22 renews: something new gets worse while a deviation has lapsed, and one decision accepts both",
@@ -129,6 +130,7 @@
     "NB-25 annotations: a new record that is not valid gets an error on its file and a line in the step summary",
     "NB-25 decision: the step summary lists it and a ::warning annotation asks for a review",
     "NB-32 judge: the step summary of a check without a base says that the working tree judged",
+    "NB-32 judge: the step summary says that the working tree judged when the base has no noback.json, and says nothing of it when the base judged",
     "NB-33 chain: steps that do not join the base to the working tree cover nothing",
     "NB-33 digest: a lock entry written by hand with a count of zero has the digest of the same entry without it",
     "NB-33 digest: a lock written by hand with a set in another order has the same digest",
@@ -148,6 +150,8 @@
     "NB-34 record: a renewal with an end date states the lock it replaced, and the value the renewed record asked back stays due",
     "NB-34 record: a step with an end date that starts from a file which is not there is refused, since the lapse would count the file as deleted",
     "NB-34 record: a step with an end date towards a lock that is not what is measured is refused",
+    "NB-34 record: on a count by a command the keys are no files, so a dated move from one key to another keeps its date",
+    "NB-34 record: where higher is better, a date on a step that only moves counts back into a file the start names is refused too",
     "NB-36 annotation: a record whose name holds a comma or a percent sign is named in the text of the error, never as its file",
     "NB-36 decision: the reason and the author of a record cannot forge an annotation",
     "NB-38 order: a command the change rewrote, with a record that covers the rewrite, runs after the commands of the base",

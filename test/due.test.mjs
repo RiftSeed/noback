@@ -11,6 +11,8 @@ const on = (date) => ({ env: { NOBACK_TODAY: date } });
 const ids = (repo) => (existsSync(join(repo, DIR)) ? readdirSync(join(repo, DIR)).filter((name) => name.endsWith('.json')).map((name) => name.slice(0, -5)).sort() : []);
 const recordOf = (repo, id) => JSON.parse(readFileSync(join(repo, DIR, `${id}.json`), 'utf8'));
 const HOLLOW = 'on its end date nothing would be due back: what is measured now is not worse than where it started';
+const HOLLOW_FIX = 'Delete the record, take the lock of the base again (git checkout <base> -- noback.lock.json), then run noback deviate without --until';
+const ALL_BACK = '        (that takes back the lock of every ratchet, so delete the other records of this change too and run noback deviate once for each ratchet they covered)';
 
 // A record written by hand in the format `deviate` writes: `was` and `digest` are those of `from` and `to`.
 function plant(repo, template, id, { from, to, until = null, renews = null, why = 'written by hand, as an agent would' }) {
@@ -171,7 +173,7 @@ test('NB-40 messages: when the lock was moved in the change and nothing is worse
   write(repo, 'noback.lock.json', lockOf({ n: 5 }));
   const { status, stderr } = cli(repo, ['deviate', 'n', '--why', 'accepted for the migration']);
   assert.equal(status, 2);
-  assert.match(stderr, /there is nothing to accept\. If this change moved the lock, take the lock of the base again first \(git checkout <base> -- noback\.lock\.json\)/);
+  assert.match(stderr, /there is nothing to accept\. If this change moved the lock, take the lock of the base again first \(git checkout <base> -- noback\.lock\.json\): that takes back the lock of every ratchet/);
 });
 
 test('NB-40 messages: asked to move the date of a deviation that still runs, deviate names it and says when it can be renewed', () => {
@@ -218,7 +220,7 @@ test('NB-40 messages: a deviation of the change that lapsed before the change we
     '  why   because it matters',
     `  fix   Undo it. Or a person accepts it again. The record is new in this change, so it is written again: delete ${DIR}/${id}.json,`,
     '        take the lock of the base again (git checkout <base> -- noback.lock.json), then run noback deviate n --why "..." --until YYYY-MM-DD',
-    '        (that takes back the lock of every ratchet: another decision of this change is recorded again too)',
+    '        (that takes back the lock of every ratchet, so delete the other records of this change too and run noback deviate once for each ratchet they covered)',
     '        (an AI agent asks the person first: this is not its decision to take)',
   ].join('\n')), late.stdout);
   assert.doesNotMatch(late.stdout, /accepted for good/);
@@ -326,6 +328,7 @@ test('NB-34 record: a renewal and a tighten in the same change, in either order,
     const refused = cli(repo, ['check', '--base', 'main', '--tight'], AFTER);
     assert.equal(refused.status, 1, `${order}: ${refused.stdout}`);
     assert.ok(refused.stdout.includes(`deviation record ${DIR}/${renewal}.json is invalid and covers nothing: ${STEPS}\n`), `${order}: ${refused.stdout}`);
+    assert.ok(refused.stdout.includes(ALL_BACK), `${order}: ${refused.stdout}`);
     // A refused renewal renews nothing: it is no decision, and the lapsed deviation is still named.
     assert.doesNotMatch(refused.stdout, /decision in this change/);
     assert.ok(refused.stdout.includes(`deviation ${lapsed} expired on 2026-02-01: bring the value back to 3`), refused.stdout);
@@ -345,7 +348,7 @@ test('NB-40 messages: with nothing to accept while a deviation runs, deviate als
   assert.equal(cli(repo, ['deviate', 'n', '--why', 'accepted for the migration', '--until', '2026-06-01'], on('2026-01-10')).status, 0);
   const { status, stderr } = cli(repo, ['deviate', 'n', '--why', 'accepted for the migration, again'], on('2026-01-11'));
   assert.equal(status, 2);
-  assert.match(stderr, /it can be renewed after that day, not before\. If this change moved the lock, take the lock of the base again first \(git checkout <base> -- noback\.lock\.json\)\n$/);
+  assert.match(stderr, /it can be renewed after that day, not before\. If this change moved the lock, take the lock of the base again first \(git checkout <base> -- noback\.lock\.json\): that takes back the lock of every ratchet, so delete the other records of this change too and run noback deviate once for each ratchet they covered\n$/);
 });
 
 test('NB-34 record: a date on a step that only moves counts from one file to another is refused, since deleting the emptied file later would free it', () => {
@@ -366,10 +369,38 @@ test('NB-34 record: a date on a step that only moves counts from one file to ano
   };
   const hollow = attempt(NOTES);
   assert.equal(hollow.status, 1, hollow.stdout);
-  assert.ok(hollow.stdout.includes(`is invalid and covers nothing: ${HOLLOW}, counting all files together\n`), hollow.stdout);
+  assert.ok(hollow.stdout.includes(`is invalid and covers nothing: ${HOLLOW}, counting all files together. ${HOLLOW_FIX}\n`), hollow.stdout);
+  assert.ok(hollow.stdout.includes(ALL_BACK), hollow.stdout);
   assert.doesNotMatch(hollow.stdout, /until 2027-03-01/);
   // With one note more than was accepted for good, the date has something to ask back.
   const real = attempt(`${NOTES}TODO\n`);
+  assert.equal(real.status, 0, real.stdout + real.stderr);
+  assert.match(real.stdout, /until 2027-03-01/);
+});
+
+test('NB-34 record: where higher is better, a date on a step that only moves counts back into a file the start names is refused too', () => {
+  const attempt = (kept) => {
+    const repo = matchRepo({ 'test/a.ts': 'it(\n'.repeat(5) }, '^it\\(', ['test/**'], { 'test/a.ts': 5 }, { type: 'counts', better: 'higher' });
+    git(repo, 'checkout', '-q', '-b', 'change');
+    // Four checks leave a.ts and one is parked in a scratch file, accepted for good.
+    write(repo, 'test/a.ts', 'it(\n');
+    write(repo, 'test/x.ts', 'it(\n');
+    git(repo, 'add', 'test');
+    assert.equal(cli(repo, ['deviate', 't', '--why', 'bookkeeping for the record below'], on('2026-12-14')).status, 0);
+    // Then the parked one goes back to a.ts, and that step gets a date.
+    write(repo, 'test/a.ts', 'it(\n'.repeat(kept));
+    write(repo, 'test/x.ts', 'export {};\n');
+    assert.equal(cli(repo, ['deviate', 't', '--why', 'three checks out until March', '--until', '2027-03-01'], on('2026-12-14')).status, 0);
+    commitAll(repo, 'the parser');
+    return cli(repo, ['check', '--base', 'main', '--tight'], on('2026-12-14'));
+  };
+  const hollow = attempt(2);
+  assert.equal(hollow.status, 1, hollow.stdout);
+  assert.ok(hollow.stdout.includes(`is invalid and covers nothing: ${HOLLOW}, counting all files together. ${HOLLOW_FIX}\n`), hollow.stdout);
+  assert.ok(hollow.stdout.includes(ALL_BACK), hollow.stdout);
+  assert.doesNotMatch(hollow.stdout, /until 2027-03-01/);
+  // With one check fewer than was accepted for good, the date has something to ask back.
+  const real = attempt(1);
   assert.equal(real.status, 0, real.stdout + real.stderr);
   assert.match(real.stdout, /until 2027-03-01/);
 });
@@ -392,4 +423,34 @@ test('NB-40 messages: with nothing to accept, deviate names as running only a da
   assert.equal(status, 2);
   assert.match(stderr, /there is nothing to accept\. If this change moved the lock/);
   assert.doesNotMatch(stderr, /runs until/);
+});
+
+test('NB-34 record: on a count by a command the keys are no files, so a dated move from one key to another keeps its date', () => {
+  const repo = makeRepo({
+    'rules.json': '{"a":2}\n',
+    'noback.json': config({ lint: ratchet({ type: 'counts', better: 'lower', run: 'cat rules.json' }) }),
+    'noback.lock.json': lockOf({ lint: { a: 2 } }),
+  });
+  git(repo, 'checkout', '-q', '-b', 'change');
+  write(repo, 'rules.json', '{"a":1,"b":1}\n');
+  assert.equal(cli(repo, ['deviate', 'lint', '--why', 'rule b until March', '--until', '2026-03-01'], on('2026-01-10')).status, 0);
+  commitAll(repo, 'rule b');
+  const { status, stdout } = cli(repo, ['check', '--base', 'main', '--tight'], on('2026-01-10'));
+  assert.equal(status, 0, stdout);
+  assert.match(stdout, /until 2026-03-01/);
+});
+
+test('NB-22 renews: a renewal that names no record at all is not told that both records are new', () => {
+  const repo = numberRepo({ value: 5, lock: 3 });
+  git(repo, 'checkout', '-q', '-b', 'change');
+  assert.equal(cli(repo, ['deviate', 'n', '--why', 'accepted for the migration', '--until', '2026-06-01'], on('2026-03-02')).status, 0);
+  const [id] = readdirSync(join(repo, DIR)).filter((name) => name.endsWith('.json')).map((name) => name.slice(0, -5));
+  const path = join(repo, DIR, `${id}.json`);
+  const record = JSON.parse(readFileSync(path, 'utf8'));
+  write(repo, `${DIR}/${id}.json`, `${JSON.stringify({ ...record, renews: '20260101-n-ffffffff' }, null, 2)}\n`);
+  commitAll(repo, 'a renewal of nothing');
+  const { status, stdout } = cli(repo, ['check', '--base', 'main'], on('2026-03-02'));
+  assert.equal(status, 1, stdout);
+  assert.ok(stdout.includes('it renews 20260101-n-ffffffff, which is no record of the base on the same ratchet whose end date has passed'), stdout);
+  assert.doesNotMatch(stdout, /Both records are new/);
 });

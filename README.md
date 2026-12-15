@@ -276,7 +276,7 @@ With `--until`, the debt is tracked instead of forgotten:
 - The day after the date, the whole value is due back to where the record started. If another decision was taken on the same ratchet in the meantime, the check asks about it again on that day.
 - The same command answers, once the date has passed. It writes a renewal: a record that names the one it takes the place of, and a decision like the first. With `--until` it sets a new date; without it, the value is accepted for good.
 - A renewal moves the date and never the value: when it lapses, what the first record asked back is still due. No other decision on the same ratchet moves a deadline.
-- A date needs a debt. On a per-file count it is judged by the total, so a step that only moves findings from one file to another is recorded without `--until`.
+- A date needs a debt. On a per-file count it is judged by the total, so a step that only moves findings from one file to another is recorded without `--until`. To keep a date on new findings while another file was cleaned, land the cleanup first, with `noback tighten`, in a change of its own.
 
 The check then passes for that ratchet, and it shows the decision to whoever reviews the change:
 
@@ -308,7 +308,7 @@ git add noback.lock.json
 
 Then commit the merge: the check compares commits. If `tighten` answers `worse` for a ratchet, your branch had accepted that value with a record written against the old lock. Run `noback deviate` for it again. The check then fails on the record that is no longer needed and names it: delete it.
 
-The same steps answer a record that no longer fits its own change: a `tighten` after a `deviate` on the same ratchet, or a deviation whose date passed before the change was merged. The check names the record and prints the steps: delete it, take the lock of the base again, run `noback deviate` once. The lock is one file, so taking it from the base takes back every ratchet: if the same change holds a decision on another ratchet, record that one again too.
+The same steps answer a record that no longer fits its own change: a `tighten` after a `deviate` on the same ratchet, or a deviation whose date passed before the change was merged. The check names the record and prints the steps: delete it, take the lock of the base again, run `noback deviate` once. The lock is one file, so taking it from the base takes back every ratchet: delete the other records of the same change too, run `noback deviate` once for each ratchet they covered, and run `noback tighten` again if the change had tightened.
 
 ## Evidence
 

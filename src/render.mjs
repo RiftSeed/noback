@@ -55,7 +55,7 @@ const expiredLines = (ratchet) => ratchet.expired.flatMap((item) => {
 
 // The lock is one file: taking it from the base takes back the entry of every ratchet.
 const BASE_LOCK = 'take the lock of the base again';
-const ALL_BACK = '        (that takes back the lock of every ratchet: another decision of this change is recorded again too)';
+const ALL_BACK = '        (that takes back the lock of every ratchet, so delete the other records of this change too and run noback deviate once for each ratchet they covered)';
 const deviateCommand = (target) => `noback deviate ${esc(target)} --why "..."`;
 // Mode `record` cannot stop an agent from writing the record. It can say whose decision this is.
 const ASK_FIRST = '        (an AI agent asks the person first: this is not its decision to take)';
