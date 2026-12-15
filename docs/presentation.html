@@ -236,6 +236,34 @@ code.r{color:var(--corallo)}
   .uscite th,.uscite td{padding-right:10px;overflow-wrap:anywhere}
 }
 
+
+.flusso{display:grid;grid-template-columns:11cqw repeat(4,minmax(0,1fr));grid-template-rows:auto auto;gap:1.2cqw 2.4cqw;margin-bottom:1.6cqw}
+.coppia{display:grid;grid-row:span 2;grid-template-rows:subgrid;gap:1.2cqw}
+.ingresso,.fase{border:1px solid var(--riga);border-radius:12px;padding:1.1cqw 1.3cqw;background:var(--fondo);display:grid;gap:.4cqw;align-content:start;position:relative}
+.ingresso{background:transparent;border-style:dashed}
+.ingresso b,.fase b{font:600 clamp(14px,1.4cqw,19px)/1.25 var(--titoli);color:var(--ink)}
+.ingresso>span,.fase>span{font-size:clamp(12px,1.15cqw,16px);color:var(--muto);line-height:1.4}
+.fase::before{content:"→";position:absolute;left:-1.2cqw;top:50%;transform:translate(-50%,-50%);color:var(--muto);font-size:clamp(14px,1.5cqw,20px)}
+.etichetta{font:500 clamp(12px,1.15cqw,16px)/1.3 var(--mono);color:var(--acqua);align-self:center}
+.tiene{border-radius:12px;padding:1.1cqw 1.3cqw;background:rgba(94,234,212,.07);border:1px solid rgba(94,234,212,.35);font-size:clamp(13px,1.25cqw,17px);line-height:1.4;color:var(--ink)}
+.ciclo td,.ciclo th{font-size:clamp(13px,1.28cqw,18px);padding-top:.75cqw;padding-bottom:.75cqw}
+.ciclo td:first-child{white-space:normal;width:32%}
+.ciclo td:nth-child(2){color:var(--muto);width:28%}
+.ciclo td.r{color:var(--corallo)}.ciclo td.a{color:var(--ambra)}.ciclo td.v{color:var(--acqua)}
+.ciclo+.striscia{margin-top:1.4cqw}
+@media (max-width:760px),(max-aspect-ratio:1/1){
+  .flusso{grid-template-columns:minmax(0,1fr);gap:16px}
+  .coppia{grid-row:auto;grid-template-rows:none;gap:8px}
+  .coppia.zero .etichetta{display:none}
+  .fase::before{display:none}
+  .ciclo thead{display:none}
+  .ciclo tr{display:grid;gap:4px;padding:12px 0;border-bottom:1px solid var(--riga)}
+  .ciclo td{border:0;padding:0;width:auto!important}
+  .ciclo td:nth-child(2)::before{content:"Senza Noback: "}
+  html[data-lang="en"] .ciclo td:nth-child(2)::before{content:"Without Noback: "}
+  .ciclo td:nth-child(3)::before{content:"Con Noback: "}
+  html[data-lang="en"] .ciclo td:nth-child(3)::before{content:"With Noback: "}
+}
 </style>
 </head>
 <body>
@@ -274,8 +302,9 @@ code.r{color:var(--corallo)}
     <div><b><span lang="en">The problem</span><span lang="it">Il problema</span></b><p><span lang="en">Software quality is lost through small shortcuts (a test removed, a warning silenced) that pass the automatic checks and leave no record of who accepted them and why.</span><span lang="it">La qualità del software si perde con piccole scorciatoie (un test tolto, un avviso silenziato) che superano i controlli automatici e non lasciano scritto chi le ha accettate e perché.</span></p><i>3</i></div>
     <div><b><span lang="en">Why now</span><span lang="it">Perché ora</span></b><p><span lang="en">AI coding agents asked to make the checks pass can take the same shortcuts.</span><span lang="it">Gli agenti di IA a cui si chiede di far passare i controlli possono prendere le stesse scorciatoie.</span></p><i>4</i></div>
     <div><b><span lang="en">The answer</span><span lang="it">La risposta</span></b><p><span lang="en">Noback locks the measures a team chooses: they may improve; getting worse takes a written record with a name and a reason. The rules come from the main branch, so a change cannot weaken them.</span><span lang="it">Noback blocca le misure scelte dal team: possono migliorare; per peggiorare serve una deroga scritta, con nome e motivo. Le regole vengono dal ramo principale, quindi una modifica non può indebolirle.</span></p><i>5-9</i></div>
-    <div><b><span lang="en">The cost</span><span lang="it">Il costo</span></b><p><span lang="en">One command, two files, one step in the automatic checks. No service, no account, no runtime dependency. MIT licence.</span><span lang="it">Un comando, due file, un passo nei controlli automatici. Nessun servizio, nessun account, nessuna dipendenza. Licenza MIT.</span></p><i>10</i></div>
-    <div><b><span lang="en">Trust</span><span lang="it">L'affidabilità</span></b><p><span lang="en">450 tests, 41 requirements each named by a test, 1,046 commits of other projects replayed with no tool error; 82 stopped for a person to judge. Its limits are stated.</span><span lang="it">450 test, 41 requisiti ognuno richiamato da un test, 1.046 commit di altri progetti ripercorsi senza errori dello strumento; 82 fermati perché decida una persona. I limiti sono dichiarati.</span></p><i>12-13</i></div>
+    <div><b><span lang="en">An example</span><span lang="it">Un esempio</span></b><p><span lang="en">On an embedded control unit that watches CAN signals, it holds the signals, the fault codes and the diagnostic thresholds; nothing runs on the unit.</span><span lang="it">In una centralina embedded che sorveglia segnali CAN tiene fermi segnali, codici di guasto e soglie diagnostiche; sulla centralina non gira nulla.</span></p><i>10-11</i></div>
+    <div><b><span lang="en">The cost</span><span lang="it">Il costo</span></b><p><span lang="en">One command, two files, one step in the automatic checks. No service, no account, no runtime dependency. MIT licence.</span><span lang="it">Un comando, due file, un passo nei controlli automatici. Nessun servizio, nessun account, nessuna dipendenza. Licenza MIT.</span></p><i>12</i></div>
+    <div><b><span lang="en">Trust</span><span lang="it">L'affidabilità</span></b><p><span lang="en">450 tests, 41 requirements each named by a test, 1,046 commits of other projects replayed with no tool error; 82 stopped for a person to judge. Its limits are stated.</span><span lang="it">450 test, 41 requisiti ognuno richiamato da un test, 1.046 commit di altri progetti ripercorsi senza errori dello strumento; 82 fermati perché decida una persona. I limiti sono dichiarati.</span></p><i>14-15</i></div>
   </div>
 </div><div class="brand" data-mark>Noback</div><div class="num">02</div></div></section>
 
@@ -427,6 +456,37 @@ code.r{color:var(--corallo)}
   <p class="piede"><span lang="en">In the default level an agent can write the record itself; it cannot hide it. For a person to decide every time, choose review or signed.</span><span lang="it">Nel livello predefinito un agente può scrivere la deroga da sé; non può nasconderla. Perché decida sempre una persona servono la revisione o la firma.</span></p>
 </div><div class="brand" data-mark>Noback</div><div class="num">09</div></div></section>
 
+<!-- 10 Applied example: the control unit -->
+<section class="stage"><div class="slide"><div class="pad">
+  <div class="part"><span lang="en">An applied example</span><span lang="it">Un esempio applicato</span></div>
+  <h2><span lang="en">Example: on a control unit that watches CAN signals, Noback holds the signals, the faults and the thresholds</span><span lang="it">Esempio: in una centralina che sorveglia segnali CAN, Noback tiene fermi segnali, guasti e soglie</span></h2>
+  <p class="nota" style="margin-bottom:1.6cqw"><span lang="en">Illustrative example: an imagined embedded project, to show where the measures come from.</span><span lang="it">Esempio illustrativo: un progetto embedded immaginato, per mostrare da dove vengono le misure.</span></p>
+  <div class="flusso">
+    <div class="coppia zero"><div class="ingresso"><b><span lang="en">CAN bus</span><span lang="it">Bus CAN</span></b><span><span lang="en">frames from the vehicle</span><span lang="it">frame dal veicolo</span></span></div><div class="etichetta"><span lang="en">What Noback holds</span><span lang="it">Cosa tiene Noback</span></div></div>
+    <div class="coppia"><div class="fase"><b><span lang="en">Decode</span><span lang="it">Decodifica</span></b><span><span lang="en">signals taken from the frames with the CAN database (.dbc)</span><span lang="it">segnali estratti dai frame con il database CAN (.dbc)</span></span></div><div class="tiene"><span lang="en">Signals watched: added, never dropped in silence. Every signal has a test.</span><span lang="it">Segnali sorvegliati: si aggiungono, non spariscono in silenzio. Ogni segnale ha un test.</span></div></div>
+    <div class="coppia"><div class="fase"><b><span lang="en">Check</span><span lang="it">Controllo</span></b><span><span lang="en">range, and maximum time between two frames (100 ms)</span><span lang="it">limiti, e tempo massimo tra due frame (100 ms)</span></span></div><div class="tiene"><span lang="en">Thresholds: any edit, in either direction, needs a signed record.</span><span lang="it">Soglie: ogni modifica, in un verso o nell'altro, chiede una deroga firmata.</span></div></div>
+    <div class="coppia"><div class="fase"><b><span lang="en">Fault</span><span lang="it">Guasto</span></b><span><span lang="en">a fault code (DTC) after three confirmations</span><span lang="it">un codice di guasto (DTC) dopo tre conferme</span></span></div><div class="tiene"><span lang="en">Fault codes handled: none is lost without a written reason.</span><span lang="it">Codici di guasto gestiti: nessuno si perde senza un motivo scritto.</span></div></div>
+    <div class="coppia"><div class="fase"><b><span lang="en">Code and tests</span><span lang="it">Codice e test</span></b><span><span lang="en">the C module and its tests on the development computer</span><span lang="it">il modulo in C e i suoi test sul computer di sviluppo</span></span></div><div class="tiene"><span lang="en">Silenced warnings (<code>#pragma … ignored</code>, <code>NOLINT</code>) may only go down; tests are held by name.</span><span lang="it">Gli avvisi silenziati (<code>#pragma … ignored</code>, <code>NOLINT</code>) possono solo scendere; i test sono tenuti per nome.</span></div></div>
+  </div>
+  <div class="striscia"><b><span lang="en">Integration</span><span lang="it">Integrazione</span></b><span><span lang="en">One step in CI and four short scripts that read the CAN database, the fault table and the test files. Nothing runs on the control unit; the project code stays in C.</span><span lang="it">Un passo nella CI e quattro brevi script che leggono il database CAN, la tabella dei guasti e i file di test. Sulla centralina non gira nulla; il codice del progetto resta in C.</span></span></div>
+</div><div class="brand" data-mark>Noback</div><div class="num">10</div></div></section>
+
+<!-- 11 Applied example: the development cycle -->
+<section class="stage"><div class="slide"><div class="pad">
+  <h2><span lang="en">In the development cycle it stops the silent steps back and sends diagnostic decisions to the person who signs</span><span lang="it">Nel ciclo di sviluppo ferma i passi indietro silenziosi e porta le decisioni sulla diagnostica a chi firma</span></h2>
+  <table class="ciclo">
+    <thead><tr><th><span lang="en">Situation</span><span lang="it">Situazione</span></th><th><span lang="en">Without Noback</span><span lang="it">Senza Noback</span></th><th><span lang="en">With Noback</span><span lang="it">Con Noback</span></th></tr></thead>
+    <tbody>
+      <tr><td><span lang="en">An agent deletes a failing decoding test to get green</span><span lang="it">Un agente cancella un test di decodifica che fallisce, per avere il verde</span></td><td><span lang="en">Checks green; the missing test goes unnoticed</span><span lang="it">Controlli verdi; il test mancante passa inosservato</span></td><td class="r"><span lang="en">Stopped: «test removed: decode battery voltage». The decoder gets fixed.</span><span lang="it">Fermato: «test tolto: decodifica tensione batteria». Si corregge il decoder.</span></td></tr>
+      <tr><td><span lang="en">The timeout goes from 100 to 250 ms to stop false alarms</span><span lang="it">Il timeout passa da 100 a 250 ms contro i falsi allarmi</span></td><td><span lang="en">One line in a header file, reviewed on a busy day</span><span lang="it">Una riga in un file di intestazione, rivista in una giornata piena</span></td><td class="r"><span lang="en">Stopped until the diagnostics lead signs a record with the reason</span><span lang="it">Fermato finché il responsabile della diagnostica non firma una deroga con il motivo</span></td></tr>
+      <tr><td><span lang="en">A fault code is dropped for a variant without that sensor</span><span lang="it">Un codice di guasto esce per una variante senza quel sensore</span></td><td><span lang="en">A year later nobody knows why it is gone</span><span lang="it">Un anno dopo nessuno sa perché manca</span></td><td><span lang="en">A record with no end date says why, and who accepted it</span><span lang="it">Una deroga senza scadenza dice perché è uscito e chi l'ha deciso</span></td></tr>
+      <tr><td><span lang="en">A new signal arrives with its test</span><span lang="it">Arriva un segnale nuovo con il suo test</span></td><td><span lang="en">Passes</span><span lang="it">Passa</span></td><td class="v"><span lang="en">Passes; the lock moves and the signal is held from then on</span><span lang="it">Passa; il blocco si sposta e da lì il segnale è tenuto</span></td></tr>
+    </tbody>
+  </table>
+  <div class="striscia"><b><span lang="en">Why it works</span><span lang="it">Perché funziona</span></b><span><span lang="en">Thresholds and lists come from the main branch, so a change cannot loosen them. Only a listed key can sign, here the diagnostics lead's, kept behind a passphrase so that no agent can use it. Each decision stays in the repository with its values and reason.</span><span lang="it">Soglie ed elenchi vengono dal ramo principale, quindi una modifica non può allentarli. Firma solo una chiave elencata, qui quella del responsabile della diagnostica, protetta da passphrase perché nessun agente possa usarla. Ogni decisione resta nel repository con valori e motivo.</span></span></div>
+  <p class="piede"><span lang="en">The cost: four short scripts at the start, a record when something must get worse, a false alarm when a test or a signal is renamed.</span><span lang="it">Il costo: quattro brevi script all'avvio, una deroga quando qualcosa deve peggiorare, un falso allarme quando si rinomina un test o un segnale.</span></p>
+</div><div class="brand" data-mark>Noback</div><div class="num">11</div></div></section>
+
 <!-- 10 Cost of adoption -->
 <section class="stage"><div class="slide"><div class="pad">
   <div class="part"><span lang="en">Adoption and trust</span><span lang="it">Adozione e fiducia</span></div>
@@ -446,7 +506,7 @@ code.r{color:var(--corallo)}
       </ul></div>
   </div>
   <div class="striscia"><b><span lang="en">Running cost</span><span lang="it">Costo nel tempo</span></b><span><span lang="en">A written record, with a reason, whenever something has to get worse. One more review, if the team chooses that level. Some false alarms: an honest edit that looks like a shortcut is stopped and asks for a record.</span><span lang="it">Una deroga scritta, con motivo, ogni volta che qualcosa deve peggiorare. Una revisione in più, se il team sceglie quel livello. Qualche falso allarme: una modifica onesta che somiglia a una scorciatoia viene fermata e chiede una deroga.</span></span></div>
-</div><div class="brand" data-mark>Noback</div><div class="num">10</div></div></section>
+</div><div class="brand" data-mark>Noback</div><div class="num">12</div></div></section>
 
 <!-- 11 Technical detail -->
 <section class="stage"><div class="slide tecnica"><div class="pad">
@@ -485,7 +545,7 @@ noback: 2 of 3 ratchets slipped
       <p class="nota" style="margin-top:2cqw"><span lang="en"><code>--base main</code> reads rules, locks and records from main. In CI it runs from a released copy (the GitHub Action), before any step that runs code of the change.</span><span lang="it"><code>--base main</code> legge regole, blocchi e deroghe da main. Nella CI gira da una copia rilasciata (l'azione per GitHub), prima di ogni passo che esegue codice della modifica.</span></p>
     </div>
   </div>
-</div><div class="brand" data-mark>Noback</div><div class="num">11</div></div></section>
+</div><div class="brand" data-mark>Noback</div><div class="num">13</div></div></section>
 
 <!-- 12 Evidence -->
 <section class="stage"><div class="slide"><div class="pad">
@@ -506,7 +566,7 @@ noback: 2 of 3 ratchets slipped
     <p style="margin:0"><span lang="en">Each stopped commit is a question for a person: whether that step back was wanted is for the people of those projects to say.</span><span lang="it">Ogni commit fermato è una domanda per una persona: se quel passo indietro era voluto lo dicono le persone di quei progetti.</span></p>
   </div>
   <p class="piede"><span lang="en">Before release: hostile reviews and a four-role release board, all run as AI sessions. Every way round that was found is listed in <code>ATTACKS.md</code>, closed or stated as a limit.</span><span lang="it">Prima dell'uscita: revisioni ostili e una commissione di rilascio di quattro ruoli, tutte condotte da sessioni di IA. Ogni aggiramento trovato è elencato in <code>ATTACKS.md</code>, chiuso o dichiarato come limite.</span></p>
-</div><div class="brand" data-mark>Noback</div><div class="num">12</div></div></section>
+</div><div class="brand" data-mark>Noback</div><div class="num">14</div></div></section>
 
 <!-- 13 Limits -->
 <section class="stage"><div class="slide"><div class="pad">
@@ -522,7 +582,7 @@ noback: 2 of 3 ratchets slipped
     </tbody>
   </table>
   <p class="piede muto"><span lang="en">The full list is in the README, under "What Noback cannot guarantee".</span><span lang="it">L'elenco completo è nel README, alla voce "What Noback cannot guarantee".</span></p>
-</div><div class="brand" data-mark>Noback</div><div class="num">13</div></div></section>
+</div><div class="brand" data-mark>Noback</div><div class="num">15</div></div></section>
 
 <!-- 14 Next step -->
 <section class="stage"><div class="slide"><div class="pad">
@@ -534,7 +594,7 @@ noback: 2 of 3 ratchets slipped
   </div>
   <div class="striscia"><b><span lang="en">Decisions for the team</span><span lang="it">Decisioni per il team</span></b><span><span lang="en">Which measures to hold beyond the three starters. Who may accept a step back.</span><span lang="it">Quali misure tenere oltre alle tre di partenza. Chi può accettare un passo indietro.</span></span></div>
   <p class="piede muto">github.com/RiftSeed/noback · MIT · <span lang="en">A new way round is reported as a security issue: SECURITY.md</span><span lang="it">Un nuovo aggiramento si segnala come problema di sicurezza: SECURITY.md</span></p>
-</div><div class="brand" data-mark>RiftSeed</div><div class="num">14</div></div></section>
+</div><div class="brand" data-mark>RiftSeed</div><div class="num">16</div></div></section>
 
 </main>
 
