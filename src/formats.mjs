@@ -1,6 +1,8 @@
 // NB-48: the output of a test runner read as the names of its tests. The parsers are part of the
 // tool, so a change cannot rewrite how its own tests are read: it can only change the command,
 // and the command is part of the judge. Each was built against the real output of its runner.
+import { realpathSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { fail } from './errors.mjs';
 import { isPlainObject, sortedUnique } from './util.mjs';
 
@@ -13,13 +15,29 @@ const ABSOLUTE = /^(?:\/|[A-Za-z]:\/)/;
 const slashes = (path) => path.replaceAll('\\', '/');
 const lower = (path) => (/^[A-Za-z]:\//.test(path) ? `${path[0].toLowerCase()}${path.slice(1)}` : path);
 
+// The printed path with its deepest existing folder replaced by that folder's real path, so a path
+// printed through a link (macOS prints /var for /private/var) can be matched with the real root.
+function throughLinks(path) {
+  for (let folder = path, rest = ''; folder !== dirname(folder); rest = folder.slice(dirname(folder).length) + rest, folder = dirname(folder)) {
+    try {
+      return slashes(realpathSync.native(folder)) + slashes(rest);
+    } catch {
+      // not there: try the folder above
+    }
+  }
+  return path;
+}
+
 // A path of the runner, relative to the repository and with forward slashes. `roots` holds the
-// root as the tool sees it and its real path: a runner may print either.
+// root as the tool sees it and its real path: a runner may print either, or a path through a link.
 function relative(format, file, roots) {
   const path = slashes(file);
   if (!ABSOLUTE.test(path)) return path.replace(/^(?:\.\/)+/, '');
-  for (const root of roots.map((candidate) => lower(slashes(candidate)).replace(/\/+$/, ''))) {
-    if (lower(path).startsWith(`${root}/`)) return path.slice(root.length + 1);
+  const bases = roots.map((candidate) => lower(slashes(candidate)).replace(/\/+$/, ''));
+  for (const candidate of [path, throughLinks(path)]) {
+    for (const root of bases) {
+      if (lower(candidate).startsWith(`${root}/`)) return candidate.slice(root.length + 1);
+    }
   }
   return fail(`format ${format}: ${file} is outside the repository`);
 }

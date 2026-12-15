@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, realpathSync, symlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseFormat } from '../src/formats.mjs';
 import { ROOT, cli, commitAll, config, git, lockOf, makeRepo, ratchet, write } from './helpers.mjs';
@@ -116,4 +117,13 @@ test('NB-48 judge: a format added or changed is a loosening, and a record on the
   const after = cli(repo, ['check', '--base', 'main']);
   assert.equal(after.status, 1, 'the record bound the format it accepted');
   assert.match(after.stdout, /loosening not covered: ratchet-changed:t\n {2}ratchet "t" changed: format/);
+});
+
+test('NB-48 formats: a path printed through a link to the repository, as macOS prints /var for /private/var, is read as inside it', () => {
+  const real = realpathSync(mkdtempSync(join(tmpdir(), 'nb-real-')));
+  const link = join(realpathSync(mkdtempSync(join(tmpdir(), 'nb-link-'))), 'repo');
+  symlinkSync(real, link);
+  const out = JSON.stringify([{ name: 'adds', file: join(link, 'src', 'a.test.ts') }]);
+  assert.deepEqual(parseFormat('vitest-list', out, real, [real]), ['src/a.test.ts > adds']);
+  assert.throws(() => parseFormat('vitest-list', JSON.stringify([{ name: 'x', file: join(tmpdir(), 'elsewhere', 'b.test.ts') }]), real, [real]), /outside the repository/);
 });

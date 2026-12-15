@@ -588,6 +588,7 @@
       "NB-48 check: a set read with a format holds the tests by name, and a test removed exits 1 with its name",
       "NB-48 config: format is one of the five, on a set measured with run only",
       "NB-48 formats: a name that changes from run to run is an error",
+      "NB-48 formats: a path printed through a link to the repository, as macOS prints /var for /private/var, is read as inside it",
       "NB-48 formats: an output of another shape is an error that names the format",
       "NB-48 formats: paths come out relative to the repository and with forward slashes",
       "NB-48 formats: the output of each runner is read as the names of its tests, by file, without repeats",

@@ -39,7 +39,8 @@ jobs:
           node-version: ${{ matrix.node }}
       - run: node --version && npm test
   # The action as another repository would use it: a small repository in the workspace,
-  # and the tool in a directory of its own.
+  # and the tool in a directory of its own. The repository exists only in this job, so GitHub
+  # knows none of its commits: the action reads no reviews, and no change here needs one.
   action:
     strategy:
       fail-fast: false
@@ -61,13 +62,14 @@ jobs:
           git config user.name "Example" && git config user.email "example@example.invalid"
           printf 'export const a = 1;\n' > a.ts
           git add a.ts && git commit -q -m "one file"
-          node tool/bin/noback.mjs init
-          git add noback.json noback.lock.json && git commit -q -m "adopt noback"
+          node tool/bin/noback.mjs init --approver example-owner
+          git add noback.json noback.lock.json .noback .github .gitattributes && git commit -q -m "adopt noback"
           printf 'export const b = 2;\n' > b.ts
           git add b.ts && git commit -q -m "a harmless change"
       - name: The harmless change passes
         uses: ./tool
         with:
+          approvals: off
           base: HEAD~1
           report: report.json
       - name: The report was written
@@ -83,6 +85,7 @@ jobs:
         continue-on-error: true
         uses: ./tool
         with:
+          approvals: off
           base: HEAD~1
       - name: It was stopped, not passed
         shell: bash
@@ -92,6 +95,7 @@ jobs:
         continue-on-error: true
         uses: ./tool
         with:
+          approvals: off
           base: '0000000000000000000000000000000000000000'
       - name: It was stopped there too
         shell: bash
@@ -101,6 +105,7 @@ jobs:
         continue-on-error: true
         uses: ./tool
         with:
+          approvals: off
           no-base: true
       - name: It was stopped there as well
         shell: bash
