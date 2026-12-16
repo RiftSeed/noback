@@ -261,7 +261,7 @@ export const isDefaultTestGlob = (glob) => DEFAULT_TEST_GLOBS.has(glob);
 // known by their path: `*.test-d.ts`, and folders named `type-tests`, `typetests` or `typing-examples`
 // anywhere, `typing` at the root or under a folder of tests (a module named `typing` inside a package is
 // product code). Each glob is written only when it reaches a tracked file.
-const TYPE_TEST_GLOBS = ['**/*.test-d.ts', '**/*.test-d.tsx', '**/type-tests/**', '**/typetests/**', '**/typing-examples/**', 'typing/**', '**/tests/typing/**', '**/test/typing/**'];
+export const TYPE_TEST_GLOBS = ['**/*.test-d.ts', '**/*.test-d.tsx', '**/type-tests/**', '**/typetests/**', '**/typing-examples/**', 'typing/**', '**/tests/typing/**', '**/test/typing/**'];
 export function typeTestGlobs(paths) {
   const read = readPaths(paths);
   return TYPE_TEST_GLOBS.filter((glob) => {
