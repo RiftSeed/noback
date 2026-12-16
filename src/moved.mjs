@@ -4,6 +4,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { listTrackedEntries, showAt } from './git.mjs';
+import { customTags, testedTags } from './gotags.mjs';
 import { liveSpans } from './live.mjs';
 import { identitiesIn } from './match.mjs';
 import { sortedUnique } from './util.mjs';
@@ -128,7 +129,40 @@ function liveIdentities(key, better, text, was, placed, before) {
   return alive;
 }
 
+// NB-50, NB-64, NB-166: what a rise is excused by: the lines that moved, and on a ratchet that may only
+// fall, the build constraints a .go file gained whose tags a test step passes to `go test -tags`.
 export function lineMoves(root, name, def, commit, value, lock) {
+  const moved = movedLines(root, name, def, commit, value, lock);
+  const tagged = taggedLines(root, name, def, commit, value, lock);
+  if (tagged.length === 0) return moved;
+  const excuse = { ...(moved?.excuse ?? {}) };
+  for (const { file, count } of tagged) excuse[file] = Math.min(own(excuse, file) + count, own(value, file) - own(lock, file));
+  return { excuse, moves: moved?.moves ?? [], tagged };
+}
+
+// NB-166: Round 12, track M. 16 Dec 2026, replay of round 11: a test file added with a build constraint
+// on a tag the CI matrix passes to `go test -tags` was counted as a test taken out of the run. On a
+// `counts` ratchet that may only fall, a rise of a .go file is excused by the build constraints it
+// gained whose every tag that does not only pick the platform is passed to `go test -tags` (or `go
+// vet -tags`) by a test step of a workflow in the working tree. The lock must follow, as for a move.
+const WORKFLOW_FILE = /^\.github\/workflows\/[^/]+\.ya?ml$/;
+function taggedLines(root, name, def, commit, value, lock) {
+  if (!hasFileKeys(def) || !commit || def.better !== 'lower') return [];
+  const rising = Object.keys(value).filter((key) => key.endsWith('.go') && own(value, key) > own(lock, key));
+  if (rising.length === 0) return [];
+  const pairs = rising.map((key) => [readNow(root, key) ?? EMPTY, showAt(root, commit, key) ?? EMPTY]);
+  const gained = gainedLines(name, def, root, pairs).map((lines) => lines.map(({ text }) => customTags(text)).filter((tags) => tags !== null));
+  if (!gained.some((list) => list.length > 0)) return [];
+  const workflows = [...trackedPaths(root)].filter((path) => WORKFLOW_FILE.test(path)).map((path) => readNow(root, path)).filter((text) => text !== null).map((text) => text.toString('utf8'));
+  const tested = testedTags(workflows);
+  return rising.map((file, index) => {
+    const passed = gained[index].filter((tags) => tags.every((tag) => tested.has(tag)));
+    const count = Math.min(passed.length, own(value, file) - own(lock, file));
+    return { file, count, tags: sortedUnique(passed.flat()) };
+  }).filter(({ count }) => count > 0);
+}
+
+function movedLines(root, name, def, commit, value, lock) {
   if (!hasFileKeys(def) || !commit || !holds(def.better, value, lock)) return null;
   const paths = trackedPaths(root);
   const keys = sortedUnique([...Object.keys(value), ...Object.keys(lock)]);

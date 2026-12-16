@@ -17,6 +17,8 @@ export const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'
 
 // NB-50
 export const moveText = (move, escape) => `moved: ${move.count} from ${escape(move.from)} to ${escape(move.to)}`;
+// NB-166: a build constraint excused because a test step passes its tags.
+export const taggedText = (item, escape) => `${escape(item.file)}: a build constraint on tags a test step passes to go test -tags (${item.tags.map(escape).join(', ')})`;
 
 // NB-39: why a deleted file did not pay for the rises (lower), or was not made up for (higher).
 const movedLine = ({ better, moved }) => (better === 'lower'
@@ -349,7 +351,8 @@ export function renderHuman(result, { color }) {
   const idle = result.ratchets.flatMap((ratchet) => ratchet.idle_globs.map((glob) => `note  ${esc(ratchet.name)}: the glob "${esc(glob)}" reaches no tracked file now`));
   // NB-50: a line moved from a file that fell to one that rose is named with both files.
   const moves = result.ratchets.flatMap((ratchet) => ratchet.moves.map((move) => `note  ${esc(ratchet.name)}: ${moveText(move, esc)}`));
-  const notes = [...notSearchedNotes(result.ratchets), ...emptiedNotes(result.ratchets), ...idle, ...moves];
+  const tagged = result.ratchets.flatMap((ratchet) => (ratchet.tagged ?? []).map((item) => `note  ${esc(ratchet.name)}: ${taggedText(item, esc)}`));
+  const notes = [...notSearchedNotes(result.ratchets), ...emptiedNotes(result.ratchets), ...idle, ...moves, ...tagged];
   // NB-41, NB-63: a move whose lock does not follow fails on any event, and says how to settle it.
   const movedBehind = result.behind_moved ?? [];
   const behind = result.behind.map((name) => (movedBehind.includes(name) ? movedBehindBlock(result.ratchets.find((ratchet) => ratchet.name === name), command, color) : [

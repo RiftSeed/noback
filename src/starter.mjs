@@ -1,6 +1,7 @@
 // NB-14, NB-54: the ratchets `init` writes. Text searches, so each pattern is anchored where the
 // thing it looks for can stand: a suppression in comment syntax, a test at the start of a line, and
 // the two that read tests only on the files a test runner loads.
+import { PLATFORM_TAG } from './gotags.mjs';
 import { compileGlob, matchesAny } from './glob.mjs';
 
 // What the starter leaves out: code that is not the project's own, generated files, lock files,
@@ -166,7 +167,9 @@ const FOCUSED = [
   // parameter does not stand before the `}` that closes it at the start of a line.
   '^func[ \\t]+TestMain[ \\t]*\\([ \\t]*(?<main>\\w+)[ \\t]+\\*testing\\.M[ \\t]*\\)[ \\t]*\\{(?!(?:(?!\\n\\})[\\s\\S]){0,4000}?\\b\\k<main>\\.Run[ \\t]*\\()',
   `(?<![\\w.])os\\.Exit[ \\t]*\\([ \\t]*0[ \\t]*\\)(?<!^[ \\t]*//[^\\n]{0,${COMMENT_REACH}})`,
-  '^//go:build\\b', '^//[ \\t]*\\+build\\b',
+  // NB-166: a constraint made only of the Go version, the system, the architecture, cgo, race or
+  // purego picks a platform, and is not counted; `ignore` and every other tag are.
+  `^//go:build\\b(?![ \\t!&|(),]*(?:${PLATFORM_TAG}[ \\t!&|(),]*)+\\r?$)`, `^//[ \\t]*\\+build\\b(?![ \\t!,]*(?:${PLATFORM_TAG}[ \\t!,]*)+\\r?$)`,
   // NB-133: an options object of node:test or Vitest that marks the test only.
   `${JS_OPTIONS}\\bonly[ \\t]*:[ \\t]*true\\b`,
 ].join('|');

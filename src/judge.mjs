@@ -11,6 +11,7 @@ import { isTestConfig, isViteConfig, NO_TEST_PART, testPart } from './testblock.
 import { postsStatus, runsTests, testSteps, testStepsChange } from './workflow.mjs';
 import { scriptsChange, stepScripts } from './stepscripts.mjs';
 import { madeTargets, MAKEFILE, makeChange, makeScriptNames } from './makefile.mjs';
+import { constraintTags } from './gotags.mjs';
 import { freshNotes } from './fresh.mjs';
 import { goneWithDirectory, isLiteralGlob } from './gonedir.mjs';
 import { inlinedFrom, inlinedNotes } from './inlined.mjs';
@@ -467,6 +468,7 @@ function projectFloor(root, base) {
 // NB-114: where a configuration named by a test step stands: judged at the base, there and not
 // judged, added by the change (and whether it includes nothing), or missing.
 function configContext(root, base, baseRead) {
+  let tags = null;
   const readText = (path) => {
     try {
       return readFileSync(join(root, path), 'utf8');
@@ -481,6 +483,11 @@ function configContext(root, base, baseRead) {
       return text === null ? null : toxEnvs(text);
     },
     floor: () => projectFloor(root, base),
+    // NB-167: the tags the build constraints of the .go files name, at the base and in the change.
+    goTags: () => {
+      tags ??= { before: constraintTags(root, base.commit), after: constraintTags(root) };
+      return tags;
+    },
     config: (path) => {
       const read = baseRead();
       if (showAt(root, base.commit, path) !== null) return { path, state: read.judgedAtBase(path) ? 'judged' : 'base', empty: false };

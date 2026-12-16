@@ -38,6 +38,7 @@ export function evaluateRatchet(root, name, def, lockRaw, settled = [], commit =
     fileKeys,
     moved: fileKeys ? movedCounts(def.better, measured, lock, gone) : null,
     moves: lines?.moves ?? [],
+    tagged: lines?.tagged ?? [],
     expired: [],
     not_searched: notSearched,
     linkedDirectories,
@@ -332,11 +333,12 @@ function followsMoves(working, ratchet) {
   const entry = lockEntry(working.lock, ratchet.name);
   if (entry === undefined || checkValue(ratchet.type, entry) !== null) return false;
   const lock = normalizeValue(ratchet.type, entry, ratchet.name);
-  return ratchet.moves.every(({ from, to }) => [from, to].every((key) => ownCount(lock, key) === ownCount(ratchet.measured, key)));
+  return ratchet.moves.every(({ from, to }) => [from, to].every((key) => ownCount(lock, key) === ownCount(ratchet.measured, key)))
+    && (ratchet.tagged ?? []).every(({ file }) => ownCount(lock, file) === ownCount(ratchet.measured, file));
 }
 
 const movesBehind = (working, ratchets) => ratchets
-  .filter((ratchet) => ratchet.verdict !== 'slipped' && ratchet.moves.length > 0 && !followsMoves(working, ratchet))
+  .filter((ratchet) => ratchet.verdict !== 'slipped' && (ratchet.moves.length > 0 || (ratchet.tagged ?? []).length > 0) && !followsMoves(working, ratchet))
   .map((ratchet) => ratchet.name);
 
 // The decisions this change brings with it: the new records that cover one of its loosenings, or

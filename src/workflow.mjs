@@ -357,11 +357,18 @@ function movedInto(before, after) {
     && before.include.every((entry) => after.axes[axis].some((value) => canon(value) === canon(entry)))) ?? null;
 }
 
-function mayGo(row, before, after, floor) {
+function mayGo(row, before, after, floor, rename = null) {
   const axis = /^axis (\S+) (.*)$/.exec(row);
   if (axis !== null) {
     const [was, now] = [before.axes[axis[1]] ?? [], after.axes[axis[1]] ?? []];
     const value = JSON.parse(axis[2]);
+    if (typeof value === 'string' && rename?.tags != null && rename.axes.has(axis[1])) {
+      const to = tagRename(value, was, now, rename.tags, rename.done.map(([, item]) => item));
+      if (to !== null) {
+        rename.done.push([value, to]);
+        return true;
+      }
+    }
     if (isMap(value) || embedsVersion(value)) return rowMayGo(value, now, floor);
     return versionMayGo(value, was, now, floor);
   }
@@ -374,19 +381,21 @@ function mayGo(row, before, after, floor) {
   return false;
 }
 
-function matrixChange(was, now, where, out, floor = null) {
+function matrixChange(was, now, where, out, floor = null, tags = null) {
   const [before, after] = [matrixRows(was), matrixRows(now)];
+  const rename = tags === null ? null : { ...tags, done: [] };
   if (before.rows === null || after.rows === null) {
     if (canon(was) !== canon(now)) out.loosened.push(`${where}: the strategy changed`);
     return null;
   }
   const gone = before.rows.filter((row) => !row.startsWith('exclude ') && !after.rows.includes(row));
-  const lost = gone.filter((row) => !mayGo(row, before, after, floor));
+  const lost = gone.filter((row) => !mayGo(row, before, after, floor, rename));
   const excluded = after.rows.filter((row) => row.startsWith('exclude ') && !before.rows.includes(row));
   const into = movedInto(before, after);
   if (lost.length > 0 || excluded.length > 0) out.loosened.push(`${where}: matrix entries removed (${[...lost, ...excluded].map((row) => row.replace(/^axis /, '')).join('; ')})`);
   else if (into !== null) out.stricter.push(`${where}: the include rows moved into the axis ${into}, every one of them kept`);
-  else if (gone.length > 0) out.stricter.push(`${where}: matrix rows replaced by newer versions of the same runtime, or below the support floor the change raises`);
+  else if (gone.length > (rename?.done.length ?? 0)) out.stricter.push(`${where}: matrix rows replaced by newer versions of the same runtime, or below the support floor the change raises`);
+  if (lost.length === 0 && excluded.length === 0 && rename !== null && rename.done.length > 0) out.stricter.push(`${where}: a build tag renamed in the matrix as in the build constraints (${rename.done.map(([from, to]) => `${from} → ${to}`).join(', ')})`);
   const added = after.rows.filter((row) => !row.startsWith('exclude ') && !before.rows.includes(row));
   if (added.length > 0) out.stricter.push(`${where}: matrix entries added`);
   return { into, before: before.axes, after: after.axes };
@@ -612,7 +621,9 @@ export function testStepsChange(before, after, context = null) {
       continue;
     }
     const where = `job ${id}`;
-    const matrix = matrixChange(was.strategy, now.strategy, where, out, context?.floor?.() ?? null);
+    const goTags = context?.goTags?.() ?? null;
+    const axes = goTags === null ? null : [...tagAxes(was)].filter((axis) => tagAxes(now).has(axis));
+    const matrix = matrixChange(was.strategy, now.strategy, where, out, context?.floor?.() ?? null, axes === null || axes.length === 0 ? null : { tags: goTags, axes: new Set(axes) });
     if (matrix?.into) {
       const others = Object.keys(matrix.after).filter((axis) => axis !== matrix.into && !Object.hasOwn(matrix.before, axis));
       if (readsAxes(now, others)) out.loosened.push(`${where}: a test step reads an axis the split added (${others.join(', ')})`);
@@ -626,6 +637,41 @@ export function testStepsChange(before, after, context = null) {
   }
   if (after.judged.some((id) => !taken.has(id) && before.jobs[id] === undefined)) out.stricter.push('jobs with test steps added');
   return out;
+}
+
+// NB-166, NB-167: Round 12, track M. 16 Dec 2026, replay of round 11: a build tag renamed in the
+// source and in the matrix that feeds `go test -tags` in one change was read as a row taken out.
+const GO_TEST = /(?<![\w./-])go[ \t]+(?:test|vet)(?![\w.-])/;
+const TAGS_FLAG = /(?:^|\s)--?tags(?:=|[ \t]+)(?:'([^']*)'|"([^"]*)"|([^\s;&|]+))/g;
+const MATRIX_READ = /\$\{\{\s*matrix\.([\w-]+)\s*\}\}/g;
+
+// The `-tags` values of the `go test` and `go vet` lines of a run script, each with the matrix axes it reads.
+export function tagsFlags(run) {
+  const out = [];
+  for (const line of String(run).split(/\n|&&|\|\||;/).filter((candidate) => GO_TEST.test(candidate))) {
+    for (const found of line.matchAll(TAGS_FLAG)) {
+      const value = found[1] ?? found[2] ?? found[3];
+      out.push({ value, axes: [...value.matchAll(MATRIX_READ)].map((read) => read[1]) });
+    }
+  }
+  return out;
+}
+
+const tagAxes = (job) => new Set((job.steps ?? []).filter((step) => typeof step.run === 'string' && step.command !== null).flatMap((step) => tagsFlags(step.run).flatMap(({ axes }) => axes)));
+const tagWords = (value) => value.split(/[,\s]+/).filter(Boolean);
+
+// NB-167: the value that takes the place of `value` in an axis that `go test -tags` reads, when the
+// tags it drops are named by the build constraints of the base and by none of the change, and the
+// tags it adds by those of the change and by none of the base; null otherwise.
+function tagRename(value, was, now, tags, taken) {
+  const old = tagWords(value);
+  for (const candidate of now.filter((item) => typeof item === 'string' && !was.includes(item) && !taken.includes(item))) {
+    const fresh = tagWords(candidate);
+    const [dropped, added] = [old.filter((tag) => !fresh.includes(tag)), fresh.filter((tag) => !old.includes(tag))];
+    if (dropped.length === 0 || dropped.length !== added.length) continue;
+    if (dropped.every((tag) => tags.before.has(tag) && !tags.after.has(tag)) && added.every((tag) => tags.after.has(tag) && !tags.before.has(tag))) return candidate;
+  }
+  return null;
 }
 
 // NB-83: a workflow that posts a commit status could post one named like a required check.
