@@ -47,7 +47,7 @@ function changed(repo, edits, approver) {
 }
 
 // Round 14, track O (NB-190): the version is raised by the change, so the approval of the pull request settles it.
-test('NB-171 check: a coded ignore of the checker the change raises, appended to a line otherwise unchanged, passes with a note once an approver approves', () => {
+test('NB-171 check: a coded ignore of the checker the change raises, appended to a line otherwise unchanged, passes with a note', () => {
   const repo = adopted();
   const edits = { '.pre-commit-config.yaml': PRECOMMIT('v0.9.4', 'v1.15.0'), 'src/shop/calls.py': SOURCE.replace('co = wrap.gi_code', 'co = wrap.gi_code  # type: ignore[union-attr]') };
   const waiting = changed(repo, edits);

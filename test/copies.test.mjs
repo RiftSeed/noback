@@ -34,7 +34,7 @@ function changed(repo, edits, approver) {
 }
 
 // Round 14, track O (NB-190): the copy is written by the change, so the approval of the pull request settles it.
-test('NB-170 check: a file added as a copy of a file that stays brings the suppressions and skips of its source with a note, once an approver approves', () => {
+test('NB-170 check: a file added as a copy of a file that stays brings the suppressions and skips of its source with a note', () => {
   const repo = adopted();
   const files = { 'adapters/bun/src/adapter.ts': ADAPTER.replace('step0', 'first'), 'adapters/bun/src/adapter.test.ts': SPEC };
   const waiting = changed(repo, files);

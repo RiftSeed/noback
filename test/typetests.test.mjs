@@ -74,7 +74,7 @@ const PYTHON = {
 const TYPING_TEST = 'from shop import total\n\nnone_var: None = total  # type: ignore[assignment]\nother: str = total(1, 2)  # type: ignore[assignment]\n';
 const CHECKED = PYTHON['noxfile.py'].replace('session.run("mypy", "shop")', 'session.run("mypy", "shop")\n    session.run("mypy", "--warn-unused-ignores", "shop/tests/typing")');
 // Round 14, track O (NB-190): the folder is new in the change, so the approval of the pull request settles it.
-test('NB-185 check: coded type ignores in a new type-test folder under the tests pass with a note, once an approver approves, when mypy runs there with --warn-unused-ignores or --strict; without it, in product code, or bare, they stop', () => {
+test('NB-185 check: coded type ignores in a new type-test folder under the tests pass with a note when mypy runs there with --warn-unused-ignores or --strict; without it, in product code, or bare, they stop', () => {
   const repo = makeRepo(PYTHON);
   assert.equal(cli(repo, ['init', '--approver', 'owner']).status, 0);
   commitAll(repo, 'noback');

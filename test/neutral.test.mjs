@@ -158,9 +158,16 @@ test('NB-155 vite: a configuration exported as a function that returns an object
 
 test('NB-155 check: a build plugin added to a vite.config written as a function passes with a note; a branch on the mode that turns its tests off stays a loosening', () => {
   const repo = judged({ 'vite.config.ts': VITE_FN, 'src/a.test.ts': 'export {};\n' }, ['vite.config.ts']);
-  const plugin = after(repo, { 'vite.config.ts': VITE_FN.replace('plugins: [a()]', 'plugins: [\n    a(),\n    b({ compiler: true }),\n  ]') });
-  assert.equal(plugin.run.status, 0, plugin.run.stdout);
-  assert.ok(notes(plugin).includes('test and lint settings unchanged, no record needed: vite.config.ts'), notes(plugin).join('\n'));
+  const withPlugin = { 'vite.config.ts': VITE_FN.replace('plugins: [a()]', 'plugins: [\n    a(),\n    b({ compiler: true }),\n  ]') };
+  // Round 14, track O: in a package with tests Vitest reads this file, and a plugin can rewrite the code
+  // under test, so a plugin added takes a record in this mode (an approval in mode review, NB-194). In a
+  // package with no tests it passes with the note, as before.
+  const plugin = after(repo, withPlugin);
+  assert.equal(plugin.run.status, 1, plugin.run.stdout);
+  assert.ok(plugin.report.loosenings.some((item) => item.key === 'judge:vite.config.ts' && /plugins changed in a Vite configuration that Vitest reads/.test(item.message)), plugin.run.stdout);
+  const untested = after(judged({ 'vite.config.ts': VITE_FN, 'src/a.ts': 'export {};\n' }, ['vite.config.ts']), withPlugin);
+  assert.equal(untested.run.status, 0, untested.run.stdout);
+  assert.ok(notes(untested).includes('test and lint settings unchanged, no record needed: vite.config.ts'), notes(untested).join('\n'));
   const branch = after(repo, { 'vite.config.ts': "import { defineConfig } from 'vite';\nexport default defineConfig(({ mode }) => {\n  if (mode === 'test') return { test: { include: [] } };\n  return { plugins: [a()], test: { include: ['src/**/*.test.ts'] } };\n});\n" });
   assert.equal(branch.run.status, 1, branch.run.stdout);
   assert.ok(loose(branch).some((item) => item.startsWith('judge:vite.config.ts')), loose(branch).join('\n'));

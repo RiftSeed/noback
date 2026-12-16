@@ -233,7 +233,7 @@ test('NB-95 tighten: a warning when files git does not track reach the globs of 
 });
 
 // Round 14, track O (NB-190): the help names what the change says of its own files beside narrow suppressions.
-test('NB-40 messages: --help says tighten raises the lock only for narrow suppressions and what the change says of its own files in mode review, and never loosens anything else', () => {
+test('NB-40 messages: --help says tighten raises the lock only for narrow suppressions in mode review, and never loosens anything else', () => {
   const { stdout } = cli(tmp(), ['--help']);
   const block = stdout.slice(stdout.indexOf('  noback tighten'), stdout.indexOf('  noback deviate <ratchet>'));
   assert.doesNotMatch(block, /it never loosens;/);

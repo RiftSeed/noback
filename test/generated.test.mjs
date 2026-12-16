@@ -34,7 +34,7 @@ function changed(repo, edits, approver) {
 
 // Round 14, track O (NB-190): a new file says it is generated in its own words, so the approval of the
 // pull request settles it: the check waits for an approver, and passes once one approves the head.
-test('NB-169 check: a generated file added with suppressions, by its name or its header, passes with a note naming it once an approver approves', () => {
+test('NB-169 check: a generated file added with suppressions, by its name or its header, passes with a note naming it', () => {
   const repo = adopted();
   const files = { 'test/fixtures/client/types.gen.ts': DISABLED(2), 'src/api_generated.ts': DISABLED(1) };
   const waiting = changed(repo, files);
