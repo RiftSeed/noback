@@ -80,3 +80,18 @@ test('NB-156 check: a change that adds test files a ratchet of the tests does no
   const report = JSON.parse(cli(repo, ['check', '--base', 'main', '--json']).stdout);
   assert.ok(report.judge_changes.some((item) => item.key === 'uncounted' && item.message === text), JSON.stringify(report.judge_changes));
 });
+
+// 16 Dec 2026, the self-check of round 14: a ratchet of product code (`network-imports`, on `src/**`
+// and `bin/**`) was told, at every change that added a test, that it "does not read" the test files.
+// A ratchet is one of the tests only when, at the base, its globs reach a test file.
+test('NB-156 check: a ratchet whose globs reach no test file at the base is no ratchet of the tests, and is not told of added test files', () => {
+  const imports = ratchet({ type: 'counts', better: 'lower', match: { pattern: 'fetch\\(', in: ['src/**'] } });
+  const assertions = ratchet({ type: 'counts', better: 'higher', match: { pattern: 'expect\\(', in: ['test/**/*.test.ts'] } });
+  const repo = makeRepo({ 'src/a.ts': 'export const a = 1;\n', 'test/a.test.ts': TEST, 'noback.json': config({ imports, assertions }), 'noback.lock.json': lockOf({ imports: {}, assertions: { 'test/a.test.ts': 2 } }) });
+  git(repo, 'checkout', '-q', '-b', 'change');
+  write(repo, 'test/b.test.ts', TEST);
+  commitAll(repo, 'one more test');
+  const run = cli(repo, ['check', '--base', 'main']);
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  assert.ok(!run.stdout.includes('tests not counted'), run.stdout);
+});
