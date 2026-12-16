@@ -292,7 +292,7 @@ export function runInit(io, options = {}) {
   const detected = { ...tools, sectioned: [...(options.github ? WORKFLOW_GLOBS.map((glob) => ({ glob, sections: [TEST_STEPS] })) : []), ...tools.sectioned] };
   const { sectioned } = detected;
   const judge = [
-    ...detected.paths.map(({ path, sections }) => (sections === undefined ? path : { glob: path, sections })), ...detected.optional.map((glob) => ({ glob, optional: true })),
+    ...detected.paths.map(({ path, sections }) => (sections === undefined ? path : { glob: path, sections })), ...detected.optional.map((glob) => ({ glob, optional: true, ...(detected.optionalSections[glob] === undefined ? {} : { sections: detected.optionalSections[glob] }) })),
     // NB-82, NB-85: the test steps of every workflow, and the settings that change how scripts run.
     ...sectioned.map(({ glob, sections }) => ({ glob, optional: true, sections })),
     // NB-77: the workflow init writes, and the workflows that already run Noback.

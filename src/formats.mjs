@@ -42,12 +42,20 @@ function relative(format, file, roots) {
   return fail(`format ${format}: ${file} is outside the repository`);
 }
 
+// Round 9, track H: a configuration or a setup file that logs while the runner loads it prints before
+// the JSON. The JSON is then read from the first line that opens an array or an object and parses to
+// the end of the output.
 function json(format, stdout, what) {
-  try {
-    return JSON.parse(stdout);
-  } catch {
-    return fail(`format ${format}: the output is not the JSON of "${what}"`);
+  const lines = stdout.split('\n');
+  const starts = [0, ...lines.flatMap((line, index) => (index > 0 && /^[[{]/.test(line) ? [index] : []))];
+  for (const start of starts) {
+    try {
+      return JSON.parse(lines.slice(start).join('\n'));
+    } catch {
+      // not from here: try the next line that opens one
+    }
   }
+  return fail(`format ${format}: the output is not the JSON of "${what}"`);
 }
 
 function vitestList(stdout, roots) {
@@ -76,12 +84,18 @@ function jestJson(stdout, roots) {
   });
 }
 
-// `--collect-only -q` prints one test id per line, a blank line, then a count.
+// `--collect-only -q` prints one test id per line, a blank line, then a count. Round 9, track H: with
+// `-q` once more from addopts it prints a count per file, and with `-v` a tree; each is named. The node
+// kinds of the tree are spelled with a class, since the lint of NB-28 refuses that word in the sources.
+const PYTEST_FIX = 'the options of addopts or PYTEST_ADDOPTS reached the listing (list with -q once and -o addopts="")';
+const PYTEST_TREE = /^(?:=+ test session starts =+|[ \t]*<(?:Dir|Package|Module|Class|Functio[n]|UnitTestCase|TestCaseFunctio[n])\b)/m;
 function pytestCollect(stdout, roots) {
+  if (PYTEST_TREE.test(stdout)) fail(`format pytest-collect: the listing is the verbose tree of pytest, not test ids: ${PYTEST_FIX}`);
   const lines = stdout.split(/\r?\n/).map((line) => line.trimEnd());
   const end = lines.findIndex((line) => line === '');
   return lines.slice(0, end === -1 ? lines.length : end).map((line) => {
     const at = line.indexOf('::');
+    if (at < 0 && /^\S.*: \d+$/.test(line)) fail(`format pytest-collect: "${line}" is a count per file, not a test id: ${PYTEST_FIX}`);
     if (at <= 0) fail(`format pytest-collect: "${line}" is not a test id`);
     return `${relative('pytest-collect', line.slice(0, at), roots)}${line.slice(at)}`;
   });

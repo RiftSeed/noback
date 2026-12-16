@@ -14,6 +14,18 @@ const SCRIPT_SETTINGS = [
   { glob: '**/.yarnrc.yml', optional: true, sections: ['enableScripts', 'scriptShell'] },
   { glob: '**/bunfig.toml', optional: true, sections: ['run', 'test'] },
 ];
+// NB-102: with pytest found, what the test run reads is judged too, added later or not.
+const sectioned = (glob, sections) => ({ glob, optional: true, sections });
+const CFG = ['coverage:', 'flake8', 'mypy', 'pytest', 'tool:pytest'];
+const PYTHON_RUN = {
+  '**/.coveragerc': optional('**/.coveragerc'), '**/.flake8': optional('**/.flake8'), '**/.mypy.ini': optional('**/.mypy.ini'),
+  '**/.pytest.ini': optional('**/.pytest.ini'), '**/.ruff.toml': optional('**/.ruff.toml'), '**/conftest.py': optional('**/conftest.py'),
+  '**/mypy.ini': optional('**/mypy.ini'), '**/pyproject.toml': sectioned('**/pyproject.toml', ['tool.coverage', 'tool.mypy', 'tool.pylint', 'tool.pyright', 'tool.pytest', 'tool.ruff']),
+  '**/pyrightconfig.json': optional('**/pyrightconfig.json'), '**/ruff.toml': optional('**/ruff.toml'), '**/setup.cfg': sectioned('**/setup.cfg', CFG),
+  '**/tox.ini': sectioned('**/tox.ini', ['[testenv:*test*]', '[testenv:py2*]', '[testenv:py3*]', '[testenv:pypy*]', '[testenv:unit*]', '[testenv]', ...CFG]),
+};
+// The optional entries of a list of globs, in the order init writes them.
+const optionals = (globs) => [...globs].sort().map((glob) => PYTHON_RUN[glob] ?? optional(glob));
 
 test('NB-53 init: the configurations of the linter, the type checker, the test runner and coverage go under judge by path, with optional globs for one added later', () => {
   const repo = makeRepo({
@@ -30,10 +42,12 @@ test('NB-53 init: the configurations of the linter, the type checker, the test r
   assert.equal(status, 0, stdout);
   assert.deepEqual(judgeOf(repo), [
     '.golangci.yml', '.nycrc.json', 'eslint.config.js', 'packages/web/tsconfig.build.json', 'pytest.ini', 'tsconfig.json', 'vitest.config.ts',
-    optional('**/.eslintrc*'), optional('**/.golangci.*'), optional('**/.nycrc*'), optional('**/eslint.config.*'), optional('**/jsconfig.json'),
-    optional('**/pytest.ini'), optional('**/tsconfig*.json'), optional('**/vitest.config.*'), optional('**/vitest.workspace.*'),
+    ...optionals([
+      '**/.eslintrc*', '**/.golangci.*', '**/.nycrc*', '**/eslint.config.*', '**/jsconfig.json',
+      '**/pytest.ini', '**/tsconfig*.json', '**/vitest.config.*', '**/vitest.workspace.*', ...Object.keys(PYTHON_RUN),
+    ]),
   ]);
-  assert.match(stdout, /^judge: a change to one of these files is a loosening, unless it only makes a configuration that is data stricter\n {2}\.golangci\.yml\n {2}\.nycrc\.json\n {2}eslint\.config\.js\n {2}packages\/web\/tsconfig\.build\.json\n {2}pytest\.ini\n {2}tsconfig\.json\n {2}vitest\.config\.ts\n {2}optional, for one added later: \*\*\/\.eslintrc\*, /m);
+  assert.match(stdout, /^judge: a change to one of these files is a loosening, unless it only makes a configuration that is data stricter\n {2}\.golangci\.yml\n {2}\.nycrc\.json\n {2}eslint\.config\.js\n {2}packages\/web\/tsconfig\.build\.json\n {2}pytest\.ini\n {2}tsconfig\.json\n {2}vitest\.config\.ts\n {2}optional, for one added later: \*\*\/\.coveragerc, \*\*\/\.eslintrc\*, /m);
   const rules = parseCodeowners(read(repo, '.github/CODEOWNERS'), 'CODEOWNERS');
   for (const path of ['eslint.config.js', 'packages/web/tsconfig.build.json', 'packages/api/.eslintrc.json']) assert.deepEqual(ownersOf(rules, path), ['@alice'], path);
   assert.equal(cli(repo, ['check']).status, 0, 'the starter passes at once');
@@ -71,7 +85,8 @@ test('NB-53 init: a file that also holds dependencies goes under judge only when
   assert.equal(quiet.status, 0, quiet.stdout);
   // NB-59: jest is named among the dependencies and vite.config.ts is TypeScript, so a configuration
   // of their own added later is judged; no file is.
-  assert.deepEqual(judgeOf(plain), [optional('**/jest.config.*'), optional('**/jsconfig.json'), optional('**/tsconfig*.json'), ...SCRIPT_SETTINGS]);
+  // NB-104: c8 among the dependencies too.
+  assert.deepEqual(judgeOf(plain), [optional('**/.c8rc*'), optional('**/jest.config.*'), optional('**/jsconfig.json'), optional('**/tsconfig*.json'), ...SCRIPT_SETTINGS]);
   assert.match(quiet.stdout, /^judge: no configuration of a linter, a type checker, a test runner or coverage found; list yours under "judge" in noback\.json$/m);
 
   const mixed = makeRepo({
@@ -119,12 +134,15 @@ test('NB-59 init: a tool the project names without a configuration file of its o
   const { status, stdout } = cli(repo, ['init', '--approver', 'alice']);
   assert.equal(status, 0, stdout);
   assert.deepEqual(judgeOf(repo), [
-    optional('**/.eslintrc*'), optional('**/biome.json*'), optional('**/eslint.config.*'), optional('**/jsconfig.json'),
-    // NB-72: Vitest among the dependencies reads a vite.config.* too.
-    optional('**/pytest.ini'), optional('**/tsconfig*.json'), optional('**/vite.config.*'), optional('**/vitest.config.*'), optional('**/vitest.workspace.*'),
+    ...optionals([
+      '**/.eslintrc*', '**/biome.json*', '**/eslint.config.*', '**/jsconfig.json',
+      // NB-72: Vitest among the dependencies reads a vite.config.* too. NB-104: c8 among them, NB-102: pytest found.
+      '**/pytest.ini', '**/tsconfig*.json', '**/vite.config.*', '**/vitest.config.*', '**/vitest.workspace.*', '**/.c8rc*', ...Object.keys(PYTHON_RUN),
+    ]),
+    // NB-85: the settings that change how scripts run come after the optional globs.
     ...SCRIPT_SETTINGS,
   ]);
-  assert.match(stdout, /^judge: no configuration of a linter, a type checker, a test runner or coverage found; list yours under "judge" in noback\.json\n {2}optional, for one added later: \*\*\/\.eslintrc\*, /m);
+  assert.match(stdout, /^judge: no configuration of a linter, a type checker, a test runner or coverage found; list yours under "judge" in noback\.json\n {2}optional, for one added later: \*\*\/\.c8rc\*, \*\*\/\.coveragerc, \*\*\/\.eslintrc\*, /m);
   commitAll(repo, 'hold quality with noback');
   for (const [path, text] of [['vitest.config.ts', "export default { test: { exclude: ['src/**'] } };\n"], ['tsconfig.json', '{ "compilerOptions": { "strict": false } }\n']]) {
     git(repo, 'checkout', '-q', '-B', 'change', 'main');

@@ -21,7 +21,7 @@ const TOOLS = {
   typescript: { names: ['tsconfig*.json', 'jsconfig.json'] },
   vitest: { names: ['vitest.config.*', 'vitest.workspace.*'], own: 'vitest.config' },
   jest: { names: ['jest.config.*'], own: 'jest.config.js' },
-  pytest: { names: ['pytest.ini'], own: 'pytest.ini' },
+  pytest: { names: ['pytest.ini', '.pytest.ini'], own: 'pytest.ini' },
   ruff: { names: ['ruff.toml', '.ruff.toml'], own: 'ruff.toml' },
   mypy: { names: ['mypy.ini', '.mypy.ini'], own: 'mypy.ini' },
   pylint: { names: ['.pylintrc', 'pylintrc'], own: '.pylintrc' },
@@ -33,6 +33,9 @@ const TOOLS = {
   nyc: { names: ['.nycrc*'], own: '.nycrc.json' },
   c8: { names: ['.c8rc*'], own: '.c8rc.json' },
   codecov: { names: ['codecov.yml', '.codecov.yml'] },
+  mocha: { names: ['.mocharc*'] },
+  karma: { names: ['karma.conf.*'] },
+  playwright: { names: ['playwright.config.*'] },
 };
 
 // The files that hold dependencies too, and the section of each tool in them, as it is shown.
@@ -105,7 +108,20 @@ export function detectRunners(root, tracked) {
 // 15 Dec 2026, attack corpus (vitest-exclude, tsconfig-loosen): a new vitest.config.ts that loaded no
 // test, and a new tsconfig.json that turned strict off, passed where vitest was named only in
 // package.json and the TypeScript sources had no tsconfig.
-const DEPENDENCY_TOOLS = { eslint: 'eslint', typescript: 'typescript', vitest: 'vitest', jest: 'jest', '@biomejs/biome': 'biome', oxlint: 'oxlint' };
+const DEPENDENCY_TOOLS = {
+  eslint: 'eslint', typescript: 'typescript', vitest: 'vitest', jest: 'jest', '@biomejs/biome': 'biome', oxlint: 'oxlint',
+  mocha: 'mocha', karma: 'karma', '@playwright/test': 'playwright', c8: 'c8', nyc: 'nyc',
+};
+
+// Round 9, track H. 16 Dec 2026, a fresh evaluator in a Python project: a new conftest.py that ignored a
+// test file, a new .pytest.ini (read before pyproject.toml) with `-k`, and a new setup.cfg that set the
+// threshold of coverage to 0 (read before pyproject.toml too) all passed. With pytest found, what the
+// test run reads is judged by optional globs: every conftest.py, which is code that can deselect tests,
+// whole and not listed by path; the files of coverage, mypy, ruff, pyright and flake8; and the tool
+// sections of a setup.cfg, tox.ini or pyproject.toml anywhere, added later or not.
+const PYTHON_RUN = ['coverage.py', 'mypy', 'ruff', 'pyright', 'flake8'];
+const OPTIONAL_ONLY = { pytest: ['conftest.py'] };
+const PYTHON_SHARED = ['pyproject.toml', 'setup.cfg', 'tox.ini'];
 const TYPESCRIPT_SOURCE = /\.(?:ts|tsx|mts|cts)$/;
 const DECLARATIONS = /\.d\.(?:ts|mts|cts)$/;
 
@@ -246,17 +262,22 @@ export function detectJudge(root, tracked) {
   }
   const dependencies = dependencyNames(root, tracked);
   for (const tool of namedTools(root, tracked, own, dependencies)) tools.add(tool);
+  const python = tools.has('pytest');
+  if (python) for (const tool of PYTHON_RUN) tools.add(tool);
   const vendored = tracked.filter((path) => matchesAny(path, VENDORED));
   const optional = [];
   const skipped = [];
   // NB-72: Vitest reads vite.config.* where it has no file of its own, or merges it into its own.
   const extra = dependencies.has('vitest') ? ['**/vite.config.*'] : [];
-  for (const glob of [...[...tools].flatMap((tool) => (TOOLS[tool]?.names ?? []).map((name) => `**/${name}`)), ...extra]) {
+  const sectioned = python ? Object.fromEntries(MIXED.filter(({ names }) => PYTHON_SHARED.includes(names[0])).map(({ names, judged }) => [`**/${names[0]}`, sortedUnique(judged)])) : {};
+  const names = (tool) => [...(TOOLS[tool]?.names ?? []), ...(OPTIONAL_ONLY[tool] ?? [])].map((name) => `**/${name}`);
+  for (const glob of [...[...tools].flatMap(names), ...extra, ...Object.keys(sectioned)]) {
     const matcher = compileGlob(glob);
     const reaches = vendored.find((path) => matcher.test(path));
     if (reaches === undefined) optional.push(glob);
     else skipped.push({ glob, reaches });
   }
   const byPath = (a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
-  return { paths: paths.sort(byPath), optional: sortedUnique(optional), skipped, sectioned: sectionedGlobs(own, vendored) };
+  const optionalSections = Object.fromEntries(Object.entries(sectioned).filter(([glob]) => optional.includes(glob)));
+  return { paths: paths.sort(byPath), optional: sortedUnique(optional), optionalSections, skipped, sectioned: sectionedGlobs(own, vendored) };
 }
