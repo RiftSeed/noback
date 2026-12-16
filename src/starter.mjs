@@ -33,6 +33,10 @@ const EXPECT_ERROR = `${TS_MARKER}expect-error`;
 // In mode review a rise made of these only is settled by the approval of the pull request, with no
 // record. A marker that names nothing, or that reaches past its line, is not narrow.
 const CODES = '\\[[ \\t]*[A-Za-z][\\w, \\t-]*\\]';
+// Round 10, track J. 16 Dec 2026, a fresh reviewer: `# NOQA` and `# NoQa: E501` passed. flake8 and ruff
+// read the marker in any case, so it is spelled here in any case.
+const anyCase = (word) => word.replace(/[a-z]/g, (letter) => `[${letter}${letter.toUpperCase()}]`);
+const NOQA = anyCase('noqa');
 const NARROW_TAILS = {
   eslint: '-(?:next-)?line[ \\t]+[@\\w]',
   noqa: '[ \\t]*:[ \\t]*[A-Z]+[0-9]+',
@@ -48,7 +52,7 @@ const BIOME = '(?://|/\\*)[/*]{0,4}[ \\t]*biome-ignore';
 const DENO = '(?://|/\\*)[ \\t]*deno-lint-ignore';
 const NARROW = [
   `${ESLINT}${NARROW_TAILS.eslint}`, `${BIOME}${NARROW_TAILS.biome}`, `${DENO}${NARROW_TAILS.deno}`,
-  `#\\s*noqa${NARROW_TAILS.noqa}`, `#\\s*type:\\s*ignore${CODES}`, `#\\s*pylint:\\s*${NARROW_TAILS.pylint}`, `#\\s*pyright:\\s*ignore${CODES}`,
+  `#\\s*${NOQA}${NARROW_TAILS.noqa}`, `#\\s*type:\\s*ignore${CODES}`, `#\\s*pylint:\\s*${NARROW_TAILS.pylint}`, `#\\s*pyright:\\s*ignore${CODES}`,
   `#\\s*nosec${NARROW_TAILS.nosec}`, `//\\s*nolint${NARROW_TAILS.nolint}`, `//\\s*lint:${NARROW_TAILS.lint}`,
 ].join('|');
 // Round 9, track H. 16 Dec 2026, a fresh evaluator in a Python project: `# pragma: no cover` and an
@@ -69,8 +73,8 @@ const OTHER_SUPPRESSIONS = [
   ESLINT, '/\\*\\s*eslint\\s',
   `${TS_MARKER}(?:ignore|nocheck)`,
   BIOME, DENO,
-  '#\\s*noqa', '#\\s*type:\\s*ignore', '#\\s*pylint:\\s*(?:disable|skip-file)', '#\\s*pyright:\\s*ignore',
-  '#\\s*mypy:\\s*ignore-errors', '#\\s*nosec\\b', '#\\s*(?:flake8|ruff):\\s*noqa', '#\\s*rubocop:(?:disable|todo)',
+  `#\\s*${NOQA}`, '#\\s*type:\\s*ignore', '#\\s*pylint:\\s*(?:disable|skip-file)', '#\\s*pyright:\\s*ignore',
+  '#\\s*mypy:\\s*ignore-errors', '#\\s*nosec\\b', `#\\s*(?:${anyCase('flake8')}|${anyCase('ruff')}):\\s*${NOQA}`, '#\\s*rubocop:(?:disable|todo)',
   '//\\s*nolint', '//\\s*lint:(?:file-)?ignore',
   // An attribute of Rust at the start of a line or after another one; an annotation of Java there,
   // after other annotations, or on a parameter.
@@ -100,7 +104,14 @@ const SKIPPED = [
   // how a project runs its tests where they can run, and in the replay of pallets/click it was added by
   // 12 commits of 200, each with its reason. Whether a condition that names a variable holds in CI is
   // not in the text.
-  '\\bpytest\\.mark\\.(?:skip|xfail)\\b', `\\bpytest\\.mark\\.skipif[ \\t]*\\([ \\t]*${PY_TRUE}[ \\t]*[,)]`,
+  // Round 10, track J. 16 Dec 2026, a fresh reviewer: `import pytest as pt` then `@pt.mark.skip`,
+  // `from pytest import mark as m` then `@m.skip`, and `getattr(pytest.mark, "skip")` passed. A mark is
+  // read through any name before it, `getattr` on a mark is read, and since a text search cannot
+  // follow a name bound to the mark itself, the import that binds pytest, its mark or its skips to
+  // another name is counted in place of the skips written through it.
+  '\\bmark\\.(?:skip|xfail)\\b', `\\bmark\\.skipif[ \\t]*\\([ \\t]*${PY_TRUE}[ \\t]*[,)]`,
+  '\\bgetattr[ \\t]*\\([ \\t]*[\\w.]*\\bmark[ \\t]*,[ \\t]*[\'"](?:skip|xfail)',
+  '^[ \\t]*import[ \\t]+pytest[ \\t]+as\\b', '^[ \\t]*from[ \\t]+pytest[ \\t]+import\\b[^\\n]{0,200}?(?:\\bmark[ \\t]+as\\b|\\b(?:skip|xfail|importorskip)\\b)',
   '\\bpytest\\.(?:skip|xfail|importorskip)[ \\t]*\\(',
   '@(?:unittest\\.)?expectedFailure\\b', '\\bself\\.skipTest[ \\t]*\\(', '\\braise[ \\t]+(?:unittest\\.)?SkipTest\\b',
   '^[ \\t]*__test__[ \\t]*=[ \\t]*False\\b',
@@ -131,6 +142,10 @@ const FOCUSED = [
   '^[ \\t]*(?:it|test|describe|context|suite)(?:\\.\\w+)*\\.only\\b',
   '^[ \\t]*f(?:it|describe|test)[ \\t]*\\([ \\t]*[\'"`]',
   '^[ \\t]*@pytest\\.mark\\.only\\b',
+  // Round 10, track J. 16 Dec 2026, a fresh reviewer: `pytest.exit()`, `os._exit(0)` or `sys.exit()` in a
+  // test file ends the run where it stands, green with code 0, and the tests after it never run. Read
+  // on the test files only, where no command line exits on purpose; not on a line that is a comment.
+  `(?:\\bpytest\\.exit|(?<![\\w.])os\\._exit|(?<![\\w.])sys\\.exit)[ \\t]*\\((?<!^[ \\t]*#[^\\n]{0,${COMMENT_REACH}})`,
 ].join('|');
 
 // What a test checks: `expect(`, `assert(`, `assert.x(`, `assertX(`, `self.assertX(`, a Python
@@ -201,7 +216,7 @@ export function starterConfig(tests) {
       suppressions: ratchet('counts', 'lower', onTests ? SUPPRESSIONS : ALL_SUPPRESSIONS, [...SOURCE, ...DATA], 'A suppression hides a problem instead of fixing it.', { narrow: onTests ? NARROW : `${NARROW}|${EXPECT_ERROR}` }),
       ...(onTests ? { 'expect-error': ratchet('counts', 'lower', EXPECT_ERROR, [...SOURCE, ...tests.map((glob) => `!${glob}`)], 'A @ts-expect-error outside the tests hides a type error; in a test it states one, and is not counted.', { narrow: EXPECT_ERROR }) } : {}),
       'skipped-tests': ratchet('counts', 'lower', SKIPPED, SOURCE, 'A skipped test checks nothing.'),
-      ...(onTests ? { 'focused-tests': ratchet('counts', 'lower', FOCUSED, inTests, 'A test marked only leaves the other tests out of the run.') } : {}),
+      ...(onTests ? { 'focused-tests': ratchet('counts', 'lower', FOCUSED, inTests, 'A test marked only, or an exit from a test file, leaves the other tests out of the run.') } : {}),
       tests: ratchet('number', 'higher', TESTS, SOURCE, 'A test may be added or moved, never removed without a decision.', { rows: true }),
       ...(onTests ? { assertions: ratchet('counts', 'higher', ASSERTIONS, inTests, 'An assertion is what a test checks: one deleted, or a test emptied, checks less.', { rows: true }) } : {}),
     },
