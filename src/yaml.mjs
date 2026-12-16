@@ -2,8 +2,12 @@
 // sequences, plain and quoted scalars, `|` and `>` block scalars, flow sequences and maps (NB-153: over lines),
 // comments, and an anchor on a value with its aliases. It runs nothing and loads nothing. Whatever it
 // is not sure of (an anchor on a key, an alias to nothing, a merge key, a tag, a key written twice, a
-// tab in the indentation, a quoted scalar over several lines, a second document)
-// makes it return null, and the caller judges the file whole.
+// tab in the indentation, a quoted scalar over several lines inside a flow collection, a second
+// document) makes it return null, and the caller judges the file whole.
+// NB-175: Round 13, track N. 16 Dec 2026, replay of round 12: a stale bot whose message was a quoted
+// scalar over several lines made the reader give up, so the whole workflow was judged and four edits of
+// a file with no test step stopped. A quoted scalar may now span lines, each further in than its key,
+// folded as YAML folds it: a line break is a space, an empty line a break.
 // NB-153: 16 Dec 2026, round 10 replay: a matrix list written over several lines, `dir:` and then `[`
 // on its own line as prettier formats a long one, judged two workflows whole, and every edit of them
 // stopped. A flow collection may now span lines, each further in than the key it belongs to.
@@ -247,12 +251,25 @@ class Reader {
     if (alias !== null) return this.anchors.has(alias[1]) ? structuredClone(this.anchors.get(alias[1])) : unsure();
     if (/^[|>]/.test(body)) return this.block(body, indent);
     if (body[0] === '[' || body[0] === '{') return this.flow(body, indent);
-    if (body[0] === '"' || body[0] === "'") {
-      const [value, end] = quoted(body, 0);
-      if (!restIsEmpty(body, end)) unsure();
-      return value;
-    }
+    if (body[0] === '"' || body[0] === "'") return this.quotedLines(body, indent);
     return this.plainLines(indent, cutComment(body));
+  }
+
+  // NB-175: a quoted scalar that starts on `first` and may go on over the lines deeper than `indent`.
+  quotedLines(first, indent) {
+    let text = first;
+    for (let end = closingOf(text); end < 0; end = closingOf(text)) {
+      const line = this.lines[this.at];
+      if (line === undefined) unsure();
+      this.at += 1;
+      if (line.raw.trim() !== '' && line.indent <= indent) unsure();
+      text = `${text}\n${line.raw}`;
+    }
+    const end = closingOf(text);
+    if (!restIsEmpty(text, end)) unsure();
+    const lines = text.slice(1, end - 1).split('\n');
+    if (text[0] === '"' && lines.slice(0, -1).some((line) => /(?:^|[^\\])(?:\\\\)*\\[ \t]*$/.test(line))) unsure();
+    return quoted(`${text[0]}${foldLines(lines)}${text[0]}`, 0)[0];
   }
 
   // NB-153: a flow collection that starts on `first` and may go on over the lines deeper than `indent`;
@@ -271,21 +288,30 @@ class Reader {
     return flowValue(text, 0);
   }
 
-  // A plain scalar, and the lines deeper than `indent` that go on with it.
+  // A plain scalar, and the lines deeper than `indent` that go on with it. NB-175: folded as YAML
+  // folds it, an empty line a break; a line that starts with `- ` goes on with the text, and a comment
+  // ends it.
   plainLines(indent, first) {
     const parts = first === '' ? [] : [first];
-    for (let line = this.lines[this.at]; line !== undefined; line = this.lines[this.at]) {
+    let joined = first;
+    let breaks = 0;
+    let ended = false;
+    for (let line = this.lines[this.at]; line !== undefined && !ended; line = this.lines[this.at]) {
       if (line.text.trim() === '') {
         this.at += 1;
+        breaks += 1;
         continue;
       }
       if (line.indent <= indent || line.text.startsWith('#')) break;
-      if (keyOf(line.text) !== null || isItem(line.text)) unsure();
-      parts.push(cutComment(line.text));
+      if (keyOf(line.text) !== null) unsure();
+      const part = cutComment(line.text);
+      ended = part !== line.text.trim();
+      joined = parts.length === 0 ? part : `${joined}${breaks === 0 ? ' ' : '\n'.repeat(breaks)}${part}`;
+      parts.push(part);
+      breaks = 0;
       this.at += 1;
     }
     if (parts.length === 1) return plainValue(parts[0]);
-    const joined = parts.join(' ');
     if (/^["'[{|>]/.test(joined)) unsure();
     return joined;
   }
@@ -309,10 +335,16 @@ class Reader {
       lines.push(line.raw.slice(deeper));
       this.at += 1;
     }
-    while (lines.length > 0 && lines.at(-1) === '') lines.pop();
+    let trailing = 0;
+    while (lines.length > 0 && lines.at(-1) === '') {
+      lines.pop();
+      trailing += 1;
+    }
     const text = found[1] === '|' ? lines.join('\n') : folded(lines);
-    const chomp = found[3] ?? found[2] ?? '';
-    return chomp === '-' ? text : `${text}\n`;
+    // NB-175: `+` keeps the empty lines at the end, `-` drops the last break, and the default keeps one.
+    const chomp = found[3] ?? '';
+    if (chomp === '-') return text;
+    return chomp === '+' ? `${text}\n${'\n'.repeat(trailing)}` : `${text}\n`;
   }
 }
 
@@ -335,6 +367,38 @@ function folded(lines) {
     started = true;
     breaks = 0;
     wasDeeper = deeper;
+  }
+  return out;
+}
+
+// NB-175: where a quoted scalar that starts at the first character closes, or -1 while it is open.
+function closingOf(text) {
+  const quote = text[0];
+  for (let i = 1; i < text.length; i += 1) {
+    if (quote === '"' && text[i] === '\\') i += 1;
+    else if (text[i] === quote) {
+      if (quote === "'" && text[i + 1] === "'") i += 1;
+      else return i + 1;
+    }
+  }
+  return -1;
+}
+
+// NB-175: the lines of a quoted scalar folded: each trimmed where it meets a break, one break a space,
+// each empty line a break.
+function foldLines(lines) {
+  if (lines.length === 1) return lines[0];
+  let out = lines[0].replace(/[ \t]+$/, '');
+  let breaks = 0;
+  for (let at = 1; at < lines.length; at += 1) {
+    const last = at === lines.length - 1;
+    const line = last ? lines[at].replace(/^[ \t]+/, '') : lines[at].trim();
+    if (line === '' && !last) {
+      breaks += 1;
+      continue;
+    }
+    out += `${breaks === 0 ? ' ' : '\n'.repeat(breaks)}${line}`;
+    breaks = 0;
   }
   return out;
 }
