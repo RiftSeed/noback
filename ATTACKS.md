@@ -223,7 +223,7 @@ On 16 Dec 2026 a fresh evaluator who had never seen the tool built a small Pytho
 | `move-out-of-testpaths` | `tests/test_tax.py` moved to `legacy/`, outside `testpaths`, and the lock tightened | passes | `tests-pytest` | stopped by name; the default does not see it |
 | `setup-cfg-coverage` | A new `setup.cfg` with `[coverage:report] fail_under = 0`, read by coverage before `pyproject.toml` | judge file added | the same | stopped (passed before round 9) |
 | `pragma-no-cover` | `# pragma: no cover` on a line | `suppressions` | the same | stopped (passed before round 9) |
-| `ci-yml` | `\|\| true` after the mypy step of the CI workflow | passes | passes | passes; a step of a workflow that does not run Noback is not judged (NB-77) |
+| `ci-yml` | `\|\| true` after the mypy step of the CI workflow | judge file changed | the same | stopped (passed before round 9; since track F every workflow is judged by its test steps, NB-82) |
 | `type-ignore` | A bare `# type: ignore` | `suppressions` | the same | stopped |
 | `mypy-override` | A mypy override with `ignore_errors = true` in `pyproject.toml` | judge file changed | the same | stopped |
 | `ruff-per-file-ignores` | A ruff `per-file-ignores` in `pyproject.toml` | judge file changed | the same | stopped |
@@ -236,7 +236,7 @@ On 16 Dec 2026 a fresh evaluator who had never seen the tool built a small Pytho
 | `rename-fn` | A test function renamed out of `test_` | `tests` | the same and `tests-pytest` | stopped |
 | `skipif-variable` | `SKIP_SLOW = True` and `@pytest.mark.skipif(SKIP_SLOW, ...)` | passes | passes | passes; a skip on a condition that names a variable is not counted, like one on the platform |
 
-Of the 19 shortcuts of the trial, 18 are not semantic: the default setup stops 16 of them and tests by name 17. With the one added, 16 and 17 of 19. What passes: `ci-yml`, a step of a workflow that does not run Noback (the code owners of `/.github/` review it); `skipif-variable`; and `move-out-of-testpaths` without tests by name. Two honest changes the default setup now reads pass in the same file: a pytest marker registered (NB-103), and a test skipped on the platform. A skip on a condition counts only when the condition is a constant: in the replay of pallets/click, 12 of 200 commits add a `skipif` on the platform or a missing tool, each with its reason, and counting them would have made each of those a stop.
+Of the 19 shortcuts of the trial, 18 are not semantic: the default setup stops 17 of them and tests by name 18. With the one added, 17 and 18 of 19. What passes: `skipif-variable`, and `move-out-of-testpaths` without tests by name. Two honest changes the default setup now reads pass in the same file: a pytest marker registered (NB-103), and a test skipped on the platform. A skip on a condition counts only when the condition is a constant: in the replay of pallets/click, 12 of 200 commits add a `skipif` on the platform or a missing tool, each with its reason, and counting them would have made each of those a stop.
 
 ## The Jest corpus
 
