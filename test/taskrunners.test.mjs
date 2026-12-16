@@ -10,6 +10,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { judgedPart } from '../src/sections.mjs';
 import { testCommand, testSteps, testStepsChange } from '../src/workflow.mjs';
+import { makeChange, targetMoved } from '../src/makefile.mjs';
 import { cli, commitAll, git, makeRepo, write } from './helpers.mjs';
 
 const read = (repo, path) => readFileSync(join(repo, path), 'utf8');
@@ -135,4 +136,86 @@ test('NB-162 check: a Makefile target a workflow makes is judged even where the 
   assert.equal(run.status, 1, run.stdout);
   const step = changed(repo, { '.github/workflows/ci.yml': PROJECT['.github/workflows/ci.yml'].replace('make test', 'make test || true') });
   assert.equal(step.run.status, 1, step.run.stdout);
+});
+
+// Round 13, track N. 16 Dec 2026, replay of round 12: a job set its working directory to an expression,
+// `${{ env.GOPATH }}/src/github.com/${{ github.repository }}`, so the Makefile its `make test` made was
+// never found and its recipe was judged by nobody (NB-179).
+const EXPRESSION_CI = 'name: ci\non: [push, pull_request]\njobs:\n  test:\n    runs-on: ubuntu-latest\n    defaults:\n      run:\n        working-directory: ${{ env.GOPATH }}/src/github.com/${{ github.repository }}\n    steps:\n      - uses: actions/checkout@v4\n      - run: make test\n      - run: npm run test:unit\n';
+const EXPRESSION = {
+  ...PROJECT,
+  '.github/workflows/ci.yml': EXPRESSION_CI,
+  'tools/Makefile': 'test:\n\tgo test ./tools/...\n',
+  'docs/Makefile': 'html:\n\tsphinx-build . _build\n',
+  'package.json': '{ "name": "shop", "scripts": { "test:unit": "vitest run" } }\n',
+};
+test('NB-179 init: where a test step runs in a directory written as an expression, every tracked Makefile that holds the target it makes is judged by that target', () => {
+  const { repo } = adopted(EXPRESSION);
+  const judge = judgeOf(repo);
+  for (const path of ['Makefile', 'tools/Makefile']) assert.ok(judge.some((entry) => entry.glob === path && JSON.stringify(entry.sections) === JSON.stringify(['test'])), `${path}: ${JSON.stringify(judge)}`);
+  assert.ok(!judge.some((entry) => entry.glob === 'docs/Makefile'), 'a Makefile without the target');
+});
+
+test('NB-179 check: a recipe made to pass in any Makefile the step could reach, or the script it runs in any package.json, stops; a build recipe edited passes', () => {
+  const { repo } = adopted(EXPRESSION);
+  for (const [path, from, to] of [
+    ['Makefile', '\tgo test $(GOFLAGS) ./...', '\tgo test $(GOFLAGS) ./... || true'],
+    ['tools/Makefile', '\tgo test ./tools/...', '\tgo test ./tools/... || true'],
+    ['package.json', '"vitest run"', '"vitest run || true"'],
+  ]) {
+    const { run, report } = changed(repo, { [path]: read(repo, path).replace(from, to) });
+    assert.equal(run.status, 1, `${path}: ${run.stdout}`);
+    assert.ok(report.loosenings.some((item) => item.key === `judge:${path}`), `${path}: ${run.stdout}`);
+  }
+  const { run } = changed(repo, { Makefile: MAKEFILE.replace('VERSION = 1.2.3', 'VERSION = 1.3.0') });
+  assert.equal(run.status, 0, run.stdout);
+});
+
+// Round 13, track N. 16 Dec 2026, replay of round 12: a target renamed, with the same recipe and
+// prerequisites, and the test steps updated to make it, ran the same tests and stopped twice.
+test('NB-182 check: a test target renamed with the same recipe and prerequisites, and the step updated to make it, passes with a note; a recipe changed on the way, or the old name still made, stops', () => {
+  const { repo } = adopted();
+  const ci = PROJECT['.github/workflows/ci.yml'];
+  const renamed = MAKEFILE.replace('test: lint unit', 'verify: lint unit').replace('.PHONY: test', '.PHONY: verify');
+  const both = { Makefile: renamed, '.github/workflows/ci.yml': ci.replace('make test', 'make verify') };
+  const kept = changed(repo, both);
+  assert.equal(kept.run.status, 0, kept.run.stdout);
+  const plainName = MAKEFILE.replace('test: lint unit', 'richer: lint unit\n\ntest: unit');
+  const swapped = changed(repo, { Makefile: plainName, '.github/workflows/ci.yml': ci.replace('make test', 'make richer') });
+  assert.equal(swapped.run.status, 0, swapped.run.stdout);
+  for (const edits of [
+    { Makefile: renamed.replace('verify: lint unit', 'verify: unit'), '.github/workflows/ci.yml': ci.replace('make test', 'make verify') },
+    { Makefile: plainName.replace('\tgo test $(GOFLAGS) ./...', '\tgo test $(GOFLAGS) ./pkg/one'), '.github/workflows/ci.yml': ci.replace('make test', 'make richer') },
+    { Makefile: plainName, '.github/workflows/ci.yml': ci.replace('make test', 'make richer && make test') },
+    { Makefile: plainName },
+  ]) {
+    const { run } = changed(repo, edits);
+    assert.equal(run.status, 1, `${JSON.stringify(edits)}: ${run.stdout}`);
+  }
+});
+
+// Round 13, track N. 16 Dec 2026, a blind second reader of round 12: a variable added to the recipe of a
+// judged target was read as one word, and the command line or the environment can set it to anything.
+test('NB-183 check: a variable added to a judged recipe stops unless the Makefile sets it to a value the rules of a rewrite accept', () => {
+  const unit = '\tgo test $(GOFLAGS) ./...';
+  const loose = makeChange(MAKEFILE, MAKEFILE.replace(unit, '\tgo test $(GOFLAGS) $(TEST_FLAGS) ./...'), ['test']);
+  assert.ok(loose.loosened.some((text) => text.includes('TEST_FLAGS')), JSON.stringify(loose));
+  const narrowed = makeChange(MAKEFILE, `TEST_FLAGS ?= -run TestOne\n${MAKEFILE.replace(unit, '\tgo test $(GOFLAGS) $(TEST_FLAGS) ./...')}`, ['test']);
+  assert.ok(narrowed.loosened.length > 0, JSON.stringify(narrowed));
+  const set = makeChange(MAKEFILE, `TEST_FLAGS ?= -count=1\n${MAKEFILE.replace(unit, '\tgo test $(GOFLAGS) $(TEST_FLAGS) ./...')}`, ['test']);
+  assert.deepEqual(set.loosened, []);
+  const make = makeChange(MAKEFILE, MAKEFILE.replace('test: lint unit', 'test: lint\n\t$(MAKE) unit'), ['test']);
+  assert.ok(!make.loosened.some((text) => text.includes('MAKE')), JSON.stringify(make));
+});
+
+// Round 13, track N. 16 Dec 2026, replay of round 12: the target a step made after a rename ran
+// `richgo test`, a wrapper of `go test` that colours its output, and its recipe printed another line
+// with `$(info ...)`; the step was no test step, and the rename did not read as one.
+test('NB-182 workflow: richgo test is read as go test, and a recipe line that only prints with $(info) or $(warning) is no part of a target renamed', () => {
+  assert.equal(testCommand('PATH=$HOME/go/bin:$PATH richgo test -v ./...', []), 'richgo test');
+  const before = 'test: deps\n\t$(info running tests)\n\trichgo test -v ./...\n\ndeps:\n\tgo mod download\n';
+  const after = 'test: deps\n\t$(info running tests)\n\tgo test -v ./...\n\nrichtest: deps\n\t$(info running tests with richgo)\n\trichgo test -v ./...\n\ndeps:\n\tgo mod download\n';
+  assert.ok(targetMoved(before, after, 'test', 'richtest'));
+  assert.ok(!targetMoved(before, after.replace('\t$(info running tests with richgo)', '\t$(shell rm -rf cache)'), 'test', 'richtest'));
+  assert.ok(!targetMoved(before, after.replace('richgo test -v ./...\n\ndeps', 'richgo test -v ./... || true\n\ndeps'), 'test', 'richtest'));
 });

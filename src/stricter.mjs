@@ -11,6 +11,7 @@ import { parseIni, parseJsonc, parseToml } from './configdata.mjs';
 import { mapList, mapTable, NO_RENAMES } from './renames.mjs';
 import { isEnvSection, toxSections } from './tox.mjs';
 import { scriptTokens } from './comments.mjs';
+import { golangciNotes } from './golangci.mjs';
 import { judgedPart } from './sections.mjs';
 import { readYaml } from './yaml.mjs';
 import { runsNoback, WORKFLOW_PATH as WORKFLOW } from './setup.mjs';
@@ -621,15 +622,9 @@ function ini(before, after, context = {}) {
 }
 
 // NB-119: 16 Dec 2026, round 10, a new evaluator: a linter enabled in .golangci.yml, and an eslint rule
-// raised from "off" in eslint.config.js, needed a record. golangci-lint is read as data, setting by
-// setting; a flat eslint configuration is read token by token, and passes only when every token that
+// raised from "off" in eslint.config.js, needed a record. golangci-lint is read as data, by the model of
+// golangci.mjs (NB-177); a flat eslint configuration is read token by token, and passes only when every token that
 // moved is the severity of a rule, raised.
-const GOLANGCI_RULES = {
-  'linters.enable': grows(), 'linters.disable': shrinks(), 'linters.enable-all': flagOn(false), 'linters.disable-all': flagOff(false),
-  'linters.default': level(['none', 'fast', 'standard', 'all'], 'standard'), 'linters.exclusions.paths': shrinks(), 'issues.exclude-dirs': shrinks(),
-  'issues.exclude-files': shrinks(), 'issues.exclude': shrinks(), 'run.skip-dirs': shrinks(), 'run.skip-files': shrinks(), 'issues.new': flagOff(false),
-  version: NEUTRAL, 'run.timeout': NEUTRAL, 'run.go': NEUTRAL,
-};
 const readYamlData = (text) => {
   const value = readYaml(text);
   return isPlainObject(value) ? value : unknown();
@@ -715,7 +710,8 @@ function readerOf(path) {
   if (INI_NAMES.includes(name)) return { read: parseIni, compare: ini };
   if (name === 'pnpm-workspace.yaml') return { read: JSON.parse, compare: workspacePairs };
   if (name === 'go.work') return { read: readGoWork, compare: goWork };
-  if (/^\.golangci\.ya?ml$/.test(name)) return { read: readYamlData, compare: (before, after) => compareScope('', { rules: GOLANGCI_RULES }, before, after) };
+  // NB-177: both schemas of golangci-lint read into one model, with a closed table of renamed and retired linters.
+  if (/^\.golangci\.ya?ml$/.test(name)) return { read: readYamlData, compare: (before, after, context) => golangciNotes(before, after, typeof context?.goFloor === 'function' ? context.goFloor() : null) };
   if (/^eslint\.config\.(?:js|mjs|cjs|ts|mts|cts)$/.test(name)) return { read: scriptTokens, compare: flatEslint };
   return null;
 }

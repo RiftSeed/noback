@@ -171,3 +171,67 @@ test('NB-76 judge: a workflow change that only raises the version of an action i
   assert.equal(other.status, 1, other.stdout);
   assert.match(other.stdout, /loosening not covered: judge:\.github\/workflows\/ci\.yml/);
 });
+
+// Round 13, track N. 16 Dec 2026, replay of round 12: four edits of .golangci.yml stopped where every
+// check still ran: retired linters taken out, old names replaced by new ones, and the move to the version
+// 2 schema. A second reader asked for a closed table of successors.
+const GOLANGCI_V1 = 'run:\n  deadline: 5m\nlinters:\n  disable-all: true\n  enable:\n    - errcheck\n    - gas\n    - golint\n    - gosimple\n    - megacheck\n    - stylecheck\n    - goimports\n    - exportloopref\nlinters-settings:\n  govet:\n    enable:\n      - shadow\n';
+const GOLANGCI_V2 = 'version: "2"\nrun:\n  timeout: 5m\nformatters:\n  enable:\n    - goimports\nlinters:\n  default: none\n  enable:\n    - errcheck\n    - gosec\n    - gosimple\n    - staticcheck\n    - unused\n    - copyloopvar\n  settings:\n    govet:\n      enable:\n        - shadow\n';
+const golangci = (before, after, goFloor = null) => stricterNotes('.golangci.yml', before, after, null, { goFloor: () => goFloor });
+
+test('NB-177 golangci: a retired linter removed, an old name replaced by its new one, a linter added, a disable removed and the move to version 2 pass with a note', () => {
+  const v2 = golangci(GOLANGCI_V1, GOLANGCI_V2);
+  assert.ok(v2 !== null);
+  assert.match(v2.join('; '), /moved to version 2 of the schema.*gas → gosec; megacheck → gosimple, staticcheck, unused.*golint \(retired by golangci-lint, replaced by revive\) removed, which ran nothing/);
+  assert.match(v2.join('; '), /exportloopref removed, which Go 1\.22 and later need not, or copyloopvar replaces/);
+  const v1 = GOLANGCI_V1;
+  for (const [after, floor, note] of [
+    [v1.replace('    - golint\n', ''), null, /golint \(retired/],
+    [v1.replace('    - errcheck\n', '    - errcheck\n    - misspell\n'), null, /linters\.enable: misspell added/],
+    [v1.replace('    - exportloopref\n', ''), [1, 22], /exportloopref removed/],
+    [v1.replace('  disable-all: true\n', '  disable-all: true\n  disable:\n    - dupl\n'), null, null],
+    [v1.replace('  deadline: 5m', '  deadline: 10m\n  go: "1.22"'), null, null],
+    [v1.replace('      - shadow\n', '      - shadow\n      - nilness\n'), null, /settings\.govet\.enable: nilness added/],
+  ]) {
+    const found = golangci(v1, after, floor);
+    if (note === null && after.includes('disable:')) {
+      assert.equal(found, null, 'a disable list added turns a linter off');
+      continue;
+    }
+    assert.ok(found !== null, after);
+    if (note !== null) assert.match(found.join('; '), note);
+  }
+  assert.deepEqual(golangci(`${v1}  disable:\n    - dupl\n`.replace('linters-settings:\n  govet:\n    enable:\n      - shadow\n', '').replace('  disable-all: true\n', '') + 'linters-settings: {}\n', v1.replace('  disable-all: true\n', '').replace('linters-settings:\n  govet:\n    enable:\n      - shadow\n', 'linters-settings: {}\n')), ['linters.disable: dupl removed']);
+});
+
+test('NB-177 attack: a linter added beside an exclusion, a live linter removed, the default lowered, an exclusion or a setting that drops checks stays a loosening', () => {
+  const v1 = GOLANGCI_V1;
+  for (const after of [
+    v1.replace('    - errcheck\n', '    - errcheck\n    - misspell\n') + 'issues:\n  exclude-rules:\n    - path: _test\\.go\n      linters: [errcheck]\n',
+    v1.replace('    - errcheck\n', ''),
+    v1.replace('    - golint\n', '').replace('    - errcheck\n', ''),
+    v1.replace('    - exportloopref\n', ''),
+    v1.replace('  disable-all: true\n', '  disable-all: true\n  fast: true\n'),
+    `${v1}issues:\n  exclude-dirs:\n    - internal\n`,
+    `${v1}issues:\n  new-from-rev: HEAD~1\n`,
+    `${v1}issues:\n  max-issues-per-linter: 0\n`,
+    `${v1}issues:\n  exclude-use-default: true\n`.replace('exclude-use-default: true', 'exclude:\n    - "error return value"'),
+    v1.replace('      - shadow\n', '').replace('    enable:\n', '    disable:\n      - shadow\n    enable:\n'),
+    `${v1}run:\n  tests: false\n`.replace('run:\n  deadline: 5m\n', ''),
+  ]) {
+    assert.equal(golangci(v1, after, [1, 21]), null, after);
+  }
+  const v2 = GOLANGCI_V2;
+  for (const after of [
+    v2.replace('  default: none\n', '  default: none\n  exclusions:\n    presets:\n      - legacy\n'),
+    v2.replace('  default: none\n', '  default: none\n  exclusions:\n    paths:\n      - gen\n'),
+    v2.replace('    - staticcheck\n', ''),
+    v2.replace('version: "2"\n', ''),
+    v2.replace('  default: none\n', '  default: all\n  disable:\n    - gosec\n'),
+  ]) {
+    assert.equal(golangci(v2, after), null, after);
+  }
+  const all = 'linters:\n  enable-all: true\n  disable:\n    - dupl\n';
+  assert.ok(golangci(all, 'linters:\n  enable-all: true\n') !== null, 'a disable removed with every linter on');
+  assert.equal(golangci(all, 'linters:\n  enable-all: true\n  disable:\n    - dupl\n    - gosec\n'), null);
+});

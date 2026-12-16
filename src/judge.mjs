@@ -3,15 +3,17 @@ import { join, posix } from 'node:path';
 import { approversAt } from './approvals.mjs';
 import { CONFIG_FILE, DEVIATIONS_DIR, LOCK_FILE, approversPath, emptyLock, judgeGlobs, optionalGlobs, parseConfig, parseLock, sectionsByGlob, signersPath } from './config.mjs';
 import { onlyCommentsChanged } from './comments.mjs';
-import { judgedPart, TEST_STEPS } from './sections.mjs';
+import { judgedPart, NOX_SESSIONS, NOXFILE, TEST_STEPS } from './sections.mjs';
 import { actionBumps, addedNotes, floorOf, stricterNotes } from './stricter.mjs';
+import { goFloorOf, nodeFloorOf } from './floors.mjs';
+import { noxChange } from './nox.mjs';
 import { NO_RENAMES, renamesSince } from './renames.mjs';
 import { toxEnvs } from './tox.mjs';
 import { isTestConfig, isViteConfig, isVitestConfig, NO_TEST_PART, testPart } from './testblock.mjs';
 import { projectMove } from './projects.mjs';
 import { postsStatus, runsTests, testSteps, testStepsChange } from './workflow.mjs';
 import { scriptsChange, stepScripts } from './stepscripts.mjs';
-import { madeTargets, MAKEFILE, makeChange, makeScriptNames } from './makefile.mjs';
+import { madeTargets, MAKEFILE, makeChange, makeInvocations, makeScriptNames, makeTargets, parseMakefile, targetMoved } from './makefile.mjs';
 import { constraintTags } from './gotags.mjs';
 import { freshNotes } from './fresh.mjs';
 import { goneWithDirectory, isLiteralGlob } from './gonedir.mjs';
@@ -391,6 +393,12 @@ function stricterOf(root, base, { path, bytes }, baseRead, sections, renames = (
     const change = makeChange(before, after, sections, configContext(root, base, baseRead), posix.dirname(path) === '.' ? '' : posix.dirname(path));
     return change.loosened.length > 0 ? { stricter: null, added: false, why: change.loosened } : { stricter: change.stricter, added: false };
   }
+  // NB-180: the sessions of a noxfile read statement by statement.
+  if (sections !== null && sections.length === 1 && sections[0] === NOX_SESSIONS && NOXFILE.test(path)) {
+    const change = noxChange(before, after, projectFloor(root, base));
+    if (change.loosened.length > 0) return { stricter: null, added: false, why: change.loosened };
+    return { stricter: change.stricter.length > 0 ? change.stricter : ['the same statements, written another way'], added: false };
+  }
   if (sections === null && isTestConfig(path) && isPlainOnBothSides(root, base, path, bytes)) {
     const was = testPart(before);
     if (was !== null && was === testPart(after)) return { stricter: [], added: false, tests: true };
@@ -404,7 +412,7 @@ function stricterOf(root, base, { path, bytes }, baseRead, sections, renames = (
     if (moved !== null) return { stricter: [moved], added: false };
   }
   const why = [];
-  const stricter = stricterNotes(path, before, after, sections, { ...baseRead(), renames: renames(), why, projectFloor: () => projectFloor(root, base) });
+  const stricter = stricterNotes(path, before, after, sections, { ...baseRead(), renames: renames(), why, projectFloor: () => projectFloor(root, base), goFloor: () => runtimeFloor(root, base, 'go').after });
   return { stricter, added: false, ...(stricter === null && why.length > 0 ? { why } : {}) };
 }
 
@@ -471,10 +479,26 @@ function projectFloor(root, base) {
   return { before: floorAt((path) => textOrNull(showAt(root, base.commit, path))), after: floorAt(readText) };
 }
 
+// NB-178: the support floor of a runtime at the base and in the change: go.mod for Go, `engines.node` of
+// package.json for Node, and the floor of NB-145 for Python, each from the root.
+function runtimeFloor(root, base, kind) {
+  if (kind === 'python') return projectFloor(root, base);
+  const [file, floorIn] = kind === 'go' ? ['go.mod', goFloorOf] : kind === 'node' ? ['package.json', nodeFloorOf] : [null, null];
+  if (file === null) return { before: null, after: null };
+  let after = null;
+  try {
+    after = readFileSync(join(root, file), 'utf8');
+  } catch {
+    after = null;
+  }
+  return { before: floorIn(textOrNull(showAt(root, base.commit, file))), after: floorIn(after) };
+}
+
 // NB-114: where a configuration named by a test step stands: judged at the base, there and not
 // judged, added by the change (and whether it includes nothing), or missing.
 function configContext(root, base, baseRead) {
   let tags = null;
+  let invoked = null;
   const readText = (path) => {
     try {
       return readFileSync(join(root, path), 'utf8');
@@ -489,6 +513,7 @@ function configContext(root, base, baseRead) {
       return text === null ? null : toxEnvs(text);
     },
     floor: () => projectFloor(root, base),
+    runtimeFloor: (kind) => runtimeFloor(root, base, kind),
     // NB-167: the tags the build constraints of the .go files name, at the base and in the change.
     goTags: () => {
       tags ??= { before: constraintTags(root, base.commit), after: constraintTags(root) };
@@ -505,7 +530,38 @@ function configContext(root, base, baseRead) {
       }
       return { path, state: 'added', empty: includesNothing(path, text, read) };
     },
+    // NB-182: the targets make is asked for in the change, by the judged workflows, a package.json or
+    // another recipe; and whether every Makefile of the base that holds a target holds it, the same,
+    // under another name in the change.
+    makeInvoked: () => {
+      invoked ??= madeInChange(root, base, readText);
+      return invoked;
+    },
+    makeTargetsIn: (text) => makeInvocations(text).flatMap((call) => call.targets),
+    makeMoved: (from, to) => {
+      const paths = baseScripts(root, base).paths.filter((path) => MAKEFILE.test(path));
+      let seen = false;
+      for (const path of paths) {
+        const before = textOrNull(showAt(root, base.commit, path));
+        if (before === null || !parseMakefile(before).targets.has(from)) continue;
+        const after = readText(path);
+        if (after === null || !targetMoved(before, after, from, to)) return false;
+        seen = true;
+      }
+      return seen;
+    },
   };
+}
+
+function madeInChange(root, base, readText) {
+  const out = new Set();
+  for (const path of trackedPaths(root)) {
+    const text = stepsJudged(base.config, path) || PACKAGE.test(path) ? readText(path) : MAKEFILE.test(path) ? readText(path) : null;
+    if (text === null) continue;
+    if (MAKEFILE.test(path)) for (const { recipe } of parseMakefile(text).targets.values()) for (const name of recipe.flatMap(makeTargets)) out.add(name);
+    else for (const call of makeInvocations(text)) for (const name of call.targets) out.add(name);
+  }
+  return out;
 }
 
 // NB-112: the scripts each package.json of the base must keep, from the test steps of the judged workflows.
@@ -551,7 +607,7 @@ function derivedScripts(root, base) {
   if (workflows.length === 0) return new Map();
   const { manifests, names } = stepScriptNames(root, base);
   const scripts = [...stepScripts(manifests, workflows, names)].map(([path, found]) => [path, found.map((name) => `scripts.${name}`)]);
-  const targets = madeTargets(workflows, (path) => textOrNull(showAt(root, base.commit, path)), names);
+  const targets = madeTargets(workflows, (path) => textOrNull(showAt(root, base.commit, path)), names, baseScripts(root, base).paths);
   return new Map([...scripts, ...targets]);
 }
 

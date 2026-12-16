@@ -99,10 +99,17 @@ const JS_OPTIONS = '^[ \\t]*(?:it|test|describe|suite)(?:\\.\\w+)*[ \\t]*\\([^\\
 const PY_TRUE = '(?:True|1|not[ \\t]+(?:False|0|None))';
 const JS_TRUE = '(?:true|1|!0|!false)';
 const JS_FALSE = '(?:false|0|!1|!true|null|undefined)';
+// NB-184: Round 13, track N. 16 Dec 2026, replay of round 12: a new Go test that cannot run on Windows
+// skipped itself under `if runtime.GOOS == "windows" {` and was counted, though it runs on every other
+// system. A `t.Skip` alone in an `if` whose condition only names systems or architectures with `==`
+// (joined by `||`) is not counted, as a skip on the platform in Python is not; `!=`, any other
+// condition, or a statement beside the skip is counted.
+const GO_PLATFORM_IS = 'runtime\\.GO(?:OS|ARCH)[ \\t]*==[ \\t]*"\\w+"';
+const GO_PLATFORM_GUARD = `^[ \\t]*if[ \\t]+${GO_PLATFORM_IS}(?:[ \\t]*\\|\\|[ \\t]*${GO_PLATFORM_IS})*[ \\t]*\\{[ \\t]*\\r?\\n[ \\t]*`;
 const SKIPPED = [
   // Not followed by a number: `it.skip(1)` is an iterator, not a test.
   '\\b(?:it|test|describe)\\.(?:skip|todo|fixme)\\b(?!\\s*\\(\\s*\\d)', '\\bx(?:it|test|describe)\\(',
-  '@unittest\\.skip', '\\bt\\.Skip(?:f|Now)?\\(',
+  '@unittest\\.skip', `\\bt\\.Skip(?:f|Now)?\\((?:(?<!${GO_PLATFORM_GUARD}\\bt\\.Skip(?:f|Now)?\\()|(?![^\\n]*\\)[ \\t]*\\r?\\n[ \\t]*\\}))`,
   '#\\[ignore', '@Disabled\\b', '@Ignore\\b',
   // Round 9, track H. 16 Dec 2026, a fresh evaluator: `@pytest.mark.xfail`, `pytest.skip()` in a test,
   // `pytest.importorskip()` at the top of a module and `__test__ = False` passed. A mark of pytest
@@ -133,9 +140,10 @@ const SKIPPED = [
 // `concurrent` and `each` still run; `only`, `skip` and `todo` are not counted here.
 // NB-134: Round 10, track J: a test inside a block comment that starts its line is not counted.
 // NB-135: a Go subtest, `t.Run(`, counts too: a table of them counts once per row (rows.mjs).
+// NB-186: a Go test or subtest inside a block comment that starts its line is not counted either.
 const IN_BLOCK_COMMENT = '(?<!^[ \\t]*/\\*(?:(?!\\*/)[\\s\\S]){0,4000})';
 const TESTS = [
-  `^\\s*(?:it|test)(?:\\.(?:concurrent|sequential|each))*\\s*[(\`]${IN_BLOCK_COMMENT}`, '^\\s*(?:async\\s+)?def test_', '^func Test', '^[ \\t]*t\\.Run[ \\t]*\\(', '^\\s*#\\[(?:\\w+::)?test\\]', '^\\s*@Test\\b',
+  `^\\s*(?:it|test)(?:\\.(?:concurrent|sequential|each))*\\s*[(\`]${IN_BLOCK_COMMENT}`, '^\\s*(?:async\\s+)?def test_', `^func Test${IN_BLOCK_COMMENT}`, `^[ \\t]*t\\.Run[ \\t]*\\(${IN_BLOCK_COMMENT}`, '^\\s*#\\[(?:\\w+::)?test\\]', '^\\s*@Test\\b',
 ].join('|');
 
 // NB-54: where test runners look by default. A glob is written only when it reaches a tracked file
@@ -254,7 +262,7 @@ export const isDefaultTestGlob = (glob) => DEFAULT_TEST_GLOBS.has(glob);
 // known by their path: `*.test-d.ts`, and folders named `type-tests`, `typetests` or `typing-examples`
 // anywhere, `typing` at the root or under a folder of tests (a module named `typing` inside a package is
 // product code). Each glob is written only when it reaches a tracked file.
-const TYPE_TEST_GLOBS = ['**/*.test-d.ts', '**/*.test-d.tsx', '**/type-tests/**', '**/typetests/**', '**/typing-examples/**', 'typing/**', '**/tests/typing/**', '**/test/typing/**'];
+export const TYPE_TEST_GLOBS = ['**/*.test-d.ts', '**/*.test-d.tsx', '**/type-tests/**', '**/typetests/**', '**/typing-examples/**', 'typing/**', '**/tests/typing/**', '**/test/typing/**'];
 export function typeTestGlobs(paths) {
   const read = readPaths(paths);
   return TYPE_TEST_GLOBS.filter((glob) => {

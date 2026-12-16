@@ -47,8 +47,11 @@ function worseLines(worse, pad = '    ', words = IN_LOCK) {
 function entryLines(ratchet) {
   const lines = worseLines(ratchet.worse);
   if (ratchet.moved && ratchet.worse.length > 0) lines.push(`    ${movedLine(ratchet)}`);
+  // NB-186: the findings lost, at their line in the base.
+  for (const { file, line, text, stands } of ratchet.lost ?? []) lines.push(`  lost  ${esc(file)}:${line}  ${esc(text)}${stands ? STANDS : ''}`);
   return lines;
 }
+const STANDS = '  (the line stands, no longer counted, or counted fewer times: in a comment, or a row of its table gone)';
 
 // NB-40: a number is told in one line; for counts and sets only what is still worse is listed.
 // 4.5: what the record owes first, then apart what a record in force still covers, which is due

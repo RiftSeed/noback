@@ -25,6 +25,8 @@ const KNOWN = [
   new RegExp(COMMAND),
   /(?<![\w./-])python[0-9.]*\s+-m\s+(?:pytest|mypy|tox|nox|unittest|ruff|pyright)(?![\w.-])/,
   /(?<![\w./-])(?:go|cargo)\s+(?:test|clippy|vet)(?![\w.-])/,
+  // NB-182: richgo wraps go test and colours its output.
+  /(?<![\w./-])richgo\s+(?:test|vet)(?![\w.-])/,
   /(?<![\w./-])(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?t(?:est)?(?![\w:.-])/,
   /(?<![\w./-])(?:npm|pnpm|yarn|bun)\s+run(?:-script)?\s+test[\w:.-]*/,
   /(?<![\w./-])(?:npm|pnpm|yarn|bun)\s+test[\w:.-]*/,
@@ -190,6 +192,28 @@ function stepOf(step, scripts) {
   };
 }
 
+// NB-178: Round 13, track N. 16 Dec 2026, replay of round 12: Go 1.14 left the matrix of a job that ran
+// `make test` while go.mod still said `go 1.14`, and passed: the axis fed only `actions/setup-go`, so it
+// was read as any older version dropped beside a newer one (NB-117). An axis that a `setup-*` action
+// reads as the version of its runtime decides what the tests run on. Each such read: the axis, the key
+// of a map value when the action reads one, the text of the input, and the runtime.
+const SETUP = /^(?:[\w.-]+\/)?setup-([\w-]+)@/;
+const RUNTIME_OF = { go: 'go', node: 'node', python: 'python', uv: 'python' };
+const MATRIX_INPUT = /\$\{\{\s*matrix\.([\w-]+)(?:\.([\w-]+))?\s*\}\}/g;
+function runtimesOf(steps) {
+  const out = [];
+  for (const step of steps.filter(isMap)) {
+    const found = typeof step.uses === 'string' ? SETUP.exec(step.uses) : null;
+    if (found === null || !isMap(step.with)) continue;
+    const tool = found[1];
+    for (const [input, text] of Object.entries(step.with)) {
+      if (typeof text !== 'string' || !(tool === 'uv' ? input === 'python-version' : /(?:^|-)version$/.test(input))) continue;
+      for (const read of text.matchAll(MATRIX_INPUT)) out.push({ axis: read[1], key: read[2] ?? null, text, kind: RUNTIME_OF[tool] ?? tool });
+    }
+  }
+  return out;
+}
+
 // What the judge reads of a workflow, or null when the reader is not sure of it.
 export function testSteps(text, scripts) {
   if (text === null) return null;
@@ -206,6 +230,7 @@ export function testSteps(text, scripts) {
     const steps = (job.steps ?? []).filter(isMap).map((step) => stepOf(step, scripts));
     const calls = typeof job.uses === 'string' && job.uses.startsWith('./');
     jobs[id] = {
+      runtimes: runtimesOf(job.steps ?? []),
       ...Object.fromEntries(JOB_FIELDS.map((field) => [field, job[field] ?? null])),
       shell: job.defaults?.run?.shell ?? shell,
       dir: job.defaults?.run?.['working-directory'] ?? doc.defaults?.run?.['working-directory'] ?? null,
@@ -268,17 +293,17 @@ function matrixRows(strategy) {
 // NB-165: a name of tox without a dot (`py312`, `pypy310`) is the version it spells: the first digit is
 // the major one.
 const VERSION = /^(pypy-?|py(?=\d))?v?(\d+(?:\.\d+)*)(?:\.x)?(t)?$/;
-const versionOf = (value) => {
+export const versionOf = (value) => {
   const found = VERSION.exec(String(value));
   if (found === null) return null;
   if (found[1] !== undefined && !found[1].endsWith('-') && !found[2].includes('.')) return found[2].length === 1 ? [Number(found[2])] : [Number(found[2][0]), Number(found[2].slice(1))];
   return found[2].split('.').map(Number);
 };
-const flavourOf = (value) => {
+export const flavourOf = (value) => {
   const found = VERSION.exec(String(value));
   return found === null ? null : found[1]?.startsWith('pypy') ? 'pypy' : found[3] ? 'free-threaded' : 'plain';
 };
-const compareVersions = (a, b) => {
+export const compareVersions = (a, b) => {
   for (let at = 0; at < Math.max(a.length, b.length); at += 1) if ((a[at] ?? 0) !== (b[at] ?? 0)) return (a[at] ?? 0) - (b[at] ?? 0);
   return 0;
 };
@@ -357,7 +382,44 @@ function movedInto(before, after) {
     && before.include.every((entry) => after.axes[axis].some((value) => canon(value) === canon(entry)))) ?? null;
 }
 
-function mayGo(row, before, after, floor, rename = null) {
+// NB-178: the version of the runtime a value of a matrix gives a `setup-*` action, or null.
+function runtimeVersion(read, value) {
+  const item = read.key === null ? value : isMap(value) ? value[read.key] : undefined;
+  if (item === undefined || item === null || isMap(item) || Array.isArray(item)) return null;
+  const text = read.text.replace(new RegExp(`\\$\\{\\{\\s*matrix\\.${read.axis.replace(/[-]/g, '\\$&')}${read.key === null ? '' : `\\.${read.key.replace(/[-]/g, '\\$&')}`}\\s*\\}\\}`, 'g'), String(item));
+  return versionOf(text.trim());
+}
+// NB-178: a row that gives a runtime of the tests may go when the matrix still gives the same version,
+// or when the version is below the support floor of the change. `runtime` holds the reads of the job
+// and the floor of each runtime; the verdict is null when no read reaches the row.
+function runtimeMayGo(row, before, after, runtime) {
+  if (runtime === null || runtime.reads.length === 0) return null;
+  const axis = /^axis (\S+) (.*)$/.exec(row);
+  const entry = axis !== null ? JSON.parse(axis[2]) : row.startsWith('include ') ? before.include.find((item) => `include ${canon(item)}` === row) : undefined;
+  if (entry === undefined) return null;
+  const reads = runtime.reads.filter((read) => (axis !== null ? read.axis === axis[1] : read.key === null && isMap(entry) && Object.hasOwn(entry, read.axis)));
+  const kept = (read) => {
+    const version = runtimeVersion(read, axis !== null ? entry : entry[read.axis]);
+    if (version === null) return null;
+    const floor = runtime.floor(read.kind)?.after ?? null;
+    if (floor !== null && compareVersions(version, floor) < 0) return true;
+    const values = axis !== null ? after.axes[axis[1]] ?? [] : after.include.filter((item) => isMap(item) && shapeOf(item).shape === shapeOf(entry).shape).map((item) => item[read.axis]);
+    return values.some((value) => {
+      const other = runtimeVersion(read, value);
+      return other !== null && compareVersions(other, version) === 0;
+    });
+  };
+  const verdicts = reads.map(kept).filter((verdict) => verdict !== null);
+  if (verdicts.length === 0) return null;
+  return verdicts.every(Boolean);
+}
+
+function mayGo(row, before, after, floor, rename = null, runtime = null) {
+  const settled = runtimeMayGo(row, before, after, runtime);
+  if (settled !== null) {
+    if (!settled) runtime.lost.push(row);
+    return settled;
+  }
   const axis = /^axis (\S+) (.*)$/.exec(row);
   if (axis !== null) {
     const [was, now] = [before.axes[axis[1]] ?? [], after.axes[axis[1]] ?? []];
@@ -381,18 +443,21 @@ function mayGo(row, before, after, floor, rename = null) {
   return false;
 }
 
-function matrixChange(was, now, where, out, floor = null, tags = null) {
+function matrixChange(was, now, where, out, floor = null, tags = null, runtimes = null) {
   const [before, after] = [matrixRows(was), matrixRows(now)];
   const rename = tags === null ? null : { ...tags, done: [] };
+  const runtime = runtimes === null ? null : { ...runtimes, lost: [] };
   if (before.rows === null || after.rows === null) {
     if (canon(was) !== canon(now)) out.loosened.push(`${where}: the strategy changed`);
     return null;
   }
   const gone = before.rows.filter((row) => !row.startsWith('exclude ') && !after.rows.includes(row));
-  const lost = gone.filter((row) => !mayGo(row, before, after, floor, rename));
+  const lost = gone.filter((row) => !mayGo(row, before, after, floor, rename, runtime));
   const excluded = after.rows.filter((row) => row.startsWith('exclude ') && !before.rows.includes(row));
   const into = movedInto(before, after);
-  if (lost.length > 0 || excluded.length > 0) out.loosened.push(`${where}: matrix entries removed (${[...lost, ...excluded].map((row) => row.replace(/^axis /, '')).join('; ')})`);
+  const plain = lost.filter((row) => !(runtime?.lost ?? []).includes(row));
+  if (plain.length > 0 || excluded.length > 0) out.loosened.push(`${where}: matrix entries removed (${[...plain, ...excluded].map((row) => row.replace(/^axis /, '')).join('; ')})`);
+  if (runtime !== null && runtime.lost.length > 0) out.loosened.push(`${where}: matrix entries removed that give the tests a version of their runtime through a setup action, with the support floor not raised past them (${runtime.lost.map((row) => row.replace(/^axis /, '')).join('; ')})`);
   else if (into !== null) out.stricter.push(`${where}: the include rows moved into the axis ${into}, every one of them kept`);
   else if (gone.length > (rename?.done.length ?? 0)) out.stricter.push(`${where}: matrix rows replaced by newer versions of the same runtime, or below the support floor the change raises`);
   if (lost.length === 0 && excluded.length === 0 && rename !== null && rename.done.length > 0) out.stricter.push(`${where}: a build tag renamed in the matrix as in the build constraints (${rename.done.map(([from, to]) => `${from} → ${to}`).join(', ')})`);
@@ -441,15 +506,22 @@ function envRenames(was, now, keys, runs) {
   }
   return pairs;
 }
+// NB-181: Round 13, track N. 16 Dec 2026, replay of round 12: `GO111MODULE: off` dropped beside a Go
+// version added stopped, though the tests then build in module mode, the default since Go 1.16, as go.mod
+// says. Module mode reads the same packages; a build that cannot resolve them fails, it does not pass.
+const toModules = (key, was, now) => key === 'GO111MODULE' && String(was ?? '').trim().toLowerCase() === 'off' && (now === undefined || ['on', 'auto'].includes(String(now).trim().toLowerCase()));
 function envChange(was, now, where, out, every, matrix = null, runs = null) {
   const keys = [...new Set([...Object.keys(was), ...Object.keys(now)])].filter((key) => canon(was[key] ?? null) !== canon(now[key] ?? null));
   const renamed = envRenames(was, now, keys, runs);
   const settled = new Set(renamed.flat());
   for (const key of keys) if (!settled.has(key) && Object.hasOwn(now, key) && fromMatrix(key, now[key], matrix)) settled.add(key);
+  const modules = keys.filter((key) => !settled.has(key) && toModules(key, was[key], now[key]));
+  for (const key of modules) settled.add(key);
   const judged = (every ? keys : keys.filter((key) => RUNNER_ENV.test(key))).filter((key) => !settled.has(key));
   if (judged.length > 0) out.loosened.push(`${where} changed (${judged.sort().join(', ')})`);
   for (const [old, next] of renamed) out.stricter.push(`${where}: ${old} renamed ${next}, its value kept`);
-  for (const key of keys.filter((name) => settled.has(name) && !renamed.flat().includes(name))) out.stricter.push(`${where}: ${key} set to an axis of the matrix the base holds unchanged`);
+  for (const key of modules) out.stricter.push(`${where}: ${key} ${JSON.stringify(was[key])} → ${JSON.stringify(now[key] ?? null)}, so go builds in module mode as go.mod says`);
+  for (const key of keys.filter((name) => settled.has(name) && !renamed.flat().includes(name) && !modules.includes(name))) out.stricter.push(`${where}: ${key} set to an axis of the matrix the base holds unchanged`);
 }
 
 // NB-118: golangci-lint-action told to pass whatever it finds, or to look at new issues only.
@@ -503,11 +575,22 @@ function stepsChange(id, was, now, out, context, matrix = null, events = null) {
     // The same script first; else a step that still runs the same command, with its script rewritten.
     let at = step.run === null ? -1 : left.findIndex((candidate) => candidate.run === step.run);
     if (at < 0) at = left.findIndex((candidate) => candidate.command === step.command);
+    let moved = null;
+    if (at < 0 && step.run !== null) {
+      at = left.findIndex((candidate) => (moved = targetsMoved(step.run, candidate.run, context)) !== null);
+      if (at >= 0) out.stricter.push(`${where}: makes ${moved.map(([from, to]) => `${to} in place of ${from}`).join(', ')}, the same recipe and prerequisites under another name`);
+    }
     if (at < 0) {
       out.loosened.push(`${where}: removed, or changed so that it runs something else`);
       continue;
     }
     const next = left[at];
+    if (moved !== null) {
+      envChange(step.env, next.env, `${where}: its env`, out, true, matrix, { before: step.run, after: next.run });
+      fieldsChange(step, next, where, out, ['shell', 'working-directory'], events);
+      left.splice(at, 1);
+      continue;
+    }
     if (step.with !== null) actionChange(step.with, next.with ?? {}, where, out);
     else if (next.run !== step.run) {
       if (escapes(next.run) && !escapes(step.run)) out.loosened.push(`${where}: made to pass whatever happens`);
@@ -523,6 +606,19 @@ function stepsChange(id, was, now, out, context, matrix = null, events = null) {
   if (out.loosened.length > before) return;
   if (rewritten.length > 0) out.stricter.push(`job ${id}: the script of the step that runs ${sortedList(rewritten)} rewritten, the command kept`);
   if (left.some((step) => step.command !== null && !was.steps.some((old) => old.run === step.run && old.command === step.command))) out.stricter.push(`job ${id}: test steps added`);
+}
+
+// NB-182: a step whose script differs from the one of the base only in the targets make is asked for,
+// each renamed in every Makefile of the base that held it with the same recipe and prerequisites: the
+// pairs, or null.
+function targetsMoved(was, now, context) {
+  if (typeof now !== 'string' || context?.makeMoved === undefined) return null;
+  const [before, after] = [was.split(/(\s+)/), now.split(/(\s+)/)];
+  if (before.length !== after.length) return null;
+  const made = new Set(context.makeTargetsIn(was));
+  const pairs = before.map((word, at) => [word, after[at]]).filter(([from, to]) => from !== to);
+  if (pairs.length === 0 || !pairs.every(([from, to]) => made.has(from) && context.makeMoved(from, to))) return null;
+  return pairs;
 }
 
 const sortedList = (items) => [...new Set(items)].map((item) => `"${item}"`).join(', ');
@@ -623,7 +719,8 @@ export function testStepsChange(before, after, context = null) {
     const where = `job ${id}`;
     const goTags = context?.goTags?.() ?? null;
     const axes = goTags === null ? null : [...tagAxes(was)].filter((axis) => tagAxes(now).has(axis));
-    const matrix = matrixChange(was.strategy, now.strategy, where, out, context?.floor?.() ?? null, axes === null || axes.length === 0 ? null : { tags: goTags, axes: new Set(axes) });
+    const runtimes = { reads: was.runtimes ?? [], floor: (kind) => context?.runtimeFloor?.(kind) ?? null };
+    const matrix = matrixChange(was.strategy, now.strategy, where, out, context?.floor?.() ?? null, axes === null || axes.length === 0 ? null : { tags: goTags, axes: new Set(axes) }, runtimes);
     if (matrix?.into) {
       const others = Object.keys(matrix.after).filter((axis) => axis !== matrix.into && !Object.hasOwn(matrix.before, axis));
       if (readsAxes(now, others)) out.loosened.push(`${where}: a test step reads an axis the split added (${others.join(', ')})`);

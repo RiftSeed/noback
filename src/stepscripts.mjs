@@ -52,7 +52,9 @@ export function stepScripts(manifests, workflows, judged) {
       const job = steps.jobs[id];
       for (const step of job.steps.filter((candidate) => candidate.run !== null && candidate.command !== null)) {
         const dir = posix.normalize(step['working-directory'] ?? job.dir ?? '.').replace(/^\.$/, '').replace(/^\.\//, '').replace(/\/$/, '');
-        for (const found of calls(step.run, judged)) call(dir, found);
+        // NB-179: a directory written as an expression could be any: every package.json is reached.
+        const anywhere = dir.includes('${{');
+        for (const found of calls(step.run, judged)) call(dir, anywhere ? { ...found, every: true } : found);
       }
     }
   }

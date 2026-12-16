@@ -110,10 +110,34 @@ test('NB-81 yaml: block maps and sequences, compact items, quoted and plain scal
 test('NB-81 yaml: an anchor, an alias, a tag, a key written twice, a flow collection left open or a second document makes the reader unsure', () => {
   assert.deepEqual(readYaml('a: &x [1, 2]\nb: *x\nc: &y\n  - 3\nd: *y\n'), { a: [1, 2], b: [1, 2], c: [3], d: [3] });
   for (const text of [
-    '&x a: 1\n', 'b: *missing\n', 'a: !!str 1\n', 'a: 1\na: 2\n', 'a: [1,\n  2\n', 'a: [1,\nb: 2]\n', 'a: 1\n---\nb: 2\n', 'a: "open\n  quote"\n', 'a:\n\t- 1\n', '<<: {a: 1}\n',
+    '&x a: 1\n', 'b: *missing\n', 'a: !!str 1\n', 'a: 1\na: 2\n', 'a: [1,\n  2\n', 'a: [1,\nb: 2]\n', 'a: 1\n---\nb: 2\n', 'a: "open\n  quote\n', 'a:\n\t- 1\n', '<<: {a: 1}\n',
   ]) {
     assert.equal(readYaml(text), null, text);
   }
+});
+
+// Round 13, track N. 16 Dec 2026, replay of round 12: a stale bot whose message was a quoted scalar over
+// several lines was judged whole, and four edits of a workflow with no test step stopped. The NB-81 test
+// above listed `a: "open\n  quote"` as unsure; it is now read, and a quote left open stays unsure.
+const STALE = ['name: stale', 'on:', '  schedule:', '  - cron: "0 0 * * *"', 'jobs:', '  stale:', '    runs-on: ubuntu-latest', '    steps:', '    - uses: actions/stale@v5', '      with:',
+  '        stale-issue-message: "Too few hands to answer every issue.', '          This bot triages issues:', '', '          - After 60d, stale is applied.', '          - After 30d more, it is closed. # not a comment"', '        days-before-stale: 60', ''].join('\n');
+test('NB-175 yaml: a quoted scalar over several lines is read and folded, plain and block scalars fold as YAML says, and a quote left open stays unsure', () => {
+  assert.equal(readYaml(STALE).jobs.stale.steps[0].with['stale-issue-message'], 'Too few hands to answer every issue. This bot triages issues:\n- After 60d, stale is applied. - After 30d more, it is closed. # not a comment');
+  assert.deepEqual(readYaml("a: 'it''s\n  ok'\nb: \"x\n\n\n  y\"\n"), { a: "it's ok", b: 'x\n\ny' });
+  assert.deepEqual(readYaml('a: one\n  - two\n\n  three\nb: 2\n'), { a: 'one - two\nthree', b: 2 });
+  assert.deepEqual(readYaml('a: |\n  x\n\nb: |-\n  x\nc: |+\n  x\n\nd: >\n  x\n  y\ne: >-\n  x\n\n  y\n'), { a: 'x\n', b: 'x', c: 'x\n\n', d: 'x y\n', e: 'x\ny' });
+  for (const text of ['a: "open\n  quote\n', 'a: "x\nb: 1"\n', 'a: "x \\\n  y"\n', 'a: "x\n  y" z\n', 'a: one\n  b: two\n']) assert.equal(readYaml(text), null, text);
+  const steps = testSteps(STALE, []);
+  assert.deepEqual(steps.judged, []);
+  assert.deepEqual(testStepsChange(steps, testSteps(STALE.replace('60d', '90d'), [])).loosened, []);
+});
+
+test('NB-175 attack: a test step hidden in a quoted scalar over lines, or made to pass beside one, stays a loosening', () => {
+  const TEST = ['on: [pull_request]', 'jobs:', '  t:', '    runs-on: ubuntu-latest', '    steps:', '      - name: unit', '        run: npm test', ''].join('\n');
+  const after = (text) => testStepsChange(testSteps(TEST, []), testSteps(text, [])).loosened.join('; ');
+  assert.equal(testSteps(TEST.replace('- name: unit\n', '- name: "unit\n'), []), null, 'a quote left open: the file is judged whole');
+  assert.match(after(TEST.replace('- name: unit', '- name: "unit\n          tests"').replace('npm test', 'npm test || true')), /made to pass whatever happens/);
+  assert.match(after(TEST.replace('- name: unit\n        run: npm test', '- name: "unit\n          run: npm test"')), /"npm test": removed/, 'the run: inside the quotes is text');
 });
 
 // Round 11, track L. 16 Dec 2026, round 10 replay: prettier writes a long matrix list as `dir:` and `[`

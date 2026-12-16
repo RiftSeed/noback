@@ -7,7 +7,9 @@ import { gitOrNull, listTrackedEntries, showAt } from './git.mjs';
 import { customTags, testedTags } from './gotags.mjs';
 import { APPENDED, raisedCheckers } from './checkers.mjs';
 import { liveSpans } from './live.mjs';
-import { identitiesIn } from './match.mjs';
+import { compileGlob } from './glob.mjs';
+import { TYPE_TEST_GLOBS } from './starter.mjs';
+import { identitiesIn, reachedBy } from './match.mjs';
 import { sortedUnique } from './util.mjs';
 import { worsening } from './values.mjs';
 
@@ -150,11 +152,51 @@ export function lineMoves(root, name, def, commit, whole, lock) {
   const copied = others(copiedFiles(root, name, def, commit, value, lock));
   const tagged = others(taggedLines(root, name, def, commit, value, lock)).filter(({ file }) => !copied.some((item) => item.file === file));
   const appended = others(checkerLines(root, name, def, commit, value, lock)).filter(({ file }) => ![...copied, ...tagged].some((item) => item.file === file));
-  const excused = [...generated, ...copied, ...tagged, ...appended];
+  const asserted = others(typeTestLines(root, name, def, commit, value, lock)).filter(({ file }) => ![...copied, ...tagged, ...appended].some((item) => item.file === file));
+  const excused = [...generated, ...copied, ...tagged, ...appended, ...asserted];
   if (excused.length === 0) return moved;
   const excuse = { ...(moved?.excuse ?? {}) };
   for (const { file, count } of excused) excuse[file] = Math.min(own(excuse, file) + count, own(value, file) - own(lock, file));
   return { excuse, moves: moved?.moves ?? [], excused };
+}
+
+// NB-185: Round 13, track N. 16 Dec 2026, a blind second reader of round 12: a project added a folder of
+// typing tests under its tests, and a mypy run with --warn-unused-ignores over them, so each coded
+// `# type: ignore[<code>]` there fails the run when its line type-checks: it states that mypy rejects
+// the line, as NB-172 says. The folder was new, no glob of init reached it, and the ignores were
+// counted as suppressions. On a `counts` ratchet that may only fall, a Python file whose path is one of a
+// type test (the globs of NB-172, written or not) is excused for each line it gained whose only comment
+// is a coded type ignore, when mypy warns of unused ignores in the change: a command line that runs
+// mypy with `--warn-unused-ignores` or `--strict` in a noxfile, tox.ini, Makefile, package.json,
+// pre-commit configuration or workflow, or `warn_unused_ignores` or `strict` set true in the mypy section
+// of pyproject.toml, mypy.ini, .mypy.ini or setup.cfg. Which files that run reaches is not read.
+const TYPE_TEST_MATCHERS = TYPE_TEST_GLOBS.map(compileGlob);
+const ONLY_CODED_IGNORE = /^[^#]*#\s*type:\s*ignore\[[^\]\n]+\]\s*$/;
+const MYPY_RUNNERS = /(?:^|\/)(?:noxfile\.py|tox\.ini|GNUmakefile|[Mm]akefile|package\.json|\.pre-commit-config\.ya?ml)$|^\.github\/workflows\/[^/]+\.ya?ml$/;
+const MYPY_FLAG = /\bmypy\b(?:[^\n]*\n){0,3}?[^\n]*?--(?:warn-unused-ignores|strict)(?![\w-])/;
+const MYPY_SECTIONS = [
+  [/(?:^|\/)pyproject\.toml$/, /^\[tool\.mypy\][ \t]*\r?\n((?:(?!\[(?!tool\.mypy\b))[^\n]*\n?)*)/m],
+  [/(?:^|\/)(?:\.?mypy\.ini|setup\.cfg)$/, /^\[mypy\][ \t]*\r?\n((?:(?!\[)[^\n]*\n?)*)/m],
+];
+const MYPY_SETTING = /^[ \t]*(?:warn_unused_ignores|strict)[ \t]*=[ \t]*(?:true|True|1)\b/m;
+function warnsUnusedIgnores(root) {
+  for (const path of trackedPaths(root)) {
+    const section = MYPY_SECTIONS.find(([file]) => file.test(path));
+    if (section === undefined && !MYPY_RUNNERS.test(path)) continue;
+    const text = readNow(root, path)?.toString('utf8') ?? '';
+    if (section === undefined ? MYPY_FLAG.test(text) : MYPY_SETTING.test(section[1].exec(text)?.[1] ?? '')) return true;
+  }
+  return false;
+}
+function typeTestLines(root, name, def, commit, value, lock) {
+  if (!hasFileKeys(def) || !commit || def.better !== 'lower') return [];
+  const rising = Object.keys(value).filter((key) => /\.pyi?$/.test(key) && TYPE_TEST_MATCHERS.some((matcher) => matcher.test(key)) && own(value, key) > own(lock, key));
+  if (rising.length === 0 || !warnsUnusedIgnores(root)) return [];
+  const gained = gainedLines(name, def, root, rising.map((key) => [readNow(root, key) ?? EMPTY, showAt(root, commit, key) ?? EMPTY]));
+  return rising.map((file, index) => {
+    const count = Math.min(gained[index].filter(({ text }) => ONLY_CODED_IGNORE.test(text)).length, own(value, file) - own(lock, file));
+    return { file, count, reason: `${count} coded type ignore${count === 1 ? '' : 's'} in a type test that mypy checks with --warn-unused-ignores, each an assertion that mypy rejects its line` };
+  }).filter(({ count }) => count > 0);
 }
 
 // NB-166: Round 12, track M. 16 Dec 2026, replay of round 11: a test file added with a build constraint
@@ -350,6 +392,27 @@ export function gainedLines(name, def, root, pairs) {
     }
     return gained;
   });
+}
+
+// NB-186: Round 13, track N. 16 Dec 2026, a blind second reader of round 12: a slip of a ratchet that may
+// only grow named no line when the change commented a test out or took a row out of a table of cases.
+// The findings a change lost, at their line in the base, in the files given (or in the files changed
+// that the globs reach); `stands` when a line of the same text is still in the file, now not counted or
+// counted fewer times: in a comment, or a row of its table gone.
+const LOST_SHOWN = 3;
+export function lostLines(root, name, def, commit, files = null) {
+  if (!def.match || !commit || def.better !== 'higher') return [];
+  const changed = (gitOrNull(root, ['diff', '--name-only', '-z', commit, '--']) ?? '').split('\0').filter(Boolean);
+  const paths = reachedBy(def, files ?? changed).slice(0, 50);
+  if (paths.length === 0) return [];
+  const texts = paths.map((path) => [showAt(root, commit, path) ?? EMPTY, readNow(root, path) ?? EMPTY]);
+  const lost = gainedLines(name, def, root, texts);
+  const out = [];
+  paths.forEach((file, index) => {
+    const now = new Set(texts[index][1].toString('utf8').split('\n').map((line) => line.trim()));
+    for (const { line, text } of lost[index]) out.push({ file, line, text: text.slice(0, 200), stands: now.has(text) });
+  });
+  return out.slice(0, LOST_SHOWN);
 }
 
 // NB-92: the line of the first finding `key` gained since `commit`, or null.

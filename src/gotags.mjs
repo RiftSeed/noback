@@ -10,8 +10,13 @@ import { tagsFlags, testSteps } from './workflow.mjs';
 const SYSTEMS = ['aix', 'android', 'darwin', 'dragonfly', 'freebsd', 'hurd', 'illumos', 'ios', 'js', 'linux', 'netbsd', 'openbsd', 'plan9', 'solaris', 'wasip1', 'windows', 'zos', 'unix'];
 const ARCHES = ['386', 'amd64', 'arm', 'arm64', 'loong64', 'mips', 'mipsle', 'mips64', 'mips64le', 'ppc64', 'ppc64le', 'riscv64', 's390x', 'wasm'];
 const PLATFORM = new Set([...SYSTEMS, ...ARCHES, 'cgo', 'race', 'purego']);
+// NB-176: Round 13, track N. 16 Dec 2026, replay of round 12: `!tinygo` added to the constraint of a test
+// file so that TinyGo leaves it out was counted as a test taken out, though the Go toolchain of the CI
+// still builds it. A compiler tag picks the toolchain: `gc` and `!tinygo` or `!gccgo` keep the file in
+// the build of the standard compiler; `!gc`, `tinygo` and `gccgo` take it out, and stay counted.
+const KEEPS_GC = String.raw`gc(?<![!(][ \t(]*gc)|(?<=![ \t]*)(?:tinygo|gccgo)`;
 // The same list as a pattern, for the starter: a constraint made of these words and operators only.
-export const PLATFORM_TAG = String.raw`(?:go1\.\d+|${[...PLATFORM].join('|')})(?![\w.])`;
+export const PLATFORM_TAG = String.raw`(?:go1\.\d+|${[...PLATFORM].join('|')}|${KEEPS_GC})(?![\w.])`;
 
 const CONSTRAINT = /^\/\/(?:go:build|[ \t]*\+build)(?:[ \t]+(.*))?$/;
 const isPlatform = (tag) => PLATFORM.has(tag) || /^go1\.\d+$/.test(tag);
@@ -19,7 +24,8 @@ const isPlatform = (tag) => PLATFORM.has(tag) || /^go1\.\d+$/.test(tag);
 export function customTags(line) {
   const found = CONSTRAINT.exec(String(line).trim());
   if (found === null) return null;
-  return [...new Set((found[1] ?? '').match(/[A-Za-z0-9_.]+/g) ?? [])].filter((tag) => !isPlatform(tag));
+  const tags = [...(found[1] ?? '').matchAll(/(!?)[ \t]*([A-Za-z0-9_.]+)/g)].filter(([, not, tag]) => !isPlatform(tag) && !(tag === 'gc' && not === '') && !(['tinygo', 'gccgo'].includes(tag) && not === '!'));
+  return [...new Set(tags.map(([, , tag]) => tag))];
 }
 
 // The tags the build constraints of the tracked .go files name, at `commit` or in the working tree.

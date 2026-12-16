@@ -156,7 +156,7 @@ function yamlPart(text, sections) {
 // `collect_ignore`, `collect_ignore_glob`, `pytest_plugins`, `pytestmark`, `sys.path`, a call at module
 // level, a class. Comments and blank lines outside strings are left out.
 const TRIPLES = ['"""', "'''"];
-function pythonLineState(line, state) {
+export function pythonLineState(line, state) {
   let { depth, triple } = state;
   let quote = null;
   for (let i = 0; i < line.length; i += 1) {
@@ -185,7 +185,7 @@ function pythonLineState(line, state) {
   return { depth, triple };
 }
 
-function pythonStatements(text) {
+export function pythonStatements(text) {
   const statements = [];
   let state = { depth: 0, triple: null };
   for (const line of text.split(/\r?\n/)) {
@@ -236,7 +236,9 @@ const CHECKER = /["'](?:pytest|py\.test|mypy|pyright|basedpyright|pytype|ruff|fl
 const DEFINED = /^(?:async[ \t]+)?def[ \t]+([A-Za-z_]\w*)/;
 const calls = (body, name) => new RegExp(`(?<![\\w.])${name}\\s*\\(`).test(body);
 
-function noxPart(text) {
+// NB-180: the units of a noxfile: each statement at module level, and each function with its decorators,
+// and whether the judge keeps it.
+export function noxUnits(text) {
   const units = [];
   let decorators = [];
   for (const statement of pythonStatements(text)) {
@@ -245,7 +247,7 @@ function noxPart(text) {
       continue;
     }
     const name = DEFINED.exec(statement[0])?.[1] ?? null;
-    units.push({ name, lines: [...decorators, ...statement], body: statement.slice(1).join('\n'), imports: /^(?:import|from)[ \t]/.test(statement[0]) });
+    units.push({ name, decorators, statement, lines: [...decorators, ...statement], body: statement.slice(1).join('\n'), imports: /^(?:import|from)[ \t]/.test(statement[0]) });
     decorators = [];
   }
   const defs = units.filter((unit) => unit.name !== null);
@@ -260,7 +262,12 @@ function noxPart(text) {
       }
     }
   }
-  return [...units.filter((unit) => (unit.name === null ? !unit.imports : kept.has(unit.name))).flatMap((unit) => unit.lines), ...decorators].join('\n');
+  const out = units.map((unit) => ({ ...unit, kept: unit.name === null ? !unit.imports : kept.has(unit.name) }));
+  return decorators.length === 0 ? out : [...out, { name: null, decorators: [], statement: decorators, lines: decorators, body: '', imports: false, kept: true }];
+}
+
+function noxPart(text) {
+  return noxUnits(text).filter((unit) => unit.kept).flatMap((unit) => unit.lines).join('\n');
 }
 
 const isHooks = (sections) => sections.length === 1 && sections[0] === PYTEST_HOOKS;
