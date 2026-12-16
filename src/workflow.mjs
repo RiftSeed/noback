@@ -147,7 +147,9 @@ function matrixChange(was, now, where, out) {
 
 // The fields of a step or a job that decide whether it runs and whether its failure counts.
 function fieldsChange(was, now, where, out, fields) {
-  if (canon(was.if) !== canon(now.if)) out.loosened.push(`${where}: its if: changed (${JSON.stringify(was.if)} → ${JSON.stringify(now.if)})`);
+  // A condition removed runs the step or job in every case: stricter (attrs, round 9 replay).
+  if ((now.if ?? null) === null && (was.if ?? null) !== null) out.stricter.push(`${where}: its if: removed`);
+  else if (canon(was.if) !== canon(now.if)) out.loosened.push(`${where}: its if: changed (${JSON.stringify(was.if)} → ${JSON.stringify(now.if)})`);
   if (softened(was['continue-on-error'], now['continue-on-error'])) out.loosened.push(`${where}: continue-on-error: ${JSON.stringify(now['continue-on-error'])}`);
   else if (canon(was['continue-on-error']) !== canon(now['continue-on-error'])) out.stricter.push(`${where}: continue-on-error removed`);
   const timeout = timeoutLoosened(was['timeout-minutes'], now['timeout-minutes']);

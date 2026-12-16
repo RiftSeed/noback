@@ -161,6 +161,10 @@ test('NB-82 workflow: a rewritten script that keeps its command passes, a skip f
   const renamed = after('  test:\n', '  unit:\n');
   assert.deepEqual(renamed.loosened, []);
   assert.deepEqual(renamed.stricter, ['job test renamed unit']);
+  const guarded = testSteps(CI.replace('      - run: npm test\n', "      - run: npm test\n        if: env.FULL == '1'\n"), []);
+  const unguarded = testStepsChange(guarded, base);
+  assert.deepEqual(unguarded.loosened, []);
+  assert.match(unguarded.stricter.join(), /the step that runs "npm test": its if: removed/);
   assert.match(after('  test:\n    runs-on', '  unit:\n    continue-on-error: true\n    runs-on').loosened.join(), /continue-on-error/);
 });
 
