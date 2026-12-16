@@ -87,9 +87,17 @@ export function missingOwnerLines(found, logins, { guard = false } = {}) {
 // The branch a push is checked on: the default branch of origin when git knows it, else the one
 // checked out, told as a fallback (15 Dec 2026, second round of the evaluators: "With no origin/HEAD,
 // the workflow's push branch silently becomes the current branch").
+// NB-215: Round 14, track Q. 16 Dec 2026, a fresh evaluator: "init run on a non-default branch writes
+// `push: branches: [<that branch>]`. It warns, but the file is still wrong." Without origin/HEAD, a
+// branch named main or master, here or on origin, is taken before the one checked out.
+const DEFAULT_NAMES = ['main', 'master'];
+const hasBranch = (root, name) => [`refs/heads/${name}`, `refs/remotes/origin/${name}`]
+  .some((ref) => gitOrNull(root, ['show-ref', '--verify', '--quiet', ref]) !== null);
 export function defaultBranch(root) {
   const remote = gitOrNull(root, ['symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD']);
   if (remote !== null && remote.trim().startsWith('origin/')) return { name: remote.trim().slice('origin/'.length), fallback: false };
+  const named = DEFAULT_NAMES.find((name) => hasBranch(root, name));
+  if (named !== undefined) return { name: named, fallback: false };
   const current = gitOrNull(root, ['symbolic-ref', '--quiet', '--short', 'HEAD']);
   return { name: current === null || current.trim() === '' ? 'main' : current.trim(), fallback: true };
 }
