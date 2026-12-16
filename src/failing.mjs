@@ -7,7 +7,9 @@
 // failure, and takes a record as before. A title that cannot be read as a literal is no claim.
 import { closeOf, skipBlank, skipJs, templateEnd } from './rows.mjs';
 
-const JS_FAILS = /\b(?:it|test|describe|suite)((?:\.(?:concurrent|sequential|only|each))*\.(?:fails|failing)(?:\.(?:concurrent|sequential|only|each))*)\b/;
+// NB-259: the whole chain of modifiers around the mark (`test.serial.failing`).
+const CHAIN = '(?:\\.(?:concurrent|sequential|serial|each|for|cb|retries|only))*';
+const JS_FAILS = new RegExp(`(?:\\b(?:it|test|describe)|(?<![\\w$.])(?:specify|context|suite))(${CHAIN}\\.(?:fails|failing)${CHAIN})\\b`);
 const PY_XFAIL = /^@[\w.]*\bmark\.xfail\b/;
 const PY_DEF = /^[ \t]*(?:async[ \t]+)?def[ \t]+(test\w*)[ \t]*\(/;
 // How many lines a decorator may stand above the function it marks.

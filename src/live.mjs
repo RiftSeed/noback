@@ -10,8 +10,9 @@ const PY_FILE = /\.py$/;
 const GO_FILE = /\.go$/;
 
 // `it(`, `test(`, with modifiers (`test.concurrent`, `it.each([...])`), not the ones that do not run.
-const JS_TEST = /^[ \t]*(?:it|test)((?:\.\w+)*)[ \t]*([(`])/gm;
-const NOT_RUN = /\.(?:skip|todo|fixme)\b/;
+// NB-259: mocha's `specify` too, and a test marked to fail or run on a condition does not run as written.
+const JS_TEST = /^[ \t]*(?:it|test|specify)((?:\.\w+)*)[ \t]*([(`])/gm;
+const NOT_RUN = /\.(?:skip|todo|fixme|fails|failing|skipIf|runIf|if|todoIf)\b/;
 const PY_TEST = /^([ \t]*)(?:async[ \t]+)?def[ \t]+test\w*[ \t]*\(/gm;
 const GO_TEST = /^func[ \t]+(Test\w*)[ \t]*\(/gm;
 
@@ -24,7 +25,7 @@ const lineOfOffset = (text, offset) => {
 // The offset where the call that starts at `match` ends, or -1.
 function jsEnd(text, match) {
   const open = match.index + match[0].length - 1;
-  const isTable = /\.each\b/.test(match[1]);
+  const isTable = /\.(?:each|for)\b/.test(match[1]);
   const end = match[2] === '`' ? templateEnd(text, open) : closeOf(text, open, skipJs);
   if (end === -1 || !isTable) return end;
   const call = skipBlank(text, end + 1, skipJs);

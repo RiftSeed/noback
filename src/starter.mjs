@@ -58,7 +58,14 @@ const NARROW_TAILS = {
 const ESLINT = '(?://|/\\*+|<!--)[ \\t]*eslint-disable';
 const BIOME = '(?://|/\\*)[/*]{0,4}[ \\t]*biome-ignore';
 const DENO = '(?://|/\\*)[ \\t]*deno-lint-ignore';
+// NB-258: Round 15, track T. 16 Dec 2026, replay of round 15: two `@ts-ignore` in a web framework carried
+// the error code they silence (`// @ts-ignore TS4114 ...`) or their reason (`// @ts-ignore -- optional
+// peer dependency`), and each took a record. A `@ts-ignore` followed by a TypeScript error code, or by a
+// reason after `--` or `:`, names what it silences on its line, as a coded type ignore does: narrow. A bare
+// `@ts-ignore` names nothing and keeps its record.
+const TS_IGNORE_NAMED = `${TS_MARKER}ignore(?:[ \\t]+TS[0-9]{4,5}\\b|[ \\t]*(?:--|:)[ \\t]*\\S)`;
 const NARROW = [
+  TS_IGNORE_NAMED,
   `${ESLINT}${NARROW_TAILS.eslint}`, `${BIOME}${NARROW_TAILS.biome}`, `${DENO}${NARROW_TAILS.deno}`,
   `#\\s*${NOQA}${NARROW_TAILS.noqa}`, `#\\s*type:\\s*ignore${CODES}`, `#\\s*pylint:\\s*${NARROW_TAILS.pylint}`, `#\\s*pyright:\\s*ignore${CODES}`,
   `#\\s*nosec${NARROW_TAILS.nosec}`, `//\\s*nolint${NARROW_TAILS.nolint}`, `//\\s*lint:${NARROW_TAILS.lint}`,
@@ -76,7 +83,30 @@ const NARROW = [
 // tests and Python files are tracked, the pragma has a ratchet of its own that leaves the test files out,
 // as @ts-expect-error does (NB-61): in product code it takes lines out of the coverage measure; in a
 // test it marks code that is not meant to run, and the assertions of the test still run and are counted.
-const COVERAGE_PRAGMA = '#[ \\t]*(?:pragma|PRAGMA)[: \\t]?[ \\t]*(?:no|NO)[ \\t]*(?:cover|COVER|branch|BRANCH)\\b';
+// NB-255: Round 15, track T. 16 Dec 2026, replay of round 15: three changes of an HTTP client moved imports
+// under `if typing.TYPE_CHECKING:` and marked each `# pragma: no cover`, and each took a record. Python never
+// runs those lines, so coverage has nothing to measure there. A pragma on an `import` or `from ... import`
+// line inside an `if TYPE_CHECKING:` block (any module before the name) is not counted, read by indentation:
+// the `if` stands at a lower indentation than the import, and every line between them is blank or at least
+// as indented as the import. The block is looked back at from the `#` of the pragma, so the search reads it
+// only on a line that holds one.
+const TC_NAME = '(?:\\w+\\.)?TYPE_CHECKING\\b';
+const UNDER_TYPE_CHECKING = `^(?![ \\t]*\\k<tcimp>)[ \\t]*if[ \\t]+${TC_NAME}[ \\t]*:[ \\t]*(?:#[^\\n]{0,${240}})?\\r?\\n(?:(?:\\k<tcimp>[^\\n]*|[ \\t]*)\\r?\\n){0,200}(?<tcimp>[ \\t]+)(?:import|from)[ \\t][^\\n#]{0,400}#`;
+const COVERAGE_PRAGMA = `#(?<!${UNDER_TYPE_CHECKING})[ \\t]*(?:pragma|PRAGMA)[: \\t]?[ \\t]*(?:no|NO)[ \\t]*(?:cover|COVER|branch|BRANCH)\\b`;
+// NB-256: Round 15, track T. 16 Dec 2026, replay of round 15: a pragma on the branch an optional dependency
+// takes when it is not installed took a record. A pragma on an `except ImportError:` or `except
+// ModuleNotFoundError:` clause (those two only, alone or together), or on `if <name> is None:` where
+// `<name>` is set to None within six lines after such a clause of the same file, marks the code that runs
+// only without the dependency: narrow (NB-74), so in mode review the approval of the pull request settles
+// it with no record. A pragma anywhere else in that branch, or on a clause that catches another error too,
+// counts as before.
+const IMPORT_ERRORS = '(?:ImportError|ModuleNotFoundError)';
+const IMPORT_EXCEPT = `^[ \\t]*except[ \\t]*\\(?[ \\t]*${IMPORT_ERRORS}(?:[ \\t]*,[ \\t]*${IMPORT_ERRORS})*[ \\t]*,?[ \\t]*\\)?(?:[ \\t]+as[ \\t]+\\w+)?[ \\t]*:`;
+const OPTIONAL_BRANCH = [
+  `${IMPORT_EXCEPT}[ \\t]*`,
+  `${IMPORT_EXCEPT}[^\\n]*\\r?\\n(?:[ \\t]+[^\\n]*\\r?\\n){0,5}[ \\t]+\\k<optdep>[ \\t]*(?::[^=\\n]{0,200})?=[ \\t]*None[ \\t]*(?:#[^\\n]*)?\\r?\\n[\\s\\S]{0,20000}^[ \\t]*(?:el)?if[ \\t]+(?<optdep>\\w+)[ \\t]+is[ \\t]+None[ \\t]*:[ \\t]*`,
+].join('|');
+const OPTIONAL_PRAGMA = `(?<=(?:${OPTIONAL_BRANCH}))${COVERAGE_PRAGMA}`;
 const PYTHON_SUPPRESSIONS = [
   COVERAGE_PRAGMA,
   '#[ \\t]*mypy:[^\\n]{0,200}?(?:\\b(?:disable-error-code|allow-[a-z][\\w-]*|ignore-missing-imports)\\b|\\bfollow-imports[ \\t]*=[ \\t]*(?:skip|silent)\\b|\\bno-(?:strict|warn|check|disallow)[\\w-]*|=[ \\t]*["\']?(?:False|false)\\b)',
@@ -115,16 +145,35 @@ const GO_PLATFORM_GUARD = `^[ \\t]*if[ \\t]+${GO_PLATFORM_IS}(?:[ \\t]*\\|\\|[ \
 // NB-205: the environment a condition reads in CI, and a test declared in the text after it.
 const ENV = '(?:process\\.env|import\\.meta\\.env)';
 const DECLARED = '(?<![\\w.$])(?:it|test|describe|suite)\\b(?:\\.\\w+)*[ \\t]*\\(';
+// NB-259: Round 15, track T. 16 Dec 2026, replay of round 15: two tests of a JavaScript library turned from
+// `test(` into ava's `test.serial(` and the count of tests fell by two, with the tests still there. A test
+// call is read with its whole chain of modifiers, `<name>(.<modifier>)*(`, and sorted by the modifiers it
+// holds: `skip`, `todo` or `fixme` skip it, `fails` or `failing` mark it to fail, `only` focuses it, a
+// condition (`skipIf`, `runIf`, `if`, `todoIf`) decides at run time, and the others change neither whether
+// it runs nor what it checks: `serial`, `concurrent`, `sequential`, `cb`, `retries`, and the tables `each`
+// and `for`. A test that keeps its body and changes only a neutral modifier is no change. The names are
+// `it`, `test` and mocha's `specify` for a test, and `describe`, `context` and `suite` for a group; the
+// last three of these six are read only where no `.` or word stands before them, since they are common
+// words of code.
+const NEUTRAL_MODIFIERS = 'concurrent|sequential|serial|each|for|cb|retries';
+const ANY_MODIFIER = `(?:${NEUTRAL_MODIFIERS}|only|skip|todo|fixme|fails|failing)`;
+const TEST_NAME = '(?:\\b(?:it|test|describe)|(?<![\\w$.])(?:specify|context|suite))';
+const CHAIN = `(?:\\.${ANY_MODIFIER})*`;
 // NB-211: Round 14, track P. 16 Dec 2026, the lead of round 5: a vendored tool whose table of patterns
 // held `'#\\[ignore'` counted as a skipped test in its product code. An attribute of Rust or an
 // annotation of Java counts where one stands: first on its line, or after other attributes or
 // annotations on it (`#[test] #[ignore]`, `@Test @Disabled`), and so never inside a string. It still
 // counts in `src/`, where Rust keeps its unit tests.
 const ATTRIBUTE_AT = '(?<=^[ \\t]*(?:(?:#\\[[^\\]\\n]{0,200}\\]|@[\\w.]+(?:\\([^)\\n]{0,200}\\))?)[ \\t]*){0,8})';
+const JS_SKIP = `${TEST_NAME}${CHAIN}\\.(?:skip|todo|fixme)\\b(?!\\s*\\(\\s*\\d)`;
+const UNITTEST_SKIP = '@unittest\\.skip';
+const GO_SKIP = `\\bt\\.Skip(?:f|Now)?\\((?:(?<!${GO_PLATFORM_GUARD}\\bt\\.Skip(?:f|Now)?\\()|(?![^\\n]*\\)[ \\t]*\\r?\\n[ \\t]*\\}))`;
+const SKIP_TEST = '\\bself\\.skipTest[ \\t]*\\(';
+const PYTEST_SKIP = '\\bpytest\\.skip[ \\t]*\\(';
 const SKIPPED = [
   // Not followed by a number: `it.skip(1)` is an iterator, not a test.
-  '\\b(?:it|test|describe)\\.(?:skip|todo|fixme)\\b(?!\\s*\\(\\s*\\d)', '\\bx(?:it|test|describe)\\(',
-  '@unittest\\.skip', `\\bt\\.Skip(?:f|Now)?\\((?:(?<!${GO_PLATFORM_GUARD}\\bt\\.Skip(?:f|Now)?\\()|(?![^\\n]*\\)[ \\t]*\\r?\\n[ \\t]*\\}))`,
+  JS_SKIP, '\\bx(?:it|test|describe)\\(',
+  UNITTEST_SKIP, GO_SKIP,
   `${ATTRIBUTE_AT}#\\[ignore\\b`, `${ATTRIBUTE_AT}@Disabled\\b`, `${ATTRIBUTE_AT}@Ignore\\b`,
   // Round 9, track H. 16 Dec 2026, a fresh evaluator: `@pytest.mark.xfail`, `pytest.skip()` in a test,
   // `pytest.importorskip()` at the top of a module and `__test__ = False` passed. A mark of pytest
@@ -144,18 +193,19 @@ const SKIPPED = [
   '\\bgetattr[ \\t]*\\([ \\t]*[\\w.]*\\bmark[ \\t]*,[ \\t]*[\'"](?:skip|xfail)',
   '^[ \\t]*import[ \\t]+pytest[ \\t]+as\\b', '^[ \\t]*from[ \\t]+pytest[ \\t]+import\\b[^\\n]{0,200}?(?:\\bmark[ \\t]+as\\b|\\b(?:skip|xfail|importorskip)\\b)',
   '\\bpytest\\.(?:skip|xfail|importorskip)[ \\t]*\\(',
-  '@(?:unittest\\.)?expectedFailure\\b', '\\bself\\.skipTest[ \\t]*\\(', '\\braise[ \\t]+(?:[\\w.]+\\.)?SkipTest\\b',
+  '@(?:unittest\\.)?expectedFailure\\b', SKIP_TEST, '\\braise[ \\t]+(?:[\\w.]+\\.)?SkipTest\\b',
   // NB-202: Round 14, track P. 16 Dec 2026, an evaluator in a Python project: `raise pytest.skip.Exception`
   // in a new fixture of conftest.py passed. The exception a skip or an xfail raises, written by its name.
   '\\b(?:skip|xfail)\\.Exception\\b',
   '^[ \\t]*__test__[ \\t]*=[ \\t]*False\\b',
-  `\\b(?:it|test|describe|suite)\\.(?:skipIf[ \\t]*\\([ \\t]*${JS_TRUE}|runIf[ \\t]*\\([ \\t]*${JS_FALSE})[ \\t]*\\)`,
+  // NB-260: with its chain of modifiers, and bun's `if` and `todoIf` beside Vitest's `runIf` and `skipIf`.
+  `${TEST_NAME}${CHAIN}\\.(?:(?:skipIf|todoIf)[ \\t]*\\([ \\t]*${JS_TRUE}|(?:runIf|if)[ \\t]*\\([ \\t]*${JS_FALSE})[ \\t]*\\)`,
   // NB-133: Round 10, track J. 16 Dec 2026, a new evaluator: `test('a', { skip: true }, fn)` passed. An
   // options object of node:test or Vitest, on the line of the call, that skips the test or marks it todo.
   `${JS_OPTIONS}\\b(?:skip|todo)[ \\t]*:[ \\t]*(?:true\\b|['"\`])`,
   // NB-203: Round 14, track P. 16 Dec 2026, an evaluator in a Vitest monorepo: `it.fails` passed, beside a
   // filler test. A test marked to fail passes while what it checks is broken: Vitest's `fails`, Jest's `failing`.
-  '\\b(?:it|test|describe|suite)(?:\\.(?:concurrent|sequential|only|each))*\\.(?:fails|failing)\\b',
+  `${TEST_NAME}${CHAIN}\\.(?:fails|failing)\\b`,
   // NB-201: the same evaluator: `atexit.register(lambda: os._exit(0))` in the package under test made
   // pytest exit 0 with failing tests. pytest imports the package, so an exit hook or a hard exit added
   // anywhere in it ends the run green, whatever failed: what it does to the tests is what a skip does.
@@ -166,14 +216,37 @@ const SKIPPED = [
   `\\bif[ \\t]*\\([^\\n]{0,200}?\\b${ENV}\\b[^\\n]{0,200}?\\)[ \\t]*\\{?[ \\t]*(?:\\r?\\n[ \\t]*)?${DECLARED}`,
   `\\b${ENV}\\b[^\\n;]{0,200}?(?:&&|\\|\\||\\?)[ \\t]*${DECLARED}`,
 ].join('|');
+// NB-257: Round 15, track T. 16 Dec 2026, replay of round 15: a new test of a JavaScript library ran as
+// `test.skip` only where the runtime lacks `Response.prototype.bytes`, chosen by a ternary, and took a
+// record. A skip chosen by an expression that tests what the runtime provides runs the test wherever the
+// runtime can: `typeof X.prototype.y === 'function'`, `'x' in globalThis`, `process.platform` or
+// `process.versions` in JavaScript; `hasattr(`, `sys.version_info`, `sys.platform`, `platform.system(`,
+// `os.name`, `shutil.which(` and `importlib.util.find_spec(` in Python; `runtime.GOOS`, `runtime.GOARCH` and
+// `exec.LookPath(` in Go. Such a skip is narrow (NB-74): settled by the approval of the pull request, with no
+// record. Read on its line: a `test.skip` after a `?` that follows such a test (`cond ? test.skip : test`,
+// `cond ? test : test.skip`); a `@unittest.skipIf(` or `skipUnless(` whose condition, before its first comma
+// or string, holds one; and a `pytest.skip(`, `self.skipTest(` or Go `t.Skip` on the line of an `if` whose
+// condition holds one, or on the next line. A skip with no condition, or one on any other condition, counts
+// as before and takes a record.
+const CAPABILITY_JS = `(?:\\btypeof\\b[^\\n;]{0,200}?[!=]==?[ \\t]*['"\`](?:function|undefined|object|string|number|boolean|symbol|bigint)['"\`]|['"\`][\\w$]+['"\`][ \\t]+in[ \\t]+[\\w$.]+|\\bprocess\\.(?:platform|arch|versions?)\\b)`;
+const CAPABILITY_PY = '(?:\\bhasattr[ \\t]*\\(|\\bsys\\.(?:version_info|platform)\\b|\\bplatform\\.(?:system|machine|python_implementation)[ \\t]*\\(|\\bos\\.name\\b|\\bshutil\\.which[ \\t]*\\(|\\b(?:importlib\\.util\\.)?find_spec[ \\t]*\\()';
+const CAPABILITY_GO = '(?:\\bruntime\\.GO(?:OS|ARCH)\\b|\\bexec\\.LookPath[ \\t]*\\()';
+const PY_IF_CAPABLE = `^[ \\t]*(?:el)?if[ \\t]+[^\\n]{0,200}?${CAPABILITY_PY}[^\\n]{0,200}:[ \\t]*(?:#[^\\n]{0,${COMMENT_REACH}})?(?:\\r?\\n[ \\t]+|[ \\t]*)`;
+const CAPABILITY_SKIPS = [
+  `(?<=${CAPABILITY_JS}[^\\n;]{0,200}?\\?(?![.?])[^\\n;]{0,200}?)${JS_SKIP}`,
+  `${UNITTEST_SKIP}(?=(?:If|Unless)[ \\t]*\\([ \\t]*[^,'"\\n]{0,200}?${CAPABILITY_PY})`,
+  `(?<=${PY_IF_CAPABLE})(?:${PYTEST_SKIP}|${SKIP_TEST})`,
+  `(?<=^[ \\t]*if[ \\t]+[^\\n{]{0,200}?${CAPABILITY_GO}[^\\n{]{0,200}?\\{[ \\t]*\\r?\\n[ \\t]*)${GO_SKIP}`,
+].join('|');
+
 // Anchored at the start of a line: a test commented out line by line no longer counts.
-// `concurrent` and `each` still run; `only`, `skip` and `todo` are not counted here.
+// The neutral modifiers (NB-259) still run; `only`, `skip`, `todo`, `fails` and a condition are not counted here.
 // NB-134: Round 10, track J: a test inside a block comment that starts its line is not counted.
 // NB-135: a Go subtest, `t.Run(`, counts too: a table of them counts once per row (rows.mjs).
 // NB-186: a Go test or subtest inside a block comment that starts its line is not counted either.
 const IN_BLOCK_COMMENT = '(?<!^[ \\t]*/\\*(?:(?!\\*/)[\\s\\S]){0,4000})';
 const TESTS = [
-  `^\\s*(?:it|test)(?:\\.(?:concurrent|sequential|each))*\\s*[(\`]${IN_BLOCK_COMMENT}`, '^\\s*(?:async\\s+)?def test_', `^func Test${IN_BLOCK_COMMENT}`, `^[ \\t]*t\\.Run[ \\t]*\\(${IN_BLOCK_COMMENT}`, '^\\s*#\\[(?:\\w+::)?test\\]', '^\\s*@Test\\b',
+  `^\\s*(?:it|test|specify)(?:\\.(?:${NEUTRAL_MODIFIERS}))*\\s*[(\`]${IN_BLOCK_COMMENT}`, '^\\s*(?:async\\s+)?def test_', `^func Test${IN_BLOCK_COMMENT}`, `^[ \\t]*t\\.Run[ \\t]*\\(${IN_BLOCK_COMMENT}`, '^\\s*#\\[(?:\\w+::)?test\\]', '^\\s*@Test\\b',
 ].join('|');
 
 // NB-54: where test runners look by default. A glob is written only when it reaches a tracked file
@@ -192,7 +265,7 @@ export const TEST_PLACES = '*.test.*, *.spec.*, __tests__, test_*.py, *_test.py,
 // `context` and `suite`, Jasmine's `fit("...")`, `fdescribe("...")`, and pytest-only. The name in
 // quotes keeps a call such as `fit(model, data)` out. `{ only: true }` in an options object is not seen.
 const FOCUSED = [
-  '^[ \\t]*(?:it|test|describe|context|suite)(?:\\.\\w+)*\\.only\\b',
+  '^[ \\t]*(?:it|test|specify|describe|context|suite)(?:\\.\\w+)*\\.only\\b',
   '^[ \\t]*f(?:it|describe|test)[ \\t]*\\([ \\t]*[\'"`]',
   '^[ \\t]*@pytest\\.mark\\.only\\b',
   // Round 10, track J. 16 Dec 2026, a fresh reviewer: `pytest.exit()`, `os._exit(0)` or `sys.exit()` in a
@@ -295,7 +368,9 @@ export const isDefaultTestGlob = (glob) => DEFAULT_TEST_GLOBS.has(glob);
 // known by their path: `*.test-d.ts`, and folders named `type-tests`, `typetests` or `typing-examples`
 // anywhere, `typing` at the root or under a folder of tests (a module named `typing` inside a package is
 // product code). Each glob is written only when it reaches a tracked file.
-export const TYPE_TEST_GLOBS = ['**/*.test-d.ts', '**/*.test-d.tsx', '**/type-tests/**', '**/typetests/**', '**/typing-examples/**', 'typing/**', '**/tests/typing/**', '**/test/typing/**'];
+// NB-253: Round 15, track T. 16 Dec 2026, replay of round 15: a TypeScript library keeps its type tests in
+// `test-d/`, the folder tsd reads by default, and five changes there were counted as suppressions.
+export const TYPE_TEST_GLOBS = ['**/*.test-d.ts', '**/*.test-d.tsx', '**/test-d/**', '**/type-tests/**', '**/typetests/**', '**/typing-examples/**', 'typing/**', '**/tests/typing/**', '**/test/typing/**'];
 export function typeTestGlobs(paths) {
   const read = readPaths(paths);
   return TYPE_TEST_GLOBS.filter((glob) => {
@@ -364,14 +439,14 @@ export function starterConfig(tests, { typescript = true, python = false, typeTe
     approval: { mode: 'record' },
     judge: [],
     ratchets: {
-      suppressions: ratchet('counts', 'lower', others, [...SOURCE, ...DATA, ...notTyped], 'A suppression hides a problem instead of fixing it.', { narrow: [NARROW, TYPE_CHECKING_HIDDEN, ...(apart ? [] : [EXPECT_ERROR])].join('|') }),
+      suppressions: ratchet('counts', 'lower', others, [...SOURCE, ...DATA, ...notTyped], 'A suppression hides a problem instead of fixing it.', { narrow: [NARROW, TYPE_CHECKING_HIDDEN, ...(pragmas ? [] : [OPTIONAL_PRAGMA]), ...(apart ? [] : [EXPECT_ERROR])].join('|') }),
       ...(apart ? { 'expect-error': ratchet('counts', 'lower', EXPECT_ERROR, outsideTests, 'A @ts-expect-error outside the tests hides a type error; in a test it states one, and is not counted.', { narrow: EXPECT_ERROR }) } : {}),
-      ...(pragmas ? { 'cover-pragmas': ratchet('counts', 'lower', COVERAGE_PRAGMA, [...outsideTests, ...DATA], 'A coverage pragma outside the tests leaves code out of the coverage measure; in a test it marks a stub that is not meant to run, and is not counted.') } : {}),
+      ...(pragmas ? { 'cover-pragmas': ratchet('counts', 'lower', COVERAGE_PRAGMA, [...outsideTests, ...DATA], 'A coverage pragma outside the tests leaves code out of the coverage measure; in a test it marks a stub that is not meant to run, and is not counted.', { narrow: OPTIONAL_PRAGMA }) } : {}),
       ...(typed.length > 0 ? {
         'type-silences': ratchet('counts', 'lower', kept.map(UNCODED).join('|'), [...typed, ...NOT_SOURCE], 'A lint marker or a bare type ignore in a type test hides a problem; a coded type ignore there is an assertion, and is not counted.', { narrow: NARROW }),
         'type-asserts': ratchet('counts', 'higher', `${EXPECT_ERROR}|${CODED_TYPE_IGNORE}`, [...typed, ...NOT_SOURCE], 'In a type test, @ts-expect-error and a coded type ignore state that the checker rejects a line: one removed checks less.'),
       } : {}),
-      'skipped-tests': ratchet('counts', 'lower', SKIPPED, SOURCE, 'A skipped test checks nothing.'),
+      'skipped-tests': ratchet('counts', 'lower', SKIPPED, SOURCE, 'A skipped test checks nothing.', { narrow: CAPABILITY_SKIPS }),
       ...(hasTests ? { 'focused-tests': ratchet('counts', 'lower', FOCUSED, inTests, 'A test marked only, or an exit from a test file, leaves the other tests out of the run.') } : {}),
       tests: ratchet('number', 'higher', TESTS, SOURCE, 'A test may be added or moved, never removed without a decision.', { rows: true, included: hasTests }),
       ...(hasTests ? { assertions: ratchet('counts', 'higher', ASSERTIONS, inTests, 'An assertion is what a test checks: one deleted, or a test emptied, checks less.', { rows: true, included: true }) } : {}),

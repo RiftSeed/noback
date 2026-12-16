@@ -68,7 +68,12 @@ test('NB-100 init: no skip of a test is narrow: a reason or a condition does not
   const repo = makeRepo({ 'src/a.py': 'A = 1\n', 'tests/test_a.py': 'def test_a():\n    assert True\n' });
   assert.equal(cli(repo, ['init']).status, 0);
   const skipped = read(repo, 'noback.json').ratchets['skipped-tests'];
-  assert.equal(skipped.match.narrow, undefined);
+  // NB-257: Round 15, track T. 16 Dec 2026: since round 15 a skip chosen by what the runtime provides is
+  // narrow, settled by the approval with no record. A reason, or any other condition, still makes no skip narrow.
+  const narrow = new RegExp(skipped.match.narrow, 'gm');
+  for (const text of ['@pytest.mark.skip(reason="flaky")', '    pytest.skip("later")', '@unittest.skip("later")', "if os.environ.get('CI'):\n    pytest.skip('slow')", "test.skip('a', () => {})"]) {
+    assert.equal((text.match(narrow) ?? []).length, 0, text);
+  }
 });
 
 // What coverage, mypy, pyright, ruff and flake8 read as a step back, in a comment.

@@ -5,7 +5,9 @@
 // a tuple literal). Only text is read. A table the text does not spell out (a variable, a call, a
 // literal that does not close) is not a table here, and what it holds counts once, as before.
 
-const JS_OPENER = /\b(?:it|test|describe)(?:\.\w+)*\.each[ \t]*([(`])/g;
+// NB-261: Round 15, track T. 16 Dec 2026: Vitest's `test.for([...])(name, body)` runs its body once per row,
+// as `test.each` does, and mocha's `specify`, `context` and `suite` take a table the same way.
+const JS_OPENER = /\b(?:it|test|specify|describe|context|suite)(?:\.\w+)*\.(?:each|for)[ \t]*([(`])/g;
 const PY_OPENER = /^[ \t]*@(?:pytest\.)?mark\.parametrize[ \t]*\(/gm;
 const PY_TARGET = /^[ \t]*(?:async[ \t]+)?(?:def|class)\b/;
 const CLOSE = { '(': ')', '[': ']', '{': '}' };
@@ -352,7 +354,7 @@ export function tableSpans(text) {
       if (span !== null) spans.push(span);
     }
   }
-  if (text.includes('.each')) {
+  if (text.includes('.each') || text.includes('.for')) {
     for (const match of text.matchAll(JS_OPENER)) {
       const span = jsTable(text, match);
       if (span !== null) spans.push(span);
