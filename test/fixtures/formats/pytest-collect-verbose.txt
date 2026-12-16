@@ -1,0 +1,16 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+rootdir: /repo
+configfile: pyproject.toml
+testpaths: tests
+plugins: anyio-4.15.1
+collected 3 items
+
+<Dir repo>
+  <Dir tests>
+    <Module test_x.py>
+      <Function test_a>
+      <Function test_b>
+      <Function test_c>
+
+========================== 3 tests collected in 0.01s ==========================

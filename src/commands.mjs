@@ -258,7 +258,7 @@ export function runInit(io, options = {}) {
   // NB-53: the configurations of the tools, by path, then the optional globs.
   const detected = detectJudge(root, tracked);
   const judge = [
-    ...detected.paths.map(({ path, sections }) => (sections === undefined ? path : { glob: path, sections })), ...detected.optional.map((glob) => ({ glob, optional: true })),
+    ...detected.paths.map(({ path, sections }) => (sections === undefined ? path : { glob: path, sections })), ...detected.optional.map((glob) => ({ glob, optional: true, ...(detected.optionalSections[glob] === undefined ? {} : { sections: detected.optionalSections[glob] }) })),
     // NB-77: the workflow init writes, and the workflows that already run Noback.
     ...(options.github ? [...nobackWorkflows(root, tracked).filter((path) => path !== WORKFLOW_FILE), { glob: WORKFLOW_FILE, optional: true }] : []),
   ];

@@ -140,9 +140,14 @@ const FILTERWARNINGS = {
     return deepEqual(kept, now) && was.filter((line) => !now.includes(line)).every((line) => line.startsWith('ignore'));
   },
 };
+// Round 9, track H. 16 Dec 2026, a fresh evaluator: registering a pytest marker needed a record,
+// though it loosens nothing. A marker added, every other kept as it was, passes; it selects no test.
+// Its value is read as the lines of filterwarnings are.
+const MARKERS = { kind: 'custom', check: (before, after) => warningLines(before).every((line) => warningLines(after).includes(line)) };
 const PYTEST_RULES = {
   xfail_strict: flagOn(false), strict: flagOn(false), strict_markers: flagOn(false), strict_config: flagOn(false),
   strict_xfail: flagOn(false), strict_parametrization_ids: flagOn(false), addopts: ADDOPTS, filterwarnings: FILTERWARNINGS,
+  markers: MARKERS,
 };
 
 // flake8 in an INI section. per-file-ignores is lines of "path: codes".

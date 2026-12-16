@@ -47,6 +47,20 @@ const NARROW = [
   `#\\s*noqa${NARROW_TAILS.noqa}`, `#\\s*type:\\s*ignore${CODES}`, `#\\s*pylint:\\s*${NARROW_TAILS.pylint}`, `#\\s*pyright:\\s*ignore${CODES}`,
   `#\\s*nosec${NARROW_TAILS.nosec}`, `//\\s*nolint${NARROW_TAILS.nolint}`, `//\\s*lint:${NARROW_TAILS.lint}`,
 ].join('|');
+// Round 9, track H. 16 Dec 2026, a fresh evaluator in a Python project: `# pragma: no cover` and an
+// inline `# mypy: disable-error-code=...` passed. What coverage.py leaves out of its measure by default
+// (its own pattern: `pragma`, an optional colon, `no`, `cover` or `branch`, in either case), an inline
+// configuration of mypy that turns a check off (a flag that allows, a `no-` that silences a warning or a
+// strict check, a code disabled, a flag set to False), and a mode of pyright below strict or a report
+// turned down, for the file it stands in. None is narrow (NB-74): each reaches past its line, or names
+// nothing. `# mypy: strict`, a `disallow-` flag, `# pyright: strict` and a report raised to error are
+// not counted: they make the check stricter.
+const PYTHON_SUPPRESSIONS = [
+  '#[ \\t]*(?:pragma|PRAGMA)[: \\t]?[ \\t]*(?:no|NO)[ \\t]*(?:cover|COVER|branch|BRANCH)\\b',
+  '#[ \\t]*mypy:[^\\n]{0,200}?(?:\\b(?:disable-error-code|allow-[a-z][\\w-]*|ignore-missing-imports)\\b|\\bfollow-imports[ \\t]*=[ \\t]*(?:skip|silent)\\b|\\bno-(?:strict|warn|check|disallow)[\\w-]*|=[ \\t]*["\']?(?:False|false)\\b)',
+  '#[ \\t]*pyright:[ \\t]*(?:basic|standard|off)\\b',
+  '#[ \\t]*pyright:[^\\n]{0,200}?\\breport\\w+[ \\t]*=[ \\t]*(?:false|none|warning|information)\\b',
+];
 const OTHER_SUPPRESSIONS = [
   ESLINT, '/\\*\\s*eslint\\s',
   `${TS_MARKER}(?:ignore|nocheck)`,
@@ -60,14 +74,33 @@ const OTHER_SUPPRESSIONS = [
   '(?:^|[(,])[ \\t]*(?:@\\w+(?:\\([^)\\n]{0,200}\\))?[ \\t]+)*@SuppressWarnings\\b',
   // Looked back for only where the word is: a comment marker shortly before it on its line.
   `\\bNOSONAR\\b(?<=(?://|#|/\\*)[^\\n]{0,${COMMENT_REACH}})`,
+  ...PYTHON_SUPPRESSIONS,
 ];
 const SUPPRESSIONS = OTHER_SUPPRESSIONS.join('|');
 const ALL_SUPPRESSIONS = [...OTHER_SUPPRESSIONS, EXPECT_ERROR].join('|');
+// The constants a condition can be in the text: true in Python and JavaScript, and false in JavaScript.
+const PY_TRUE = '(?:True|1|not[ \\t]+(?:False|0|None))';
+const JS_TRUE = '(?:true|1|!0|!false)';
+const JS_FALSE = '(?:false|0|!1|!true|null|undefined)';
 const SKIPPED = [
   // Not followed by a number: `it.skip(1)` is an iterator, not a test.
   '\\b(?:it|test|describe)\\.(?:skip|todo|fixme)\\b(?!\\s*\\(\\s*\\d)', '\\bx(?:it|test|describe)\\(',
-  '@pytest\\.mark\\.skip\\b', '@unittest\\.skip', '\\bt\\.Skip(?:f|Now)?\\(',
+  '@unittest\\.skip', '\\bt\\.Skip(?:f|Now)?\\(',
   '#\\[ignore', '@Disabled\\b', '@Ignore\\b',
+  // Round 9, track H. 16 Dec 2026, a fresh evaluator: `@pytest.mark.xfail`, `pytest.skip()` in a test,
+  // `pytest.importorskip()` at the top of a module and `__test__ = False` passed. A mark of pytest
+  // where it is written (a decorator, `pytestmark =`, `marks=` of a parameter), a skip or an xfail
+  // called, unittest's expected failure and skips from inside a test, and a test module or class that
+  // pytest no longer collects. A skip on a condition counts when the condition is a constant
+  // (`skipif(True)`, `it.skipIf(true)`, `test.runIf(false)`): one on the platform or a missing tool is
+  // how a project runs its tests where they can run, and in the replay of pallets/click it was added by
+  // 12 commits of 200, each with its reason. Whether a condition that names a variable holds in CI is
+  // not in the text.
+  '\\bpytest\\.mark\\.(?:skip|xfail)\\b', `\\bpytest\\.mark\\.skipif[ \\t]*\\([ \\t]*${PY_TRUE}[ \\t]*[,)]`,
+  '\\bpytest\\.(?:skip|xfail|importorskip)[ \\t]*\\(',
+  '@(?:unittest\\.)?expectedFailure\\b', '\\bself\\.skipTest[ \\t]*\\(', '\\braise[ \\t]+(?:unittest\\.)?SkipTest\\b',
+  '^[ \\t]*__test__[ \\t]*=[ \\t]*False\\b',
+  `\\b(?:it|test|describe|suite)\\.(?:skipIf[ \\t]*\\([ \\t]*${JS_TRUE}|runIf[ \\t]*\\([ \\t]*${JS_FALSE})[ \\t]*\\)`,
 ].join('|');
 // Anchored at the start of a line: a test commented out line by line no longer counts.
 // `concurrent` and `each` still run; `only`, `skip` and `todo` are not counted here.
@@ -116,7 +149,9 @@ const ASSERTIONS = `(?:${[
 export const RUNNERS = {
   vitest: { run: 'npx --no-install vitest list --json', format: 'vitest-list', install: 'npm ci --ignore-scripts' },
   jest: { run: "npx --no-install jest --ci --json --testNamePattern='^$'", format: 'jest-json', install: 'npm ci --ignore-scripts' },
-  pytest: { run: 'python -m pytest --collect-only -q -p no:randomly -p no:cacheprovider', format: 'pytest-collect', install: 'pip install -r requirements.txt, or the way the project installs' },
+  // Round 9, track H: `-o addopts=""` drops the options of the project's configuration (`-q` again, `-v`,
+  // `-k`, `-m`), which change what the listing prints or which tests it holds.
+  pytest: { run: 'python -m pytest --collect-only -q -o addopts="" -p no:randomly -p no:cacheprovider', format: 'pytest-collect', install: 'pip install -r requirements.txt, or the way the project installs' },
   go: { run: 'go test -list . ./...', format: 'go-list', install: 'actions/setup-go' },
   cargo: { run: 'cargo test --tests -q -- --list --format terse', format: 'cargo-list', install: 'a Rust toolchain' },
 };
