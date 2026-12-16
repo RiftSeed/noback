@@ -9,6 +9,7 @@ import { APPENDED, raisedCheckers } from './checkers.mjs';
 import { liveSpans } from './live.mjs';
 import { identitiesIn } from './match.mjs';
 import { sortedUnique } from './util.mjs';
+import { worsening } from './values.mjs';
 
 const NONE = new Set();
 const trackedByRoot = new Map();
@@ -136,8 +137,14 @@ function liveIdentities(key, better, text, was, placed, before) {
 
 // NB-50, NB-64, NB-166: what a rise is excused by: the lines that moved, and on a ratchet that may only
 // fall, the build constraints a .go file gained whose tags a test step passes to `go test -tags`.
-export function lineMoves(root, name, def, commit, value, lock) {
-  const moved = movedLines(root, name, def, commit, value, lock);
+// An excuse of what a file is (NB-166, NB-169 to NB-171) is read only for the rises that the moves and
+// the deleted files leave: a rise those already pay for needs none, and asks no lock to follow it.
+export function lineMoves(root, name, def, commit, whole, lock) {
+  const moved = movedLines(root, name, def, commit, whole, lock);
+  if (!hasFileKeys(def) || !commit || def.better !== 'lower') return moved;
+  const left = worsening(def.type, def.better, whole, lock, goneKeys(true, lock, root), moved?.excuse ?? null).map((entry) => entry.key);
+  if (left.length === 0) return moved;
+  const value = Object.fromEntries(left.filter((key) => Object.hasOwn(whole, key)).map((key) => [key, whole[key]]));
   const generated = generatedFiles(root, def, commit, value, lock);
   const others = (list) => list.filter(({ file }) => !generated.some((item) => item.file === file));
   const copied = others(copiedFiles(root, name, def, commit, value, lock));
