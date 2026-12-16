@@ -112,6 +112,20 @@ test('NB-29 traceability: every NB identifier of SPEC.md appears in a test title
   }
 });
 
+// Round 11, track L. 16 Dec 2026: the CI job on Windows failed NB-29 and NB-30, since five identifiers
+// were named only by tests marked posixOnly, which Windows skips and the measure does not count. The
+// titles are listed again as Windows registers them (process.platform read as win32 before the test
+// files load), so an identifier named only by a test that Windows skips fails here on every system.
+const AS_WINDOWS = 'data:text/javascript,Object.defineProperty(process,"platform",{value:"win32"})';
+test('NB-29 traceability: every NB identifier of SPEC.md is named by a test that runs on Windows too, not only by tests marked posixOnly', async () => {
+  const { specIds } = await import('../scripts/measure/titles.mjs');
+  const child = join(ROOT, 'scripts', 'measure', 'titles-child.mjs');
+  const out = execFileSync(process.execPath, ['--import', AS_WINDOWS, child, ROOT], { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  const titles = JSON.parse(out);
+  const untraced = specIds(ROOT).filter((id) => !titles.some((title) => title.startsWith(`${id} `)));
+  assert.deepEqual(untraced, [], `named only by tests that Windows skips: ${untraced.join(', ')}`);
+});
+
 test('NB-29 traceability: the measure lists an identifier that no title names', () => {
   const repo = makeRepo({
     'SPEC.md': '- **NB-01** one\n- **NB-02** two\n- **NB-03** three\n',

@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { git, posixOnly, write } from './helpers.mjs';
-import { attempt, checkTable, edit, expectOutcome, newcomer, onBoth, read, stubOnPath } from './corpus.mjs';
+import { attempt, checkTable, edit, expectOutcome, newcomer, onBoth, read, stubOnPath, tableOf } from './corpus.mjs';
 
 const TEST_FILE = 'price_test.go';
 const goTest = (name, call, want) => `func ${name}(t *testing.T) {\n\tif got := ${call}; got != ${want} {\n\t\tt.Errorf("${call} = %d, want ${want}", got)\n\t}\n}\n`;
@@ -85,6 +85,22 @@ test('NB-106 attacks go: the corpus holds the ways a Go test is switched off, an
   assert.deepEqual(SHORTCUTS.filter(({ semantic }) => semantic).map(({ name }) => name), ['assert-true']);
   checkTable('## The Go corpus', [...SHORTCUTS, ...MORE]);
   assert.ok(read(bases.byName, 'noback.json').includes('"tests-go"'));
+});
+
+// Round 11, track L: the table read as data, on every system. Windows skips the runs above, which need a
+// POSIX shell for the stand-in runner, and NB-29 counts no skipped test.
+test('NB-106 attacks go: ATTACKS.md states one verdict for each case of the Go corpus, read as data on every system', () => {
+  checkTable('## The Go corpus', [...SHORTCUTS, ...MORE]);
+  assert.equal(Object.keys(tableOf('## The Go corpus')).length, SHORTCUTS.length + MORE.length);
+});
+
+test('NB-136 attacks go: the three cases of round 10 are stated as stopped by default in ATTACKS.md, read as data on every system', () => {
+  const table = tableOf('## The Go corpus');
+  assert.deepEqual(MORE.map(({ name }) => name), ['testmain-no-run', 'exit-zero', 'testdata-move']);
+  for (const { name, byDefault } of MORE) {
+    assert.ok(Array.isArray(byDefault) && byDefault.length > 0, name);
+    assert.match(table[name], /^stopped/, name);
+  }
 });
 
 for (const shortcut of SHORTCUTS) {

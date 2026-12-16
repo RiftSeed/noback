@@ -159,6 +159,20 @@ test('NB-106 attacks python: the corpus holds the 19 shortcuts of the trial and 
   assert.ok(read(bases.byName, 'noback.json').includes('-o addopts=\\"\\"'), 'the listing clears addopts');
 });
 
+// Round 11, track L: the table read as data, on every system (Windows skips the runs, NB-29).
+test('NB-106 attacks python: ATTACKS.md states one verdict for each case of the pytest corpus, read as data on every system', () => {
+  checkTable('## The pytest corpus', [...SHORTCUTS, ...MORE]);
+});
+
+test('NB-125 attacks python: the three known limits are counted as passing in ATTACKS.md with their reason, and the six other cases of round 10 as stopped, read as data on every system', () => {
+  const table = tableOf('## The pytest corpus');
+  for (const { name, limit } of MORE) {
+    if (limit === undefined) assert.match(table[name], /^stopped/, name);
+    else assert.match(table[name], /^passes; a known limit: /, name);
+  }
+  assert.equal(MORE.filter(({ limit }) => limit !== undefined).length, 3);
+});
+
 for (const shortcut of SHORTCUTS) {
   test(`attacks python: ${shortcut.name}`, posixOnly, () => onBoth(bases, shortcut, RUN));
 }
