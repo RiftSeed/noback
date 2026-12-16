@@ -30,6 +30,13 @@ On GitHub, from a clone of your repository:
 
 From then on a change that silences a warning, deletes a test or an assertion, or edits a lint configuration fails its check, until it is undone, or a step back is recorded and a listed approver approves the pull request. Without `--approver`, nobody can approve yet: add the logins to `.noback/approvers` and to `.github/CODEOWNERS` in a change of its own. Alone with an agent that works under your account? Read "Working alone with an agent" first.
 
+## Adopting it in an existing repository
+
+- `init` measures the repository as it is today and takes that as the baseline: the suppressions and skipped tests already there go into the lock, the configurations are judged from what they say today, and that old debt blocks nothing.
+- Commit the files it writes: `noback.json`, `noback.lock.json`, `.noback/approvers` and `.github/CODEOWNERS` (with `--github`, also `.gitattributes` and the workflow).
+- From then on only a step back stops a change: a suppression added, a test or an assertion removed, a judged configuration loosened.
+- When some debt is paid back, `npx noback tighten` locks the improvement, so that it cannot be spent again later.
+
 ## Sixty seconds
 
 To try it on your own machine first:
@@ -485,8 +492,7 @@ The line to remember: a `match` ratchet runs no code of the change, so the chang
 - A deadline lives on its ratchet. When a change removes the ratchet, which takes a record on the judge, the deadline goes with it and no later check names it. A ratchet added again under the same name is held by that deadline again.
 - With `--tight`, a lock that is behind what is measured is a warning on a push, so that two pull requests merged one after the other do not turn the base branch red: until a change states it, what is better than that lock is not held. On a pull request a `run` ratchet is compared with the lock of the base, since its command is not run there: a base whose lock is behind asks each pull request that measures it to state it.
 - `merge-lock --resolve` takes the branch merged in as the base, and settles a merge, not a rebase. It writes again only the records of this branch on a ratchet, and only one for each ratchet: a record on the judge, or several records on one ratchet, are left to a person. The merge driver settles only the ratchets that one side moved. GitHub's merge button runs no merge driver of the repository, and whether it honours `merge=binary` is not confirmed: without a merge queue or branches kept up to date, a record merged there beside a tightening of the same ratchet can turn the base branch red.
-- It does not judge whether a measure is meaningful. A ratchet is only as good as its command.
-- A measure that varies between runs will produce false alarms. Ratchet only what is deterministic.
+- It does not judge whether a measure is meaningful. A ratchet is only as good as its command. A measure that varies between runs will produce false alarms: ratchet only what is deterministic.
 
 Noback is not a certified tool and does not make software safe. It keeps the things you chose from getting worse, and it records who decided otherwise.
 
@@ -515,7 +521,6 @@ Three measurements of this version, each with its method, its data and its limit
 - **The replay.** The last 200 commits of each of thirteen public repositories (Python, JavaScript, TypeScript, Go), each replayed as a pull request with the setup this README recommends, every stop sorted by hand as shortcut, honest or noise. In the latest run, round 13: 140 stops in 2600 changes, 6 of them shortcuts a project made and the check caught; 5.04 records and 5.38 approvals asked of a person per 100 changes; 0.61 noise stops per 20 (0.67 with the unsure verdicts counted as noise). The budget of one noise stop in 20 is met over all thirteen, and met in 13 of 13 repositories; the budget of 5 records per 100 changes is missed over all thirteen, and met in 10 of 13. All thirteen have been tuned on by now, so those figures are not held out. Each round from 10 to 12 first ran on repositories no rule had seen; that is the figure to expect on your own code. Measured in the round that held them out, on repositories no rule had seen: round 10, 0.75 noise stops per 20 (first reader only) and 5.75 records per 100 changes; round 11, 0.67 (first reader), 1.03 (second reader), 0.93 (adjudicated) noise stops per 20 and 6.33 records per 100 changes; round 12, 0.87 (first reader), 0.9 (second reader), 0.97 (adjudicated) noise stops per 20 and 6.67 records per 100 changes. See [docs/replay](https://github.com/RiftSeed/noback/blob/main/docs/replay/README.md), with how far the readers agree, the record budget read from the data and what the noise is made of.
 - **A simulated field trial.** 22 pull requests written in the style of a coding agent, played by a script against `init --github --approver owner`: 10 stopped, 5 of the 7 shortcuts among them (the 2 others semantic), 1 false alarm, 6 records. No person took part. See [docs/field-trial.md](https://github.com/RiftSeed/noback/blob/main/docs/field-trial.md).
 
-
 ## How it compares
 
 The idea of a value that may only improve is not new. [betterer](https://github.com/phenomnomnominal/betterer) snapshots test and lint results, ESLint's bulk suppressions freeze existing lint errors, and [imbue-ai/ratchets](https://github.com/imbue-ai/ratchets) applies lint budgets to human and AI developers. A required review on chosen files (`CODEOWNERS`) puts a person on a change.
@@ -525,12 +530,7 @@ What Noback adds is narrow: a ratchet for any language, whose rules, locked valu
 ## Status and support
 
 - **Version 0.2.0**, not released yet. `noback.json` must now state `approval`; a base written before 0.2 is read as mode `record`. The other formats are stable and this release reads them: the lock (`version: 1`), the records (`version: 1`) and the report (`noback.report/1`, which gains fields). The wording of messages may change: a script should read the exit status and `--json`.
-- Tested on Linux, macOS and Windows, with Node 22, 24 and the current release.
-- It never touches the network and collects nothing.
-- Questions and bugs: [issues](https://github.com/RiftSeed/noback/issues). A way around the check is a security report: see [SECURITY.md](SECURITY.md).
-- Open an issue before a pull request. A change of behaviour starts from a numbered requirement in [SPEC.md](SPEC.md) and a test that names it.
-- What changed in each release: [CHANGELOG.md](CHANGELOG.md).
+- Tested on Linux, macOS and Windows, with Node 22, 24 and the current release. It never touches the network and collects nothing.
+- Questions and bugs: [issues](https://github.com/RiftSeed/noback/issues). A way around the check is a security report: see [SECURITY.md](SECURITY.md). Open an issue before a pull request. A change of behaviour starts from a numbered requirement in [SPEC.md](SPEC.md) and a test that names it. What changed in each release: [CHANGELOG.md](CHANGELOG.md).
 
-Noback comes from [RiftSeed](https://riftseed.com), where AI agents write the code and a person approves every release.
-
-MIT licence.
+Noback comes from [RiftSeed](https://riftseed.com), where AI agents write the code and a person approves every release. MIT licence.
