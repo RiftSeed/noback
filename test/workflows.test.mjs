@@ -110,10 +110,20 @@ test('NB-81 yaml: block maps and sequences, compact items, quoted and plain scal
 test('NB-81 yaml: an anchor, an alias, a tag, a key written twice, a flow collection left open or a second document makes the reader unsure', () => {
   assert.deepEqual(readYaml('a: &x [1, 2]\nb: *x\nc: &y\n  - 3\nd: *y\n'), { a: [1, 2], b: [1, 2], c: [3], d: [3] });
   for (const text of [
-    '&x a: 1\n', 'b: *missing\n', 'a: !!str 1\n', 'a: 1\na: 2\n', 'a: [1,\n  2]\n', 'a: 1\n---\nb: 2\n', 'a: "open\n  quote"\n', 'a:\n\t- 1\n', '<<: {a: 1}\n',
+    '&x a: 1\n', 'b: *missing\n', 'a: !!str 1\n', 'a: 1\na: 2\n', 'a: [1,\n  2\n', 'a: [1,\nb: 2]\n', 'a: 1\n---\nb: 2\n', 'a: "open\n  quote"\n', 'a:\n\t- 1\n', '<<: {a: 1}\n',
   ]) {
     assert.equal(readYaml(text), null, text);
   }
+});
+
+// Round 11, track L. 16 Dec 2026, round 10 replay: prettier writes a long matrix list as `dir:` and `[`
+// on the next line, and two workflows were judged whole for it.
+test('NB-153 yaml: a flow sequence or map over several lines, each further in than its key, is read; one left open or that runs into the next key is unsure', () => {
+  const matrix = ['jobs:', '  e2e:', '    strategy:', '      matrix:', '        dir:', '          [', '            # one per runtime', '            .test/ssg,', "            'express-minimal', # quoted", '            "a, b ]",', '          ]', '        os: [ubuntu-latest,', '          windows-latest]', '    steps:', '      - run: npm test', ''].join('\n');
+  assert.deepEqual(readYaml(matrix).jobs.e2e.strategy.matrix, { dir: ['.test/ssg', 'express-minimal', 'a, b ]'], os: ['ubuntu-latest', 'windows-latest'] });
+  assert.deepEqual(readYaml('a: {x: 1,\n  y: [2,\n   3]}\nb: [\n  1,\n]\n'), { a: { x: 1, y: [2, 3] }, b: [1] });
+  assert.deepEqual(readYaml('- [a,\n   b]\n'), [['a', 'b']]);
+  for (const text of ['a: [1,\n  2\n', 'a: [1,\nb: 2]\n', 'a:\n  [1,\n2]\n', 'a: ["open\n  quote"]\n']) assert.equal(readYaml(text), null, text);
 });
 
 test('NB-82 workflow: the steps that run a test, type or lint command, or a judged script, are what the judge reads', () => {
@@ -313,4 +323,63 @@ test('NB-87 init: an oxlint configuration is judged like an eslint one, and the 
   assert.match(stdout, /suppressions\s+0 in 0 files/);
   const off = changed(repo, { '.oxlintrc.json': '{ "rules": { "no-debugger": "off" } }\n' });
   assert.equal(off.run.status, 1);
+});
+
+// Round 11, track L. 16 Dec 2026, round 10 replay: a release workflow that gained a manual trigger, and a
+// weekly workflow deleted with the feature it served, stopped as loosenings of their test steps.
+const RELEASE = [
+  'name: release', 'on:', '  push:', '    branches: [main]', '    paths:', '      - "package.json"', '      - "src/**"', 'jobs:', '  test:', '    runs-on: ubuntu-latest',
+  '    steps:', '      - run: npm ci', '      - run: npm test', '  publish:', '    needs: [test]', '    runs-on: ubuntu-latest', '    steps:', '      - run: npm publish', '',
+].join('\n');
+const WEEKLY = ['name: weekly', 'on:', '  schedule:', '    - cron: "23 6 * * 1"', '  workflow_dispatch:', 'jobs:', '  refresh:', '    runs-on: ubuntu-latest', '    steps:', '      - run: npm ci', '      - run: npx vitest run test/list.test.ts', '      - run: git push', ''].join('\n');
+const steps = (text) => testSteps(text, []);
+
+test('NB-154 workflow: a filter of a trigger that grows passes as wider; an entry removed, an exclusion added or a filter set where none was stays a loosening', () => {
+  const change = (from, to) => testStepsChange(steps(RELEASE), steps(RELEASE.replace(from, to)));
+  const wider = change('      - "src/**"\n', '      - "src/**"\n      - "docs/**"\n');
+  assert.deepEqual(wider.loosened, []);
+  assert.match(wider.stricter.join(), /on: push widened \(paths\)/);
+  assert.deepEqual(change('    branches: [main]\n', '    branches: [main, next]\n').loosened, []);
+  assert.deepEqual(change('    paths:\n      - "package.json"\n      - "src/**"\n', '').loosened, []);
+  assert.match(change('      - "src/**"\n', '').loosened.join(), /on: push changed \(paths\)/);
+  assert.match(change('      - "src/**"\n', '      - "src/**"\n      - "!src/core/**"\n').loosened.join(), /on: push changed \(paths\)/);
+  assert.match(change('    branches: [main]\n', '    branches: [main]\n    paths-ignore: ["src/**"]\n').loosened.join(), /paths-ignore/);
+  assert.match(change('  push:\n', '  push:\n    tags: ["v*"]\n').loosened.join(), /tags/);
+});
+
+test('NB-154 workflow: a job put under a condition on the event that holds for every trigger of the base passes; one that holds for some of them stays a loosening', () => {
+  const manual = (condition) => RELEASE.replace('jobs:\n', '  workflow_dispatch:\njobs:\n').replace('  test:\n', `  test:\n    if: ${condition}\n`);
+  for (const condition of ["github.event_name == 'push'", '${{ github.event_name == "push" }}', "github.event_name != 'workflow_dispatch'"]) {
+    const found = testStepsChange(steps(RELEASE), steps(manual(condition)));
+    assert.deepEqual(found.loosened, [], condition);
+    assert.match(found.stricter.join(), /its if: added, true on every event that triggered the file before/, condition);
+  }
+  const both = RELEASE.replace('  push:\n', '  pull_request:\n  push:\n');
+  const narrowed = testStepsChange(steps(both), steps(both.replace('  test:\n', "  test:\n    if: github.event_name == 'push'\n")));
+  assert.match(narrowed.loosened.join(), /job test: its if: changed/);
+  assert.match(testStepsChange(steps(RELEASE), steps(manual("github.event_name == 'push' || false"))).loosened.join(), /its if: changed/);
+});
+
+test('NB-154 check: a workflow that runs only on a schedule or by hand passes when its test step is edited or the file deleted, with a note for the code owner', () => {
+  const { repo } = adopted({ ...PROJECT, '.github/workflows/weekly.yml': WEEKLY });
+  const edited = changed(repo, { '.github/workflows/weekly.yml': WEEKLY.replace('npx vitest run test/list.test.ts', 'npx vitest run test/list.test.ts || true') });
+  assert.equal(edited.run.status, 0, edited.run.stdout);
+  assert.ok(notes(edited).some((note) => /changed, it ran only on a schedule or by hand, so its test steps decided nothing about a change, for the code owner to review: \.github\/workflows\/weekly\.yml/.test(note)), notes(edited).join('\n'));
+  git(repo, 'checkout', '-q', 'main');
+  git(repo, 'checkout', '-q', '-B', 'change', 'main');
+  git(repo, 'rm', '-q', '.github/workflows/weekly.yml');
+  commitAll(repo, 'the weekly refresh goes');
+  const run = cli(repo, ['check', '--base', 'main', '--tight', '--json'], { env: { CI: 'true', GITHUB_EVENT_NAME: 'pull_request' } });
+  assert.equal(run.status, 0, run.stdout);
+  assert.ok(JSON.parse(run.stdout).judge_changes.some((item) => /deleted, it ran only on a schedule or by hand/.test(item.message)));
+});
+
+test('NB-154 check: a workflow with a pull_request trigger stays judged by its test steps, and one with no test step that loses its pull_request trigger stops', () => {
+  const { repo } = adopted({ ...PROJECT, '.github/workflows/weekly.yml': WEEKLY.replace('  workflow_dispatch:\n', '  workflow_dispatch:\n  pull_request:\n') });
+  const edited = changed(repo, { '.github/workflows/weekly.yml': WEEKLY.replace('  workflow_dispatch:\n', '  workflow_dispatch:\n  pull_request:\n').replace('npx vitest run test/list.test.ts', 'npx vitest run test/list.test.ts || true') });
+  assert.equal(edited.run.status, 1, edited.run.stdout);
+  const BUILD = ['name: examples', 'on:', '  push:', '    branches: [main]', '  pull_request:', 'jobs:', '  build:', '    runs-on: ubuntu-latest', '    steps:', '      - run: npm ci', '      - run: npm run build', ''].join('\n');
+  const dropped = testStepsChange(steps(BUILD), steps(BUILD.replace('  pull_request:\n', '')));
+  assert.match(dropped.loosened.join(), /on: pull_request removed, so the steps this workflow ran on pull requests no longer run there/);
+  assert.deepEqual(testStepsChange(steps(BUILD), { on: steps(BUILD).on, jobs: {}, judged: [] }).loosened, []);
 });

@@ -12,7 +12,7 @@ import { scriptTokens } from './comments.mjs';
 import { judgedPart } from './sections.mjs';
 import { readYaml } from './yaml.mjs';
 import { runsNoback, WORKFLOW_PATH as WORKFLOW } from './setup.mjs';
-import { reachNote } from './tsreach.mjs';
+import { includedBy, reachNote } from './tsreach.mjs';
 import { deepEqual, isPlainObject } from './util.mjs';
 
 class Unknown extends Error {}
@@ -286,13 +286,44 @@ function onlyKey(before, after, key) {
   return [...keys].every((name) => name === key || deepEqual(before[name], after[name]));
 }
 
-function tsconfig(before, after) {
-  if (!isPlainObject(before) || !isPlainObject(after) || !onlyKey(before, after, 'compilerOptions')) return null;
-  return compareScope('compilerOptions.', TOOLS.typescript, before.compilerOptions ?? {}, after.compilerOptions ?? {}, { strict: 'strict' });
+// NB-151: 16 Dec 2026, round 10 replay: a tsconfig that listed `node` in `types`, allowed `.ts`
+// imports, moved its `outDir` or included generated types stopped as a loosening. In a changed
+// tsconfig these options decide how files are emitted and found, or add what is checked, and pass:
+// an entry added to `types`, `plugins`, `allowImportingTsExtensions`, `outDir`, `declarationDir`,
+// `composite`, `incremental`, `tsBuildInfoFile`, and `include` that only grows. `paths`, `baseUrl`,
+// `exclude`, `rootDirs`, `allowJs`, `noCheck` and the checks themselves stay judged, as before: they
+// can stub or hide code. An `include` that grows to take in a declaration file (`.d.ts`) the working
+// tree holds stays judged too: an ambient declaration can stub a module.
+const TS_CHANGED_NEUTRAL = ['plugins', 'allowImportingTsExtensions', 'outDir', 'declarationDir', 'composite', 'incremental', 'tsBuildInfoFile'];
+const TS_CHANGED = { rules: { ...TS_RULES, ...Object.fromEntries(TS_CHANGED_NEUTRAL.map((name) => [name, NEUTRAL])), types: grows() } };
+const DECLARATION = /\.d\.[cm]?ts$/;
+
+function includeGrown(path, was, now, context) {
+  if (deepEqual(was, now)) return [];
+  if (!Array.isArray(was) || !Array.isArray(now) || !now.every((item) => typeof item === 'string') || !was.every((item) => now.includes(item))) return null;
+  const added = now.filter((item) => !was.includes(item));
+  const paths = context?.workingPaths?.() ?? null;
+  if (paths === null) return null;
+  const fresh = includedBy(path, added, paths).filter((file) => !includedBy(path, was, [file]).length);
+  if (fresh.some((file) => DECLARATION.test(file))) {
+    context.why?.push(`include grows to take in a declaration file (${fresh.filter((file) => DECLARATION.test(file)).slice(0, 3).join(', ')}), which can stub a module`);
+    return null;
+  }
+  return [`include ${added.map((item) => JSON.stringify(item)).join(', ')} added`];
 }
 
-// ESLint: a severity as a number, and the options after it.
-const SEVERITY = { off: 0, warn: 1, error: 2, 0: 0, 1: 1, 2: 2 };
+function tsconfig(before, after, context = null, path = '') {
+  if (!isPlainObject(before) || !isPlainObject(after)) return null;
+  const keys = new Set([...Object.keys(before), ...Object.keys(after)]);
+  if ([...keys].some((key) => key !== 'compilerOptions' && key !== 'include' && !deepEqual(before[key], after[key]))) return null;
+  const include = includeGrown(path, before.include, after.include, context);
+  if (include === null) return null;
+  const notes = compareScope('compilerOptions.', TS_CHANGED, before.compilerOptions ?? {}, after.compilerOptions ?? {}, { strict: 'strict' });
+  return notes === null ? null : [...notes, ...include];
+}
+
+// ESLint: a severity as a number, and the options after it. oxlint also writes `allow` and `deny`.
+const SEVERITY = { off: 0, warn: 1, error: 2, 0: 0, 1: 1, 2: 2, allow: 0, deny: 2 };
 function eslintEntry(value) {
   const [severity, ...options] = Array.isArray(value) ? value : [value];
   const key = String(severity).toLowerCase();
@@ -305,16 +336,119 @@ function eslintRule(before, after, extended) {
   const was = eslintEntry(before);
   return now.severity >= was.severity && deepEqual(now.options, was.options);
 }
-function eslintrc(before, after) {
-  if (!isPlainObject(before) || !isPlainObject(after) || !onlyKey(before, after, 'rules')) return null;
-  const [was, now] = [before.rules ?? {}, after.rules ?? {}];
+// The notes of a `rules` map whose every entry moved the strict way, or null. `unknown` names the rules
+// the base names nowhere: turning one of them off loses nothing the base had.
+function rulesChange(where, was = {}, now = {}, extended, unknownAtBase, why) {
   if (!isPlainObject(was) || !isPlainObject(now)) return null;
-  const extended = before.extends !== undefined || before.overrides !== undefined;
   const notes = [];
   for (const name of [...new Set([...Object.keys(was), ...Object.keys(now)])].sort()) {
     if (deepEqual(was[name], now[name])) continue;
-    if (!eslintRule(was[name], now[name], extended)) return null;
-    notes.push(`rules.${name} ${shown(was[name])} → ${shown(now[name])}`);
+    // A rule the base names nowhere, and that no extended configuration can hold, was off for every
+    // file: whatever the change sets it to loses nothing.
+    const fresh = was[name] === undefined && unknownAtBase(name) && eslintEntry(now[name]) !== null;
+    if (!fresh && !eslintRule(was[name], now[name], extended)) {
+      const options = was[name] !== undefined && now[name] !== undefined && eslintEntry(now[name]).severity >= eslintEntry(was[name]).severity;
+      why?.push(options ? `${where}${name}: its options changed, which this version cannot tell from a check taken out` : `${where}${name} ${shown(was[name])} → ${shown(now[name])}`);
+      return null;
+    }
+    notes.push(`${where}${name} ${shown(was[name])} → ${shown(now[name])}`);
+  }
+  return notes;
+}
+
+function eslintrc(before, after, context = null) {
+  return lintConfig(before, after, false, context?.why);
+}
+
+// NB-150: 16 Dec 2026, round 10 replay: three `.oxlintrc.json` edits that only added checks (a plugin
+// rule at error, a new rule in an override, a plugin with a rule at error that one setup file turns
+// off) stopped as loosenings. An `.oxlintrc.json` or an `.eslintrc.json` is read as data: a rule
+// added at warn or error, a severity raised, a plugin added, an `ignorePatterns` entry taken out, an
+// override added whose rules add checks, or turn off only rules the base names nowhere, pass with a
+// note. A rule turned off or lowered, its options changed, an `ignorePatterns` grown, an override
+// removed or changed that turned a check on, and any other key changed stay judged. Where a rule
+// absent from the file may be on already (`extends`, or for oxlint a category not turned off), a rule
+// added must be at error with no options.
+const LINT_KEYS = ['$schema', 'rules', 'overrides', 'plugins', 'jsPlugins', 'ignorePatterns'];
+const OVERRIDE_ADDED_KEYS = ['files', 'excludedFiles', 'rules'];
+const categoriesOn = (categories) => {
+  if (categories === undefined) return true;
+  if (!isPlainObject(categories)) return true;
+  return categories.correctness === undefined || Object.values(categories).some((level) => !['off', 'allow', 0].includes(level));
+};
+const asNames = (value) => (value === undefined ? [] : Array.isArray(value) && value.every((item) => typeof item === 'string') ? value : unknown());
+const lintOverrideKey = (entry) => (isPlainObject(entry) ? JSON.stringify(Object.fromEntries(Object.entries(entry).filter(([key]) => key !== 'rules').sort())) : unknown());
+
+function lintConfig(before, after, oxlint, why = null) {
+  if (!isPlainObject(before) || !isPlainObject(after)) return null;
+  const keys = new Set([...Object.keys(before), ...Object.keys(after)]);
+  const other = [...keys].filter((key) => !LINT_KEYS.includes(key) && !deepEqual(before[key], after[key]));
+  if (other.length > 0) {
+    why?.push(`${other.join(', ')} changed`);
+    return null;
+  }
+  const notes = [];
+  for (const key of ['plugins', 'jsPlugins']) {
+    if (deepEqual(before[key], after[key])) continue;
+    if (oxlint && key === 'plugins' && before[key] === undefined) return null;
+    const [was, now] = [asNames(before[key]), asNames(after[key])];
+    if (!was.every((name) => now.includes(name))) return null;
+    notes.push(`${key}: ${now.filter((name) => !was.includes(name)).join(', ')} added`);
+  }
+  if (!deepEqual(before.ignorePatterns, after.ignorePatterns)) {
+    const [was, now] = [asNames(before.ignorePatterns), asNames(after.ignorePatterns)];
+    if (!now.every((item) => was.includes(item))) {
+      why?.push('ignorePatterns grown');
+      return null;
+    }
+    notes.push(`ignorePatterns: ${was.filter((item) => !now.includes(item)).join(', ')} taken out`);
+  }
+  const extended = before.extends !== undefined || (oxlint ? categoriesOn(before.categories) : before.overrides !== undefined);
+  const named = new Set([...Object.keys(isPlainObject(before.rules) ? before.rules : {}), ...asOverrides(before.overrides).flatMap((entry) => Object.keys(isPlainObject(entry.rules) ? entry.rules : {}))]);
+  const unknownAtBase = (name) => !extended && !named.has(name) && before.extends === undefined;
+  const top = rulesChange('rules.', before.rules, after.rules, extended, unknownAtBase, why);
+  if (top === null) return null;
+  notes.push(...top);
+  const overrides = overridesChange(asOverrides(before.overrides), asOverrides(after.overrides), unknownAtBase, why);
+  if (overrides === null) return null;
+  return [...notes, ...overrides];
+}
+
+const asOverrides = (value) => (value === undefined ? [] : Array.isArray(value) && value.every(isPlainObject) ? value : unknown());
+
+function overridesChange(before, after, unknownAtBase, why) {
+  const [was, now] = [before.map(lintOverrideKey), after.map(lintOverrideKey)];
+  if (new Set(was).size !== was.length || new Set(now).size !== now.length) return null;
+  // The overrides both sides hold keep their order: a later one wins.
+  const kept = now.filter((key) => was.includes(key));
+  if (!deepEqual(kept, was.filter((key) => now.includes(key)))) return null;
+  const notes = [];
+  for (const [at, entry] of before.entries()) {
+    const where = `overrides[${(entry.files ?? []).join(', ')}].rules.`;
+    const next = now.indexOf(was[at]);
+    if (next < 0) {
+      // Taken out: what it turned off is on again; what it turned on is lost.
+      const rules = isPlainObject(entry.rules) ? entry.rules : {};
+      if (!Object.values(rules).every((value) => eslintEntry(value).severity === 0)) {
+        why?.push(`an override for ${(entry.files ?? []).join(', ')} that turned checks on was removed or changed`);
+        return null;
+      }
+      notes.push(`an override that turned rules off taken out: ${(entry.files ?? []).join(', ')}`);
+      continue;
+    }
+    const found = rulesChange(where, entry.rules, after[next].rules, true, unknownAtBase, why);
+    if (found === null) return null;
+    notes.push(...found);
+  }
+  for (const [at, entry] of after.entries()) {
+    if (was.includes(now[at])) continue;
+    if (!Object.keys(entry).every((key) => OVERRIDE_ADDED_KEYS.includes(key)) || entry.files === undefined) {
+      why?.push(`an override added with settings other than its files and rules: ${JSON.stringify(entry.files ?? null)}`);
+      return null;
+    }
+    const found = rulesChange(`overrides[${asNames(entry.files).join(', ')}] (added).rules.`, {}, entry.rules ?? {}, true, unknownAtBase, why);
+    if (found === null) return null;
+    notes.push(...found);
   }
   return notes;
 }
@@ -432,6 +566,7 @@ function readerOf(path) {
   const name = posix.basename(path);
   if (/^(?:ts|js)config(?:\..*)?\.json$/.test(name)) return { read: parseJsonc, compare: tsconfig };
   if (name === '.eslintrc.json' || name === '.eslintrc') return { read: parseJsonc, compare: eslintrc };
+  if (/^\.oxlintrc\.jsonc?$/.test(name)) return { read: parseJsonc, compare: (before, after, context) => lintConfig(before, after, true, context?.why) };
   if (name === 'pyrightconfig.json') return { read: parseJsonc, compare: pyrightJson };
   if (name === 'pyproject.toml') return { read: parseToml, compare: pyproject };
   if (name === 'ruff.toml' || name === '.ruff.toml') return { read: parseToml, compare: (before, after) => compareScope('', TOOLS.ruff, before, after) };
@@ -445,14 +580,16 @@ function readerOf(path) {
 
 // The notes of a change that only makes the file stricter, or null. `sections` as in NB-60: then only
 // the judged part is read, and what lies outside it is no concern of the judge.
-export function stricterNotes(path, before, after, sections = null) {
+// `context`, when given, reads the working tree (workingPaths) and collects why a change is not
+// stricter (why), for the message of the loosening.
+export function stricterNotes(path, before, after, sections = null, context = null) {
   if (before === null || after === null) return null;
   if (WORKFLOW.test(path)) return actionBumps(before, after);
   const reader = readerOf(path);
   if (reader === null) return null;
   const part = (text) => (sections === null ? text : judgedPart(path, text, sections));
   try {
-    const notes = reader.compare(reader.read(part(before)), reader.read(part(after)));
+    const notes = reader.compare(reader.read(part(before)), reader.read(part(after)), context, path);
     return notes === null || notes.length === 0 ? null : notes;
   } catch {
     return null;

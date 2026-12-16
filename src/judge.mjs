@@ -351,7 +351,9 @@ function stricterOf(root, base, { path, bytes }, baseRead, sections) {
     const was = testPart(before);
     if (was !== null && was === testPart(after)) return { stricter: [], added: false, tests: true };
   }
-  return { stricter: stricterNotes(path, before, after, sections), added: false };
+  const why = [];
+  const stricter = stricterNotes(path, before, after, sections, { ...baseRead(), why });
+  return { stricter, added: false, ...(stricter === null && why.length > 0 ? { why } : {}) };
 }
 
 // NB-80: a link is read as the path it points to, where a space is no comment: only a plain file on
@@ -454,6 +456,7 @@ const NO_STEPS = { on: {}, jobs: {}, judged: [] };
 
 function workflowNote(path, workflow, stricter) {
   const more = stricter.length > 0 ? ` (${stricter.join('; ')})` : '';
+  if (workflow.offline) return `${workflow.deleted ? 'deleted' : 'changed'}, it ran only on a schedule or by hand, so its test steps decided nothing about a change, for the code owner to review: ${path}${more}`;
   if (workflow.deleted) return `deleted, it ran no test step, for the code owner to review: ${path}`;
   if (workflow.added) return `added, for the code owner to review: ${path}${more}`;
   if (workflow.whole) return `changed, read whole, for the code owner to review: ${path}${more}`;
@@ -479,7 +482,7 @@ function workflowOf(root, base, { path, bytes }, context) {
     return bumps === null ? { stricter: null, added: false, workflow: unread } : { stricter: bumps, added: false, workflow: { ...unread, loosened: [] } };
   }
   const change = testStepsChange(was, now, context);
-  const found = { ...workflow, loosened: change.loosened };
+  const found = { ...workflow, loosened: change.loosened, offline: change.offline === true };
   return { stricter: change.loosened.length > 0 ? null : change.stricter, added: before === null, workflow: found };
 }
 
