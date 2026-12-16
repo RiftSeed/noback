@@ -20,7 +20,7 @@ import { detectJudge, nobackWorkflows, runnerPlaces, WORKFLOW_GLOBS } from './de
 import { TEST_STEPS } from './sections.mjs';
 import { madeTargets, MAKEFILE, makeScriptNames } from './makefile.mjs';
 import { compileGlob } from './glob.mjs';
-import { byNameRatchet, hasPython, hasTypeScript, languageLines, RUNNERS, starterConfig, TEST_PLACES, testGlobs } from './starter.mjs';
+import { byNameRatchet, hasPython, hasTypeScript, languageLines, RUNNERS, starterConfig, TEST_PLACES, testGlobs, typeTestGlobs } from './starter.mjs';
 import { ACTION, APPROVERS_FILE, ATTRIBUTES_FILE, ATTRIBUTES_LINE, attributesText, hasLockMergeRule, approversText, CHECK_NAME, CODEOWNERS_FILE, codeownersText, defaultBranch, GUARD_FILE, missingOwnerLines, WORKFLOW_FILE, workflowText, writeAll } from './setup.mjs';
 import { loadConfig, loadLock, lockEntry, readOptional, writeLock } from './state.mjs';
 import { todayOf } from './today.mjs';
@@ -331,7 +331,7 @@ export function runInit(io, options = {}) {
   const runners = runnerPlaces(root, tracked);
   const typescript = hasTypeScript(tracked);
   const python = hasPython(tracked);
-  const base = starterConfig(tests, { typescript, python });
+  const base = starterConfig(tests, { typescript, python, typeTests: typeTestGlobs(tracked) });
   const ratchets = { ...base.ratchets, ...byNameRatchets(runners, options) };
   const approval = signed ? SIGNED_APPROVAL : review ? { mode: 'review', approvers: APPROVERS_FILE } : { mode: 'record' };
   const starter = { ...base, judge, approval, ratchets };
