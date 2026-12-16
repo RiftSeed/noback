@@ -82,3 +82,24 @@ export function reachNote(path, text, context) {
     return null;
   }
 }
+
+// NB-114: whether an added configuration that a test step is pointed at includes no file, read in plain
+// terms: a tsconfig as above; elsewhere an `include`, `files` or `testMatch` list that is empty or whose
+// patterns match no tracked file, or an `exclude`, `ignores` or `ignorePatterns` of everything.
+const LIST = /["']?\b(?:include|files|testMatch)["']?\s*:\s*\[([^\]]*)\]/;
+const EVERYTHING = /["']?\b(?:exclude|ignores|ignorePatterns|testPathIgnorePatterns)["']?\s*:\s*\[[^\]]*["'](?:\*\*|\*\*\/\*|\*|\.\*|<rootDir>)["']/;
+export function includesNothing(path, text, context) {
+  if (CONFIG_NAME.test(path)) return reachNote(path, text, context)?.startsWith('it includes no file') ?? false;
+  if (EVERYTHING.test(text)) return true;
+  const list = LIST.exec(text);
+  if (list === null) return false;
+  const patterns = [...list[1].matchAll(/["']([^"']+)["']/g)].map((found) => found[1]).filter((entry) => !entry.startsWith('!'));
+  if (patterns.length === 0) return true;
+  try {
+    const dir = posix.dirname(path);
+    const matchers = patterns.map((entry) => compileGlob(fromDir(dir, entry.replace(/^<rootDir>\//, ''))));
+    return !context.workingPaths().some((candidate) => matchesAny(candidate, matchers));
+  } catch {
+    return false;
+  }
+}

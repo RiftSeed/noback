@@ -90,7 +90,9 @@ test('NB-72 init: package.json is judged by test, the scripts test runs, pretest
   assert.deepEqual(entry, { glob: 'package.json', sections: ['c8', 'eslintConfig', 'jest', 'nyc', ...scripts.map((name) => `scripts.${name}`)] });
   const text = (scripts) => `${JSON.stringify({ ...manifest, scripts: { ...manifest.scripts, ...scripts } }, null, 2)}\n`;
   assert.equal(changed(repo, 'package.json', text({ 'unit:helper': 'vitest run b || true' })).status, 1);
-  assert.equal(changed(repo, 'package.json', text({ 'test:e2e': 'playwright test --project chromium' })).status, 0, 'a script only an ordinary workflow runs');
+  // NB-112, round 10: a script that a test step of an ordinary workflow runs is judged since then, by the
+  // rules of a rewrite; init still lists only the scripts of the workflow of Noback.
+  assert.equal(changed(repo, 'package.json', text({ 'test:e2e': 'playwright test --project chromium' })).status, 1, 'a script only an ordinary workflow runs');
   // Without a workflow that runs Noback, format and lint are no concern of the judge.
   const { repo: local } = adopted({ 'package.json': `${JSON.stringify(manifest, null, 2)}\n`, '.github/workflows/ci.yml': 'jobs:\n  t:\n    steps:\n      - run: npm run lint && npm run format\n' }, ['--approver', 'alice']);
   const plain = judgeOf(local).find((item) => globOf(item) === 'package.json');

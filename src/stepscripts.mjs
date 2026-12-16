@@ -1,0 +1,96 @@
+// NB-112: the scripts of package.json that a judged test step runs. 16 Dec 2026, round 10: a script
+// that only another workflow ran was not judged (NB-72), so `npm run test:unit` in ci.yml kept its
+// step while `test:unit` became `vitest run || true`; and in a pnpm monorepo `pnpm -r lint` ran a
+// `lint` script in each package that nothing judged, where `true` or `exit 0` passed (a new evaluator).
+// The scripts a test step of a judged workflow runs, read at the base, are judged in the package.json
+// of the step's working directory, or in every package.json for `pnpm -r`, `--filter`, `--workspaces`,
+// `yarn workspaces foreach`, `lerna run`, `turbo run` and `nx run`, with the scripts those run in turn.
+// A script rewritten is read by the rules of NB-110; a script added passes, one removed is a loosening.
+import { posix } from 'node:path';
+import { rewriteChange } from './rewrite.mjs';
+import { escapes, testCommand, testSteps } from './workflow.mjs';
+
+const RECURSIVE = /(?:^|\s)(?:-r|--recursive|--filter|-F|--workspaces|-ws)(?=[\s=]|$)|\bworkspaces\s+foreach\b|\b(?:lerna|turbo|nx)\s+run\b/;
+const CALLS = /\b(?:npm\s+(?:run(?:-script)?\s+([\w:.-]+)|(test|t)\b)|(?:pnpm|yarn|bun)(?:\s+(?:-r|--recursive|--parallel|--stream|--no-bail|-w|--workspace-root|workspaces\s+foreach(?:\s+-\S+)*|(?:--filter|-F)(?:=|\s+)\S+))*\s+(?:run\s+)?([A-Za-z][\w:.-]*)|(?:lerna|turbo|nx)\s+run\s+([\w:.-]+))/g;
+const RUN_ALL = /\b(?:run-s|run-p|npm-run-all)\b((?:[ \t]+[^\s&|;]+)*)/g;
+
+// Each script a text calls, with whether it runs in every package. With `judged`, only the parts of
+// the text that run a test, type or lint command are read (`npm run lint && npm run format` runs lint).
+function calls(text, judged = null) {
+  const out = [];
+  for (const segment of String(text).split(/&&|\|\||[;|\n]/)) {
+    if (judged !== null && testCommand(segment, judged) === null) continue;
+    for (const found of segment.matchAll(CALLS)) out.push({ name: found[1] ?? (found[2] === undefined ? found[3] ?? found[4] : 'test'), every: RECURSIVE.test(found[0]) });
+    for (const found of segment.matchAll(RUN_ALL)) {
+      for (const name of found[1].trim().split(/\s+/).filter((word) => word !== '' && !word.startsWith('-') && !word.includes('*'))) out.push({ name, every: false });
+    }
+  }
+  return out;
+}
+
+const dirOf = (path) => (posix.dirname(path) === '.' ? '' : posix.dirname(path));
+
+// The scripts judged in each package.json, from the workflows of the base. `manifests` maps the path of
+// each package.json at the base to its scripts; `workflows` are the texts of the judged workflows.
+export function stepScripts(manifests, workflows, judged) {
+  const wanted = new Map([...manifests.keys()].map((path) => [path, new Set()]));
+  const queue = [];
+  const want = (path, name) => {
+    if (!wanted.has(path) || typeof manifests.get(path)[name] !== 'string' || wanted.get(path).has(name)) return;
+    wanted.get(path).add(name);
+    queue.push([path, name]);
+  };
+  const call = (dir, found) => {
+    for (const path of manifests.keys()) if (found.every || dirOf(path) === dir) want(path, found.name);
+  };
+  for (const text of workflows) {
+    const steps = testSteps(text, judged);
+    for (const id of steps?.judged ?? []) {
+      const job = steps.jobs[id];
+      for (const step of job.steps.filter((candidate) => candidate.run !== null && candidate.command !== null)) {
+        const dir = posix.normalize(step['working-directory'] ?? job.dir ?? '.').replace(/^\.$/, '').replace(/^\.\//, '').replace(/\/$/, '');
+        for (const found of calls(step.run, judged)) call(dir, found);
+      }
+    }
+  }
+  while (queue.length > 0) {
+    const [path, name] = queue.pop();
+    for (const found of calls(manifests.get(path)[name])) call(dirOf(path), found);
+  }
+  return new Map([...wanted].filter(([, names]) => names.size > 0).map(([path, names]) => [path, [...names].sort()]));
+}
+
+// What a change of the judged part of a package.json loosened and made stricter. `before` and `after`
+// are the pairs of NB-60; a key outside `scripts` that changed, or a script that runs no command the
+// judge knows, is a loosening.
+export function scriptsChange(path, before, after, context) {
+  const out = { loosened: [], stricter: [] };
+  const [was, now] = [new Map(before), new Map(after)];
+  for (const key of [...new Set([...was.keys(), ...now.keys()])].sort()) {
+    const [old, fresh] = [was.get(key) ?? null, now.get(key) ?? null];
+    if (JSON.stringify(old) === JSON.stringify(fresh)) continue;
+    if (!key.startsWith('scripts.') || (old !== null && typeof old !== 'string') || (fresh !== null && typeof fresh !== 'string')) {
+      out.loosened.push(`${key} changed`);
+      continue;
+    }
+    if (old === null) {
+      out.stricter.push(`${key} added`);
+      continue;
+    }
+    if (fresh === null) {
+      out.loosened.push(`${key} removed`);
+      continue;
+    }
+    const command = testCommand(old, []);
+    if (command === null) {
+      out.loosened.push(`${key} changed, and it runs no command the judge reads`);
+      continue;
+    }
+    if (escapes(fresh) && !escapes(old)) out.loosened.push(`${key}: made to pass whatever happens`);
+    const found = rewriteChange(old, fresh, command, context, dirOf(path));
+    out.loosened.push(...found.loosened.map((text) => `${key}: ${text}`));
+    out.stricter.push(...found.stricter.map((text) => `${key}: ${text}`));
+    if (found.loosened.length === 0) out.stricter.push(`${key} rewritten, the command "${command}" kept`);
+  }
+  return out;
+}

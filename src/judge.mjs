@@ -1,4 +1,4 @@
-import { existsSync, lstatSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync } from 'node:fs';
 import { join, posix } from 'node:path';
 import { approversAt } from './approvals.mjs';
 import { CONFIG_FILE, DEVIATIONS_DIR, LOCK_FILE, approversPath, emptyLock, judgeGlobs, optionalGlobs, parseConfig, parseLock, sectionsByGlob, signersPath } from './config.mjs';
@@ -7,7 +7,9 @@ import { judgedPart, TEST_STEPS } from './sections.mjs';
 import { actionBumps, addedNotes, stricterNotes } from './stricter.mjs';
 import { isTestConfig, isViteConfig, NO_TEST_PART, testPart } from './testblock.mjs';
 import { postsStatus, testSteps, testStepsChange } from './workflow.mjs';
+import { scriptsChange, stepScripts } from './stepscripts.mjs';
 import { storedForm } from './stored.mjs';
+import { includesNothing } from './tsreach.mjs';
 import { loadBaseDeviations, loadWorkingDeviations } from './deviations.mjs';
 import { fail } from './errors.mjs';
 import { changedFields } from './fields.mjs';
@@ -314,9 +316,8 @@ function sectionsOfPath(config, path) {
 const textOrNull = (buffer) => (buffer === null ? null : buffer.toString('utf8'));
 
 // NB-60: a file judged by sections whose sections read the same on both sides was not loosened.
-function sameSections(root, base, { path, bytes }, inTree) {
+function sameSections(root, base, { path, bytes }, inTree, sections) {
   if (signersMatcher(base.config).some((matcher) => matcher.test(path))) return false;
-  const sections = sectionsOfPath(base.config, path);
   if (sections === null) return false;
   const before = textOrNull(showAt(root, base.commit, path));
   const after = inTree && existsSync(underRoot(root, bytes)) ? storedForm(root, bytes).toString('utf8') : null;
@@ -327,13 +328,12 @@ function sameSections(root, base, { path, bytes }, inTree) {
 // file added is read against the base it extends, or as a new package. NB-80: a file changed only in
 // comments and whitespace has no notes and `comments` set. A file deleted, the list of
 // signers, and a file read through a submodule are never stricter.
-function stricterOf(root, base, { path, bytes }, baseRead) {
+function stricterOf(root, base, { path, bytes }, baseRead, sections) {
   const none = { stricter: null, added: false };
   if (signersMatcher(base.config).some((matcher) => matcher.test(path))) return none;
   if (gitlinkAt(root, path) !== undefined || !existsSync(underRoot(root, bytes))) return none;
   const before = textOrNull(showAt(root, base.commit, path));
   const after = storedForm(root, bytes).toString('utf8');
-  const sections = sectionsOfPath(base.config, path);
   // NB-84: a Vite configuration added with no test or lint settings, and one whose test and lint
   // settings read the same, decide nothing about the tests.
   if (before === null && sections === null && isViteConfig(path) && testPart(after) === NO_TEST_PART) return { stricter: [], added: true, tests: true };
@@ -341,6 +341,8 @@ function stricterOf(root, base, { path, bytes }, baseRead) {
   // NB-80: the part judged, read without its comments; the record is still bound to the raw file.
   const part = (text) => (sections === null ? text : judgedPart(path, text, sections));
   if (isPlainOnBothSides(root, base, path, bytes) && onlyCommentsChanged(path, part(before), part(after))) return { stricter: [], added: false, comments: true };
+  // NB-112: the scripts of a package.json read by the rules of a rewrite.
+  if (sections !== null && PACKAGE.test(path)) return packageOf(path, before, after, sections, configContext(root, base, baseRead));
   if (sections === null && isTestConfig(path) && isPlainOnBothSides(root, base, path, bytes)) {
     const was = testPart(before);
     if (was !== null && was === testPart(after)) return { stricter: [], added: false, tests: true };
@@ -381,6 +383,58 @@ function baseReader(root, base) {
   };
 }
 
+const PACKAGE = /(?:^|\/)package\.json$/;
+function pairsOf(path, text, sections) {
+  try {
+    const value = JSON.parse(judgedPart(path, text, sections));
+    return Array.isArray(value) ? value : null;
+  } catch {
+    return null;
+  }
+}
+function packageOf(path, before, after, sections, context) {
+  const [was, now] = [pairsOf(path, before, sections), pairsOf(path, after, sections)];
+  if (was === null || now === null) return { stricter: null, added: false };
+  const change = scriptsChange(path, was, now, context);
+  if (change.loosened.length > 0) return { stricter: null, added: false, why: change.loosened };
+  return { stricter: change.stricter, added: false };
+}
+
+// NB-114: where a configuration named by a test step stands: judged at the base, there and not
+// judged, added by the change (and whether it includes nothing), or missing.
+function configContext(root, base, baseRead) {
+  return {
+    config: (path) => {
+      const read = baseRead();
+      if (showAt(root, base.commit, path) !== null) return { path, state: read.judgedAtBase(path) ? 'judged' : 'base', empty: false };
+      let text = null;
+      try {
+        text = readFileSync(join(root, path), 'utf8');
+      } catch {
+        return { path, state: 'missing', empty: false };
+      }
+      return { path, state: 'added', empty: includesNothing(path, text, read) };
+    },
+  };
+}
+
+// NB-112: the scripts each package.json of the base must keep, from the test steps of the judged workflows.
+function derivedScripts(root, base) {
+  const paths = listAt(root, base.commit, undefined, { links: true }).map((entry) => entry.path);
+  const workflows = paths.filter((path) => stepsJudged(base.config, path)).map((path) => textOrNull(showAt(root, base.commit, path))).filter((text) => text !== null);
+  if (workflows.length === 0) return new Map();
+  const manifests = new Map();
+  for (const path of paths.filter((candidate) => PACKAGE.test(candidate))) {
+    try {
+      const value = JSON.parse(textOrNull(showAt(root, base.commit, path)) ?? 'null');
+      if (value !== null && typeof value === 'object' && value.scripts !== null && typeof value.scripts === 'object' && !Array.isArray(value.scripts)) manifests.set(path, value.scripts);
+    } catch {
+      // A package.json that does not parse is judged as its globs say.
+    }
+  }
+  return stepScripts(manifests, workflows, judgedScripts(base.config));
+}
+
 // NB-82: a workflow judged by its test steps.
 function stepsJudged(config, path) {
   if (signersMatcher(config).some((matcher) => matcher.test(path))) return false;
@@ -404,7 +458,7 @@ function workflowNote(path, workflow, stricter) {
 
 // NB-82: the verdict on a workflow judged by its test steps. A file the reader is not sure of is
 // judged whole: a change only of comments or of action versions passes as before (NB-80, NB-76).
-function workflowOf(root, base, { path, bytes }) {
+function workflowOf(root, base, { path, bytes }, context) {
   const before = textOrNull(showAt(root, base.commit, path));
   const inTree = gitlinkAt(root, path) === undefined && existsSync(underRoot(root, bytes));
   const after = inTree ? storedForm(root, bytes).toString('utf8') : null;
@@ -420,19 +474,28 @@ function workflowOf(root, base, { path, bytes }) {
     const bumps = actionBumps(before, after);
     return bumps === null ? { stricter: null, added: false, workflow: unread } : { stricter: bumps, added: false, workflow: { ...unread, loosened: [] } };
   }
-  const change = testStepsChange(was, now);
+  const change = testStepsChange(was, now, context);
   const found = { ...workflow, loosened: change.loosened };
   return { stricter: change.loosened.length > 0 ? null : change.stricter, added: before === null, workflow: found };
 }
 
 // The judge files the change touched where it matters: each with the notes when it is only stricter.
+// NB-112: a package.json whose scripts a judged test step runs is judged by those scripts too.
 function changedJudgeFiles(root, base) {
   const regexes = [...judgeGlobs(base.config).map(compileGlob), ...signersMatcher(base.config)];
   if (regexes.length === 0) return [];
-  const changed = changedSince(root, base.commit).filter((entry) => matchesAny(entry.path, regexes));
+  const derived = derivedScripts(root, base);
+  const sectionsFor = (path) => {
+    const extra = (derived.get(path) ?? []).map((name) => `scripts.${name}`);
+    if (!matchesAny(path, regexes)) return sortedUnique(extra);
+    const own = sectionsOfPath(base.config, path);
+    return own === null ? null : sortedUnique([...own, ...extra]);
+  };
+  const changed = changedSince(root, base.commit).filter((entry) => matchesAny(entry.path, regexes) || derived.has(entry.path));
   const baseRead = baseReader(root, base);
-  return changed.filter((entry) => stepsJudged(base.config, entry.path) || !sameSections(root, base, entry, gitlinkAt(root, entry.path) === undefined))
-    .map((entry) => ({ ...entry, ...(stepsJudged(base.config, entry.path) ? workflowOf(root, base, entry) : stricterOf(root, base, entry, baseRead)) }));
+  const context = configContext(root, base, baseRead);
+  return changed.filter((entry) => stepsJudged(base.config, entry.path) || !sameSections(root, base, entry, gitlinkAt(root, entry.path) === undefined, sectionsFor(entry.path)))
+    .map((entry) => ({ ...entry, ...(stepsJudged(base.config, entry.path) ? workflowOf(root, base, entry, context) : stricterOf(root, base, entry, baseRead, sectionsFor(entry.path))) }));
 }
 
 function judgeFileLoosenings(root, base) {
@@ -440,12 +503,13 @@ function judgeFileLoosenings(root, base) {
   if (loosened.length === 0) return [];
   // Paths are compared as bytes: two different byte names can share one escaped text.
   const inBaseTree = new Set(listAt(root, base.commit, undefined, { links: true }).map((entry) => entry.bytes.toString('latin1')));
-  return loosened.map(({ path, bytes, workflow }) => {
+  return loosened.map(({ path, bytes, workflow, why: reasons }) => {
     const inBase = inBaseTree.has(bytes.toString('latin1'));
     const inTree = existsSync(underRoot(root, bytes)) || gitlinkAt(root, path) !== undefined;
     const what = !inBase ? 'added' : !inTree ? 'deleted' : 'changed';
     // NB-82: a workflow judged by its test steps says which step it loosened.
-    const why = workflow !== undefined && workflow.loosened.length > 0 ? `: ${workflow.loosened.join('; ')}` : '';
+    const found = workflow !== undefined && workflow.loosened.length > 0 ? workflow.loosened : reasons ?? [];
+    const why = found.length > 0 ? `: ${found.join('; ')}` : '';
     return loosening(`judge:${path}`, `judge file ${what}: ${path}${why}`);
   });
 }

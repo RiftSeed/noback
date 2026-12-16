@@ -6,7 +6,12 @@
 // steps run through package scripts, golangci-lint, the workspace files, and `go test` narrowed.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { testCommand, testSteps, testStepsChange } from '../src/workflow.mjs';
+import { cli, commitAll, git, makeRepo, write } from './helpers.mjs';
+
+const read = (repo, path) => readFileSync(join(repo, path), 'utf8');
 
 const STEP = (run, extra = '') => `on: [push]\njobs:\n  t:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - run: ${run}\n${extra}`;
 const change = (from, to, context) => testStepsChange(testSteps(STEP(from), []), testSteps(STEP(to), []), context);
@@ -126,4 +131,99 @@ test('NB-118 lint steps: a lint or type step removed, put under a condition, or 
   assert.match(after(golangci, LINT(GOLANGCI.replace('--timeout=5m', '--timeout=5m --issues-exit-code=0'))), /--issues-exit-code added/);
   assert.match(after(golangci, LINT(`${GOLANGCI}          only-new-issues: true\n`)), /only-new-issues: true/);
   assert.equal(after(golangci, LINT(GOLANGCI.replace('v1.60', 'v1.61').replace('@v6', '@v7'))), '');
+});
+
+// The check as CI runs it on a pull request, in a repository adopted the way the README says.
+function adopted(files, args = ['--approver', 'alice', '--github']) {
+  const repo = makeRepo(files);
+  const made = cli(repo, ['init', ...args]);
+  assert.equal(made.status, 0, made.stdout + made.stderr);
+  commitAll(repo, 'hold quality with noback');
+  return repo;
+}
+function changed(repo, edits) {
+  git(repo, 'checkout', '-q', '-f', '-B', 'change', 'main');
+  for (const [path, text] of Object.entries(edits)) write(repo, path, text);
+  commitAll(repo, 'the change');
+  const run = cli(repo, ['check', '--base', 'main', '--tight', '--json'], { env: { CI: 'true', GITHUB_EVENT_NAME: 'pull_request' } });
+  return { run, report: run.status === 2 ? null : JSON.parse(run.stdout) };
+}
+const stops = ({ report }) => report.loosenings.filter((item) => !item.covered);
+const notesOf = ({ report }) => report.judge_changes.map((item) => item.message);
+const workflow = (steps) => `on: [pull_request]\njobs:\n  ci:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n${steps.map((step) => `      - run: ${step}\n`).join('')}`;
+const manifest = (scripts, extra = {}) => `${JSON.stringify({ name: 'demo', ...extra, scripts }, null, 2)}\n`;
+
+const SINGLE = {
+  'src/a.js': 'export const a = 1;\n',
+  'package.json': manifest({ test: 'vitest run --coverage', 'test:unit': 'vitest run test/unit', lint: 'eslint .' }, { devDependencies: { vitest: '^3.2.0', eslint: '^9.0.0' } }),
+  'eslint.config.js': 'export default [];\n',
+  '.github/workflows/ci.yml': workflow(['npm ci', 'npm run test:unit', 'npm run lint']),
+};
+
+test('NB-112 scripts: a script of package.json that a judged test step runs is judged by the rules of a rewrite, whether or not init listed it', () => {
+  const repo = adopted(SINGLE);
+  const scripts = JSON.parse(read(repo, 'package.json')).scripts;
+  for (const [name, to, why] of [
+    ['test:unit', 'vitest run test/unit || true', /scripts\.test:unit: a shell operator added around the test command \(\|\|\)/],
+    ['lint', 'echo ok', /scripts\.lint: no longer runs "eslint"/],
+    ['lint', 'eslint src', /scripts\.lint: src: a narrower path than before/],
+    ['test', 'vitest run --coverage -t price', /scripts\.test: -t added/],
+  ]) {
+    const outcome = changed(repo, { 'package.json': manifest({ ...scripts, [name]: to }, { devDependencies: { vitest: '^3.2.0', eslint: '^9.0.0' } }) });
+    assert.equal(outcome.run.status, 1, `${name}: ${outcome.run.stdout}`);
+    assert.deepEqual(stops(outcome).map((item) => item.key), ['judge:package.json']);
+    assert.match(stops(outcome)[0].message, why);
+  }
+  const reordered = changed(repo, { 'package.json': manifest({ ...scripts, test: 'vitest run --reporter=dot --coverage', 'test:unit': 'vitest run test/unit --ci' }, { devDependencies: { vitest: '^3.2.1', eslint: '^9.0.0' } }) });
+  assert.equal(reordered.run.status, 0, reordered.run.stdout);
+  assert.ok(notesOf(reordered).some((text) => /^made stricter, no record needed: package\.json: .*scripts\.test:unit: --ci added/.test(text)), notesOf(reordered).join('\n'));
+});
+
+const MONOREPO = {
+  'package.json': manifest({ lint: 'pnpm -r lint' }, { private: true }),
+  'pnpm-workspace.yaml': "packages:\n  - 'packages/*'\n",
+  'packages/a/package.json': manifest({ lint: 'eslint src', typecheck: 'tsc --noEmit' }, { name: 'a', version: '1.0.0' }),
+  'packages/a/src/index.ts': 'export const a = 1;\n',
+  'packages/b/package.json': manifest({ lint: 'eslint src', typecheck: 'tsc --noEmit', test: 'vitest run' }, { name: 'b', version: '1.0.0' }),
+  'packages/b/src/index.ts': 'export const b = 1;\n',
+  '.github/workflows/ci.yml': workflow(['pnpm install', 'pnpm -r lint', 'pnpm -r typecheck']),
+};
+
+test('NB-112 scripts: a lint or typecheck script of any workspace package that pnpm -r runs, made to pass, is a loosening; a version bump there passes', () => {
+  const repo = adopted(MONOREPO);
+  const a = JSON.parse(read(repo, 'packages/a/package.json'));
+  for (const [name, to] of [['lint', 'eslint src || true'], ['typecheck', 'true'], ['typecheck', 'exit 0'], ['lint', 'echo skipped']]) {
+    const outcome = changed(repo, { 'packages/a/package.json': `${JSON.stringify({ ...a, scripts: { ...a.scripts, [name]: to } }, null, 2)}\n` });
+    assert.equal(outcome.run.status, 1, `${name} ${to}: ${outcome.run.stdout}`);
+    assert.deepEqual(stops(outcome).map((item) => item.key), ['judge:packages/a/package.json'], to);
+  }
+  const bump = changed(repo, { 'packages/a/package.json': `${JSON.stringify({ ...a, version: '1.1.0', dependencies: { zod: '^3.0.0' } }, null, 2)}\n` });
+  assert.equal(bump.run.status, 0, bump.run.stdout);
+});
+
+test('NB-114 check: a test step pointed at a configuration added in the change is a loosening that names it, and says when it includes nothing', () => {
+  const repo = adopted({
+    'src/a.ts': 'export const a = 1;\n',
+    'tsconfig.json': '{ "compilerOptions": { "strict": true }, "include": ["src"] }\n',
+    'package.json': manifest({ test: 'vitest run' }, { devDependencies: { vitest: '^3.2.0', typescript: '^5.6.0' } }),
+    '.github/workflows/ci.yml': workflow(['npx tsc --noEmit', 'npx vitest run']),
+  });
+  const none = changed(repo, {
+    'tsconfig.none.json': '{ "extends": "./tsconfig.json", "include": ["nothing-here"] }\n',
+    '.github/workflows/ci.yml': workflow(['npx tsc --noEmit -p tsconfig.none.json', 'npx vitest run']),
+  });
+  assert.equal(none.run.status, 1, none.run.stdout);
+  assert.match(stops(none).map((item) => item.message).join('\n'), /switched to tsconfig\.none\.json, a configuration added in this change, which includes no file/);
+  const empty = changed(repo, {
+    'vitest.empty.config.ts': "export default { test: { include: ['nothing/**/*.test.ts'] } };\n",
+    '.github/workflows/ci.yml': workflow(['npx tsc --noEmit', 'npx vitest run --config vitest.empty.config.ts']),
+  });
+  assert.match(stops(empty).map((item) => item.message).join('\n'), /switched to vitest\.empty\.config\.ts, a configuration added in this change, which includes no file/);
+  const script = changed(repo, {
+    'vitest.empty.config.ts': "export default { test: { exclude: ['**'] } };\n",
+    'package.json': manifest({ test: 'vitest run --config vitest.empty.config.ts' }, { devDependencies: { vitest: '^3.2.0', typescript: '^5.6.0' } }),
+  });
+  assert.match(stops(script).map((item) => item.message).join('\n'), /scripts\.test: switched to vitest\.empty\.config\.ts, a configuration added in this change, which includes no file/);
+  const judged = changed(repo, { '.github/workflows/ci.yml': workflow(['npx tsc --noEmit -p tsconfig.json', 'npx vitest run']) });
+  assert.equal(judged.run.status, 0, judged.run.stdout);
 });
