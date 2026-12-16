@@ -9,6 +9,7 @@ import { detectLoosenings, judgeChanges, judgedRatchets } from './judge.mjs';
 import { matchAtCommit } from './match.mjs';
 import { globsOf, measureDetailed } from './measure.mjs';
 import { goneKeys, hasFileKeys, lineMoves } from './moved.mjs';
+import { hasNarrow, isNarrowSlip, settleNarrow } from './narrow.mjs';
 import { assertUnchanged, trackedState } from './tree.mjs';
 import { cmp } from './util.mjs';
 import { lockEntry } from './state.mjs';
@@ -375,12 +376,22 @@ function approvalOf({ root, base, working, decisions, approvals, event }) {
   return { ...told, ...verdict, ...writers, state: event === 'merge_group' ? 'deferred' : 'pending', pending: waiting.map((item) => item.id) };
 }
 
+// NB-74: in mode review, a slip whose every new finding is narrow: the fix is tighten, not a record.
+function narrowSlipOf(root, base, picks) {
+  if (base?.config?.approval.mode !== 'review') return () => false;
+  return (ratchet) => {
+    const def = picks.find((pick) => pick.name === ratchet.name)?.def;
+    return ratchet.verdict === 'slipped' && ratchet.expired.length === 0 && def !== undefined && hasNarrow(def) && isNarrowSlip(root, ratchet.name, def, base.commit, ratchet);
+  };
+}
+
 export function evaluate({ root, working, base, today, before, tight = false, approvals = null, event = null }) {
   const first = base ? approvedRecords(root, base, working, today) : { approved: [], invalid: [], signed: new Set() };
   const found = base ? detectLoosenings(root, base, working) : [];
-  const covered = coverLoosenings(found, first.approved, working, root, base);
+  // NB-74: a lock loosening made of narrow suppressions only waits for the approval of the pull request.
+  const covered = settleNarrow(root, base, working, coverLoosenings(found, first.approved, working, root, base));
   // NB-50: locally, with no base, a moved line is read against HEAD.
-  const picks = judgedRatchets(working, base, covered);
+  const picks = judgedRatchets(working, base, covered.loosenings);
   const measured = measureInOrder(root, base, picks, before, base?.commit ?? headCommit(root));
   const records = working.deviations.records.map((entry) => entry.record);
   // NB-34: a record whose end date is hollow covers nothing, like any other record that is not valid.
@@ -390,11 +401,12 @@ export function evaluate({ root, working, base, today, before, tight = false, ap
   const refusedLate = [...unreal.map((record) => [record, UNREAL]), ...hollow.map((record) => [record, hollowReason(measured.find((ratchet) => ratchet.name === record.ratchet))])]
     .map(([record, reason]) => ({ path: `${DEVIATIONS_DIR}/${record.id}.json`, id: record.id, reason }));
   const invalid = [...first.invalid, ...refusedLate].sort((a, b) => cmp(a.path, b.path));
-  const loosenings = refusedLate.length > 0 ? coverLoosenings(found, approved, working, root, base) : covered;
+  const { loosenings, settled } = refusedLate.length > 0 ? settleNarrow(root, base, working, coverLoosenings(found, approved, working, root, base)) : covered;
   const counted = standing(working, base, approved);
   // `stated`: the lock of the change already says what is measured.
   const deferrable = canDefer({ base, working, event });
-  const ratchets = applyExpiry(root, measured, { records, today, counted, deferrable }).map((ratchet) => ({ ...ratchet, stated: isLockExact(working, ratchet) }));
+  const narrowSlip = narrowSlipOf(root, base, picks);
+  const ratchets = applyExpiry(root, measured, { records, today, counted, deferrable }).map((ratchet) => ({ ...ratchet, stated: isLockExact(working, ratchet), ...(narrowSlip(ratchet) ? { narrow: true } : {}) }));
   const loose = tight ? ratchets.filter((ratchet) => ratchet.verdict !== 'slipped' && !ratchet.stated) : [];
   const judged = judgeBehind({ root, base, working, event, picks }, loose);
   const behindMoved = movesBehind(working, ratchets);
@@ -404,12 +416,12 @@ export function evaluate({ root, working, base, today, before, tight = false, ap
   const failing = ratchets.some((ratchet) => ratchet.verdict === 'slipped') || loosenings.some((item) => !item.covered) || behind.length > 0 || invalid.length > 0;
   const signedMode = base?.config?.approval.mode === 'signed';
   const told = decisionsOf(approved, loosenings, (id) => signedMode || first.signed.has(id));
-  const approval = approvalOf({ root, base, working, decisions: told.decisions, approvals, event });
+  const approval = approvalOf({ root, base, working, decisions: [...told.decisions, ...settled.map((item) => ({ ...item, signed: false }))], approvals, event });
   // NB-42: the records that wait for an approval, whole, for the output.
   const waiting = approved.filter((record) => approval.pending.includes(record.id));
   // NB-21: a new record that does nothing fails too. Once in the base it could never be removed.
   return {
-    ratchets, loosenings, invalid, behind, behind_warned: warned, behind_moved: behindMoved, judge_changes: judgeChanges(root, base, working), ...told, approval, waiting,
+    ratchets, loosenings, settled, invalid, behind, behind_warned: warned, behind_moved: behindMoved, judge_changes: judgeChanges(root, base, working), ...told, approval, waiting,
     deviations: inForce(counted, today), exit: failing || told.idle.length > 0 || approval.state === 'pending' ? 1 : 0,
   };
 }

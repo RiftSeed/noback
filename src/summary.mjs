@@ -95,6 +95,11 @@ export function renderSummary(result, { byWorkingTree = false } = {}) {
     const values = valuesOf(item, escapeSummary);
     return `- decision in this change: ${decisionText(item, escapeSummary)}${values === null ? '' : ` (${escapeSummary(item.ratchet)}: ${values})`}`;
   });
+  // NB-74: the narrow suppressions the approval settles, with the lines they added.
+  const settled = (result.settled ?? []).flatMap((item) => [
+    `- narrow suppression in this change, settled by the approval of the pull request: ${escapeSummary(item.ratchet)}: ${stepOf(item, escapeSummary)}`,
+    ...item.lines.map((line) => `  - ${escapeSummary(line.file)}${line.line === null ? '' : `:${line.line}`}: ${escapeSummary(line.text)}`),
+  ]);
   const deferred = deferredItems(result).map((found) => `- deferred: ${escapeSummary(deferredText(found))}`);
   const movedBehind = result.behind_moved ?? [];
   const behind = [
@@ -109,7 +114,7 @@ export function renderSummary(result, { byWorkingTree = false } = {}) {
   const invalid = result.invalid.map((entry) => `- NOT valid: record ${escapeSummary(entry.path)}: ${escapeSummary(entry.reason)}`);
   const idle = result.idle.map((id) => `- record ${escapeSummary(id)} covers nothing and renews nothing: delete it`);
   const unowned = result.codeowners?.state === 'unowned' ? ['- NOT reviewed: mode record, and no code owner of .noback/ in the CODEOWNERS of the base (Noback cannot see branch protection)'] : [];
-  return `${[...parts, ...loose, ...invalid, ...idle, ...moved, ...lines, ...left, ...emptied, ...behind, ...judge, ...deferred, ...decisions, ...approvalSummary(result.approval), ...unowned].join('\n')}\n`;
+  return `${[...parts, ...loose, ...invalid, ...idle, ...moved, ...lines, ...left, ...emptied, ...behind, ...judge, ...deferred, ...decisions, ...settled, ...approvalSummary(result.approval), ...unowned].join('\n')}\n`;
 }
 
 const PLAIN_ID = /^[A-Za-z0-9._-]+$/;
@@ -197,9 +202,14 @@ export function renderAnnotations(result) {
     const moves = result.ratchets.find((ratchet) => ratchet.name === name).moves.map((move) => moveText(move, (text) => text)).join('; ');
     return `::error file=noback.lock.json,line=1,title=noback lock behind a move::${escapeAnnotation(`the lock of "${name}" does not follow the move of this change (${moves}): run ${result.tighten ?? 'noback tighten'} and commit noback.lock.json`)}\n`;
   });
+  // NB-74: each line a narrow suppression added, on its line, for the person who approves.
+  const settled = (result.settled ?? []).flatMap((item) => item.lines.map((line) => {
+    const where = PLAIN_FILE.test(line.file) ? `file=${line.file},line=${line.line ?? 1},` : '';
+    return `::warning ${where}title=noback narrow suppression to review::${escapeAnnotation(`"${item.ratchet}": ${line.text} (settled by the approval of the pull request, with no record)`)}\n`;
+  }));
   // NB-71
   const unlinked = hasUnlinked(result.approval) ? [`::warning title=noback commit without login::${escapeAnnotation(unlinkedText(result.approval.unlinked_commits))}\n`] : [];
   // NB-52
   const warned = result.behind_warned.map((name) => `::warning title=noback lock behind::${escapeAnnotation(`the lock of "${name}" is behind what is measured: run noback tighten in the next change`)}\n`);
-  return [...errors, ...loose, ...movedBehind, ...invalid, ...idle, ...pending, ...unowned, ...decisions, ...deferred, ...unlinked, ...warned, ...judge].join("");
+  return [...errors, ...loose, ...movedBehind, ...invalid, ...idle, ...pending, ...unowned, ...decisions, ...settled, ...deferred, ...unlinked, ...warned, ...judge].join("");
 }

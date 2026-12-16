@@ -27,7 +27,7 @@ test('NB-53 init: the configurations of the linter, the type checker, the test r
     optional('**/.eslintrc*'), optional('**/.golangci.*'), optional('**/.nycrc*'), optional('**/eslint.config.*'), optional('**/jsconfig.json'),
     optional('**/pytest.ini'), optional('**/tsconfig*.json'), optional('**/vitest.config.*'), optional('**/vitest.workspace.*'),
   ]);
-  assert.match(stdout, /^judge: a change to one of these files is a loosening, a stricter one included\n {2}\.golangci\.yml\n {2}\.nycrc\.json\n {2}eslint\.config\.js\n {2}packages\/web\/tsconfig\.build\.json\n {2}pytest\.ini\n {2}tsconfig\.json\n {2}vitest\.config\.ts\n {2}optional, for one added later: \*\*\/\.eslintrc\*, /m);
+  assert.match(stdout, /^judge: a change to one of these files is a loosening, unless it only makes a configuration that is data stricter\n {2}\.golangci\.yml\n {2}\.nycrc\.json\n {2}eslint\.config\.js\n {2}packages\/web\/tsconfig\.build\.json\n {2}pytest\.ini\n {2}tsconfig\.json\n {2}vitest\.config\.ts\n {2}optional, for one added later: \*\*\/\.eslintrc\*, /m);
   const rules = parseCodeowners(read(repo, '.github/CODEOWNERS'), 'CODEOWNERS');
   for (const path of ['eslint.config.js', 'packages/web/tsconfig.build.json', 'packages/api/.eslintrc.json']) assert.deepEqual(ownersOf(rules, path), ['@alice'], path);
   assert.equal(cli(repo, ['check']).status, 0, 'the starter passes at once');

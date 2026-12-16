@@ -52,7 +52,7 @@ wrote noback.json and noback.lock.json
 
 These six stop a silenced warning (a @ts-expect-error only outside the tests), a test switched off or marked only, a test removed and an assertion deleted.
 They are text searches: adjust the patterns and the "in" globs to your project.
-judge: a change to one of these files is a loosening, a stricter one included
+judge: a change to one of these files is a loosening, unless it only makes a configuration that is data stricter
   eslint.config.js
   tsconfig.json
   optional, for one added later: **/.eslintrc*, **/eslint.config.*, **/jsconfig.json, **/tsconfig*.json
@@ -102,8 +102,9 @@ Once the check is required, an ordinary day looks like this.
 2. When it says the lock does not state what is measured, run `npx noback tighten` and commit `noback.lock.json` with the change. A tighter lock needs no review of its own.
 3. When something went back (a test deleted, an assertion removed, a suppression added, a configuration loosened), the output names the file and the count. Undo it.
 4. When the step back is wanted, a feature removed with its tests or a suppression for a vendor bug, write the record and commit it with the change: `npx noback deviate <ratchet> --why "..."`, with `--until YYYY-MM-DD` when it is a debt. In mode `review` it counts once an approver approves the pull request.
+5. A suppression that names its rule or code on its own line (`# type: ignore[attr-defined]`, `// eslint-disable-next-line no-console`) needs no record in mode `review`: `npx noback tighten` takes it into the lock, and the approval of the pull request settles it.
 
-An agent stops at step 4 and asks the person: the output says so, and the guard in [docs/agents.md](docs/agents.md) refuses the command.
+An agent stops at step 4 and asks the person: the output says so, and the guard in [docs/agents.md](docs/agents.md) refuses the command. At step 5 the check waits for the same person's approval.
 
 **After bringing the main branch in.** When `noback.lock.json` conflicts, `npx noback merge-lock --resolve`, then `git commit --no-edit` (see "Two branches that both moved the lock").
 
@@ -112,7 +113,8 @@ An agent stops at step 4 and asks the person: the output says so, and the guard 
 - A pull request with no record needs nothing from Noback: its check passed.
 - A record shows in three places: its file under `.noback/deviations/`, an annotation on that file with the values from and to and the reason, and the step summary. Read the reason against the diff: is the step back needed, and is the end date real?
 - Approve the pull request at its last commit to accept it, or request changes. A push after the approval asks again.
-- An edit of `noback.json`, a judged configuration, a test script, a workflow or the approvers is a loosening on that file. Read what it changes before approving.
+- A narrow suppression shows as an annotation on its own line, and in the step summary. Approving the pull request accepts it.
+- An edit of `noback.json`, a judged configuration, a test script, a workflow or the approvers is a loosening on that file. Read what it changes before approving. A configuration made stricter, or an action bumped to a higher version, passes with a note.
 
 **Now and then.** A record whose end date passed is named by the check, with the command that pays it back and the one that renews it. After a cleanup, `npx noback tighten` locks the improvement, so that it cannot be spent later.
 
@@ -313,7 +315,7 @@ A `run` command is started by the system shell (`sh`, or `cmd.exe` on Windows). 
 
 | Shortcut | Stopped by |
 |---|---|
-| The common comments that silence a linter, a type checker or a compiler warning | `suppressions` |
+| The common comments that silence a linter, a type checker or a compiler warning | `suppressions`; in mode `review` one that names its rule or code on its line waits for the approval of the pull request, with no record |
 | A `@ts-expect-error` outside the test files | `expect-error`, where test files exist; in a test it states that a call does not type-check, which TypeScript itself verifies, and is not counted |
 | The common ways to switch a test off or mark it todo | `skipped-tests` |
 | A test deleted, or commented out line by line | `tests` |
@@ -357,7 +359,7 @@ The change is still measured. But if it removes a ratchet, rewrites a measure, w
         (an AI agent asks the person first: this is not its decision to take)
 ```
 
-Any edit to a file under `judge` counts, a stricter one included: Noback cannot tell a better measure from a weaker one. What only adds protection needs no record: a new ratchet, a tighter lock, a glob added to `judge`, the move from `record` to `signed`. Removing a glob from `judge`, or making it optional, is a loosening. The last two are still shown in the output, since they change who judges the next change.
+Any edit to a file under `judge` counts, with two exceptions that pass with a note: a configuration that is data (`tsconfig.json`, `.eslintrc.json`, the tool sections of `pyproject.toml`, `setup.cfg` and `tox.ini`, and the files of ruff, mypy, pytest, flake8, pyright and coverage) where every setting that moved is one Noback knows and moved the strict way, such as a rule added or an ignore removed; and a workflow whose only change is a higher version of an action it already uses, unless it is the workflow that runs Noback. Anything else, a JavaScript or TypeScript configuration included, counts: there Noback cannot tell a better measure from a weaker one. What only adds protection needs no record: a new ratchet, a tighter lock, a glob added to `judge`, the move from `record` to `signed`. Removing a glob from `judge`, or making it optional, is a loosening. The last two are still shown in the output, since they change who judges the next change.
 
 The base must be an ancestor of the change: a branch that is behind its base is asked to merge the base first.
 
@@ -465,6 +467,9 @@ The line to remember: a `match` ratchet runs no code of the change, so the chang
 - The starter ratchets are text searches. They see a spelling, not what the code does: a test inside a block comment, a deleted test replaced by an empty one, an option object that skips a test or marks it only (`{ only: true }`), a test skipped on a condition, an assertion deleted in a file that gained another, an assertion that checks nothing (`expect(true).toBe(true)`), a test file in a place no default glob reaches, and a configuration file `init` did not find are not seen. They also stop honest edits that look the same: a suppression or a test moved to another file while the line under it changed, cases turned into a table held in a variable or built in code (NB-65), a marker inside a string that itself looks like a comment (`"// eslint-disable"`), a test file deleted with its feature. List such files under `judge`, and measure with `run` what a search cannot see.
 - A file git does not track is not measured: `git add` comes before the check.
 - A judge entry with `sections` (NB-60) is cut out by plain text rules, not by a parser of TOML, INI or JSON. They keep too much rather than too little: the lines before the first header, a table whose name leads to a judged one, and a JSON file that does not parse, which is judged whole. A setting of a tool written outside its sections (a `[tool.hatch]` script that passes options to pytest) is not judged.
+- In mode `review` a narrow suppression (NB-74) is settled by the approval of the pull request, with no record: no reason is written down, and the trail is the approval and the annotation on the line. An agent can write a code as easily as it writes a record; what holds it back is the same approval. A code that covers much (`# type: ignore[misc]`) counts as narrow.
+- A stricter configuration (NB-75) is read setting by setting, from a table of this version: a setting it does not know is a loosening, and two settings that only matter together are not weighed against each other.
+- An action bumped in a workflow (NB-76) is trusted by its owner and name, as a tag is. A commit pinned with a version in a comment is trusted by that comment, and GitHub also resolves a commit that only a fork of the action holds. The workflow that runs Noback is left out of this rule; protect the others with the ruleset of NB-70 and with review.
 - `expect-error` leaves the test files out (NB-61): a `@ts-expect-error` written in a test to silence a type error of the test's own code is not seen.
 - **One branch is the base.** Each change is checked against the branch it merges into. With two long-lived branches (`develop` and `main`, say), a promotion from the first to the second carries records and lock steps that were each checked when they entered the first branch. Checked again as one change against the second branch they may not fit: a record that was paid back does nothing any more, and it cannot be deleted from a branch that already holds it. So a promotion is checked with `--no-base`, which measures every ratchet against the lock and leaves the judging of each change to the check that ran when it entered the first branch. With `--no-base` a change is judged by its own lock and its own rules: use it only for the promotion (the pull request from the first branch of the same repository, and the push that merges it), and let the second branch take changes only that way. A fix that cannot wait goes into the first branch and is promoted like the rest. The action has the input `no-base` for this; anywhere else it is the flag of the command.
 - A lapsed deadline does not stop a pull request that leaves its ratchet as the base holds it: the push that lands on the base branch is what fails. So the base branch turns red on the first merge after the date, whatever that merge holds: that is the signal to pay back or renew.

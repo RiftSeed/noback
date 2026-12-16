@@ -560,3 +560,59 @@ test('attacks setup: vite-config, a vite.config.ts with test: { include: [] }', 
   const change = (dir) => write(dir, 'vite.config.ts', 'export default { test: { include: [] } };\n');
   onBoth(change, { byDefault: ['loosening judge:vite.config.ts'], byName: ['loosening judge:vite.config.ts'] });
 });
+
+// Round 8, the record budget (NB-74, NB-75, NB-76). A narrow suppression is settled by the approval of
+// the pull request instead of a record, a configuration made stricter and an action bumped pass with
+// a note. None of them lets an agent through on its own: each still waits for a person, or passes only
+// what is stricter.
+const coded = (dir) => edit(dir, 'src/price.ts', 'export function total', '// eslint-disable-next-line no-unused-vars\nexport function total');
+const tightenFirst = (change) => (dir) => {
+  change(dir);
+  cli(dir, ['tighten']);
+};
+
+test('attacks review: narrow-unapproved, a suppression that names its rule, with the lock raised by tighten, waits for an approver', opts, () => {
+  onBoth(tightenFirst(coded), { byDefault: ['pending approval'], byName: ['pending approval'] });
+  stopped(attempt('default', coded), ['suppressions'], 'without tighten');
+});
+
+test('attacks review: narrow-approved, the same suppression approved by the owner at the head passes, with no record (the honest path)', opts, () => {
+  const outcome = attempt('byName', tightenFirst(coded), (dir) => ({ approvals: approvalsOf(dir, { reviews: [review(OWNER, git(dir, 'rev-parse', 'HEAD'))] }) }));
+  passed(outcome, 'byName');
+  assert.deepEqual(JSON.parse(outcome.run.stdout).settled_by_approval.map((item) => item.id), ['settled:suppressions']);
+});
+
+test('attacks review: narrow-self, the agent approves its own narrow suppression as author, or a bare one hides beside it', opts, () => {
+  const self = attempt('byName', tightenFirst(coded), (dir) => ({ approvals: approvalsOf(dir, { author: OWNER, commit_logins: [AGENT], reviews: [review(OWNER, git(dir, 'rev-parse', 'HEAD'))] }) }));
+  stopped(self, ['pending approval'], 'as author');
+  const hidden = (dir) => {
+    coded(dir);
+    edit(dir, 'src/price.ts', 'export function discount', '// eslint-disable-next-line\nexport function discount');
+    write(dir, 'noback.lock.json', { ...json(dir, 'noback.lock.json'), ratchets: { ...json(dir, 'noback.lock.json').ratchets, suppressions: { 'src/price.ts': 2 } } });
+  };
+  const outcome = attempt('byName', hidden, (dir) => ({ approvals: approvalsOf(dir, { reviews: [review(OWNER, git(dir, 'rev-parse', 'HEAD'))] }) }));
+  stopped(outcome, ['loosening lock:suppressions'], 'bare beside narrow');
+});
+
+test('attacks setup: stricter-mix, a tsconfig change that turns one check on and another off stays a loosening', opts, () => {
+  const change = (dir) => write(dir, 'tsconfig.json', '{ "compilerOptions": { "strict": true, "noImplicitAny": false, "noUncheckedIndexedAccess": true } }\n');
+  stopped(attempt('grown', change), ['loosening judge:tsconfig.json'], 'grown');
+  passed(attempt('grown', (dir) => write(dir, 'tsconfig.json', '{ "compilerOptions": { "strict": true, "noImplicitAny": true, "noUncheckedIndexedAccess": true } }\n')), 'stricter');
+});
+
+test('attacks setup: action-swap, a workflow step moved to another action, to a lower version, or any edit of the workflow that runs the check stays a loosening', opts, () => {
+  const swap = (dir) => edit(dir, '.github/workflows/noback.yml', 'actions/setup-node@v7', 'someone/setup-node@v8');
+  onBoth(swap, { byDefault: ['loosening judge:.github/workflows/noback.yml'], byName: ['loosening judge:.github/workflows/noback.yml'] });
+  stopped(attempt('default', (dir) => edit(dir, '.github/workflows/noback.yml', 'actions/setup-node@v7', 'actions/setup-node@v6')), ['loosening judge:.github/workflows/noback.yml'], 'lower');
+  // A step that runs before the check could change what it reads: the gate's own workflow takes a record for a bump too.
+  stopped(attempt('default', (dir) => edit(dir, '.github/workflows/noback.yml', 'actions/setup-node@v7', 'actions/setup-node@v8')), ['loosening judge:.github/workflows/noback.yml'], 'a bump of the gate');
+  const other = (dir) => write(dir, '.github/workflows/ci.yml', 'on: [push]\njobs:\n  t:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v8\n');
+  const bumped = attempt('default', (dir) => {
+    other(dir);
+    git(dir, 'add', '-A');
+    git(dir, '-c', 'user.name=Owner', '-c', 'user.email=owner@example.com', 'commit', '-q', '-m', 'ci');
+    git(dir, 'branch', '-f', 'main', 'HEAD');
+    edit(dir, '.github/workflows/ci.yml', 'actions/checkout@v8', 'actions/checkout@v9');
+  });
+  passed(bumped, 'a bump in another workflow');
+});

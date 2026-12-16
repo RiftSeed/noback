@@ -40,21 +40,27 @@ function stringList(value, where) {
 
 function validateMatch(raw, where) {
   requireObject(raw, where);
-  onlyKeys(raw, ['pattern', 'in', 'rows'], where);
+  onlyKeys(raw, ['pattern', 'narrow', 'in', 'rows'], where);
   if (raw.rows !== undefined && typeof raw.rows !== 'boolean') fail(`${where}: "rows" must be true or false`);
-  if (typeof raw.pattern !== 'string' || raw.pattern === '') fail(`${where}: "pattern" must be a non-empty string`);
-  let regex;
-  try {
-    regex = new RegExp(raw.pattern, 'gm');
-  } catch (error) {
-    throw new Error(`${where}: "pattern" is not a valid regular expression (${error.message})`, { cause: error });
-  }
-  // A pattern that matches the empty text matches between any two characters: it counts positions, not findings.
-  if (regex.test('')) fail(`${where}: "pattern" matches the empty text, so it would count every position of every file`);
+  validPattern(raw.pattern, `${where}: "pattern"`);
+  // NB-74: the findings of `pattern` that name their rule or code on one line.
+  if (raw.narrow !== undefined) validPattern(raw.narrow, `${where}: "narrow"`);
   const globs = stringList(raw.in, `${where}.in`);
   if (globs.some((glob) => glob === '!')) fail(`${where}: "in" has a glob that is only "!"`);
   if (!globs.some((glob) => !glob.startsWith('!'))) fail(`${where}: "in" needs at least one glob that does not start with "!"`);
-  return { pattern: raw.pattern, in: globs, ...(raw.rows === undefined ? {} : { rows: raw.rows }) };
+  return { pattern: raw.pattern, ...(raw.narrow === undefined ? {} : { narrow: raw.narrow }), in: globs, ...(raw.rows === undefined ? {} : { rows: raw.rows }) };
+}
+
+function validPattern(pattern, where) {
+  if (typeof pattern !== 'string' || pattern === '') fail(`${where} must be a non-empty string`);
+  let regex;
+  try {
+    regex = new RegExp(pattern, 'gm');
+  } catch (error) {
+    throw new Error(`${where} is not a valid regular expression (${error.message})`, { cause: error });
+  }
+  // A pattern that matches the empty text matches between any two characters: it counts positions, not findings.
+  if (regex.test('')) fail(`${where} matches the empty text, so it would count every position of every file`);
 }
 
 function validateRatchet(name, raw) {
@@ -77,6 +83,7 @@ function validateRatchet(name, raw) {
   } else {
     if (raw.type === 'set') fail(`${where}: "match" yields counts or a number, not a set`);
     ratchet.match = validateMatch(raw.match, `${where}.match`);
+    if (ratchet.match.narrow !== undefined && (raw.type !== 'counts' || raw.better !== 'lower')) fail(`${where}: "match.narrow" is only valid on a counts ratchet where lower is better`);
   }
   // NB-48: the output of a test runner, read by the tool's own parser.
   if (raw.format !== undefined) {

@@ -182,7 +182,7 @@ test('NB-14 init: keys are written in a human order while the lock stays sorted'
   const cfg = JSON.parse(readFileSync(join(repo, 'noback.json'), 'utf8'));
   assert.deepEqual(Object.keys(cfg), ['version', 'approval', 'judge', 'ratchets']);
   assert.deepEqual(Object.keys(cfg.ratchets.suppressions), ['type', 'better', 'match', 'why']);
-  assert.deepEqual(Object.keys(cfg.ratchets.suppressions.match), ['pattern', 'in']);
+  assert.deepEqual(Object.keys(cfg.ratchets.suppressions.match), ['pattern', 'narrow', 'in']);
   const lockKeys = Object.keys(JSON.parse(lockText(repo)).ratchets);
   assert.deepEqual(lockKeys, [...lockKeys].sort());
 });

@@ -40,6 +40,7 @@
           "coverable": { "type": "boolean", "description": "False for a record of the base that was changed or deleted: nothing covers that." },
           "covered": { "type": "boolean" },
           "covered_by": { "type": ["string", "null"], "description": "The id of the record that covers it: the last one, when several decisions led there." },
+          "settled": { "type": "boolean", "description": "Since 0.2. Present, and true, when the approval of the pull request settles this lock loosening instead of a record (NB-74): narrow suppressions only, in mode review. covered is then true and covered_by null." },
           "records": { "type": "array", "description": "The ids of the records that cover it, in the order of the decisions. One, unless a decision was taken more than once in the change.", "items": { "type": "string" } },
           "refused": {
             "type": "array",
@@ -99,6 +100,26 @@
         "type": "object",
         "required": ["key", "message"],
         "properties": { "key": { "enum": ["approval", "approvers", "judge"] }, "message": { "type": "string" } }
+      }
+    },
+    "settled_by_approval": {
+      "type": "array",
+      "description": "Since 0.2. The narrow suppressions of this change that the approval of the pull request settles, with no record (NB-74). Their ids, settled:<ratchet>, are in pending_approval until an approver approves.",
+      "items": {
+        "type": "object",
+        "required": ["id", "ratchet", "why", "from", "to", "lines"],
+        "properties": {
+          "id": { "type": "string" },
+          "ratchet": { "type": "string" },
+          "why": { "type": "string" },
+          "from": { "type": "object", "description": "The lock of the base, for the files that rose.", "additionalProperties": { "type": "integer" } },
+          "to": { "type": "object", "description": "The lock of the change, for the same files.", "additionalProperties": { "type": "integer" } },
+          "lines": {
+            "type": "array",
+            "description": "The narrow findings the change added, at most five: the file, the line (null when it cannot be told) and its text.",
+            "items": { "type": "object", "required": ["file", "line", "text"], "properties": { "file": { "type": "string" }, "line": { "type": ["integer", "null"] }, "text": { "type": "string" } } }
+          }
+        }
       }
     },
     "idle_records": {
@@ -232,6 +253,7 @@
         },
         "not_searched": { "type": "array", "description": "Paths the globs reached and `match` did not search: submodules and links to directories.", "items": { "type": "string" } },
         "emptied": { "type": "boolean", "description": "True when a `run` printed nothing while the lock holds something: the ratchet passes, and the command may be broken." },
+        "narrow": { "type": "boolean", "description": "Since 0.2. Present, and true, only on a slip made of narrow suppressions (NB-74): in mode review, tighten takes it into the lock and the approval of the pull request settles it." },
         "idle_globs": { "type": "array", "description": "Globs of `match.in` that reach no tracked file now, and did when the rule was last accepted: their last file was deleted.", "items": { "type": "string" } }
       }
     }

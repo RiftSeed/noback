@@ -69,6 +69,9 @@ function search(name, ratchet, root, input, size) {
 // The paths travel as base64: they are bytes, and JSON text is not.
 const countAll = (name, ratchet, root, paths) => search(name, ratchet, root, { files: paths.map((path) => path.toString('base64')) }, paths.length);
 
+// NB-74: the count of each content (a Buffer), read as a file is, by the same child process.
+export const countsIn = (name, ratchet, root, texts) => (texts.length === 0 ? [] : search(name, ratchet, root, { blobs: texts.map((text) => text.toString('base64')) }, texts.length));
+
 // NB-50: the identity of each match in each text (a Buffer), by the same pattern, in the same
 // child process and under the same timeout. The texts are contents: nothing of the change runs.
 export const identitiesIn = (name, ratchet, root, texts) => search(name, ratchet, root, { texts: texts.map((text) => text.toString('base64')) }, texts.length);

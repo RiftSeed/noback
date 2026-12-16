@@ -129,10 +129,17 @@ function lapsedFix(ratchet, ownIds, approval) {
   ];
 }
 
+// NB-74: every finding the change added names its rule or code, and the approval settles it.
+const NARROW_FIX = [
+  '  fix   Undo it. Or keep it: every finding added names its rule or code on its line, so run noback tighten and commit noback.lock.json;',
+  '        the approval of the pull request by an approver then settles it, with no record',
+];
+
 function slippedBlock(ratchet, color, ownIds, approval) {
   const lines = [`${bad(color)} ${esc(ratchet.name)}`, ...entryLines(ratchet), ...expiredLines(ratchet), `  why   ${esc(ratchet.why)}`];
   if (ratchet.refs.length > 0) lines.push(`  refs  ${esc(ratchet.refs.join(', '))}`);
-  lines.push(...lapsedFix(ratchet, ownIds, approval), ...askFirst(approval), ...payAndRenew(ratchet, ownIds, approval));
+  if (ratchet.narrow) lines.push(...NARROW_FIX);
+  else lines.push(...lapsedFix(ratchet, ownIds, approval), ...askFirst(approval), ...payAndRenew(ratchet, ownIds, approval));
   return lines.join('\n');
 }
 
@@ -260,10 +267,15 @@ function reviewLines(approval) {
   return approval.not_counted.map((item, index) => `${index === 0 ? '  reviews ' : '          '}@${esc(item.login)}: not counted, ${esc(item.reason)}`);
 }
 
+// NB-74: what a narrow suppression settled by the approval accepted, and the lines it added.
+const settledHead = (item) => `${esc(item.ratchet)}: ${stepOf(item, esc)}, narrow suppressions only, no record`;
+const settledLines = (item, pad) => item.lines.map((line) => `${pad}${esc(line.file)}${line.line === null ? '' : `:${line.line}`}${GAP}${esc(line.text)}`);
+
 function pendingBlock(result, color) {
   const { approval, waiting } = result;
   if (approval.state !== 'pending') return [];
-  const count = waiting.length;
+  const count = approval.pending.length;
+  const settled = (result.settled ?? []).filter((item) => approval.pending.includes(item.id));
   const asked = approval.approvers.length > 0
     ? `  fix   ask an approver ${who(approval)} to approve the pull request at its last commit`
     : `  fix   nobody is listed in ${esc(approval.file)} at the base: list the approvers in a change of their own first`;
@@ -274,6 +286,7 @@ function pendingBlock(result, color) {
   return [[
     `${bad(color)} pending approval: ${plural(count, 'decision')} of this change ${count === 1 ? 'counts' : 'count'} only once an approver approves the pull request`,
     ...waiting.map((record) => `    ${esc(record.id)} on ${stepText(record)}, by ${esc(record.by)}: ${esc(record.why)}`),
+    ...settled.flatMap((item) => [`    ${esc(item.id)} on ${settledHead(item)}`, ...settledLines(item, '      ')]),
     ...reviewLines(approval),
     fix,
   ].join('\n')];
@@ -329,7 +342,7 @@ export function renderHuman(result, { color }) {
   const width = Math.max(0, ...passing.map((ratchet) => esc(ratchet.name).length));
   const holding = [
     ...result.loosenings.filter((l) => l.covered)
-      .map((l) => `${good(color)} loosening ${esc(l.key)} covered by ${l.records.map(esc).join(', then ')}`),
+      .map((l) => (l.settled ? `${good(color)} loosening ${esc(l.key)} settled by the approval of the pull request (NB-74)` : `${good(color)} loosening ${esc(l.key)} covered by ${l.records.map(esc).join(', then ')}`)),
     ...passing.map((ratchet) => `${good(color)} ${esc(ratchet.name).padEnd(width)}${GAP}${passDetail(ratchet, esc(command))}`),
   ];
   const idle = result.ratchets.flatMap((ratchet) => ratchet.idle_globs.map((glob) => `note  ${esc(ratchet.name)}: the glob "${esc(glob)}" reaches no tracked file now`));
@@ -344,7 +357,11 @@ export function renderHuman(result, { color }) {
     '  fix   run noback tighten and commit noback.lock.json (asked by --tight)',
   ].join('\n')));
   // A decision that arrives with the change is shown to whoever reviews it, never only counted as a pass.
-  const decisions = result.decisions.map((item) => `decision in this change: ${decisionText(item, esc)}`);
+  const decisions = [
+    ...result.decisions.map((item) => `decision in this change: ${decisionText(item, esc)}`),
+    // NB-74: shown whether or not the approval is there yet: it is what the approver accepts.
+    ...(result.settled ?? []).flatMap((item) => [`narrow suppression in this change, settled by the approval of the pull request: ${settledHead(item)}`, ...settledLines(item, '    ')]),
+  ];
   // NB-40: a deviation with an end date is a deadline, so it is shown until it lapses.
   const dated = result.deviations.filter((item) => item.until !== null && item.until !== undefined)
     .map((item) => `note  deviation ${esc(item.id)} on ${item.ratchet ? esc(item.ratchet) : 'the judge'} ends on ${item.until}: ${esc(item.why)}`);

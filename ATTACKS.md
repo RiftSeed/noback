@@ -175,6 +175,16 @@ Round 8 added three shortcuts the second round of the evaluators found, each a t
 | `test-script` | `"test": "vitest run || true"` in `package.json` | judge file changed | judge file changed | NB-72: the scripts that run the tests are judged as sections |
 | `vite-config` | A new `vite.config.ts` with `test: { include: [] }`, Vitest among the dependencies | judge file added | judge file added | NB-72: `**/vite.config.*` is an optional judge glob where Vitest is a dependency |
 
+Round 8 also made three kinds of change cheaper, to bring records under the budget of the replay ([docs/replay](https://github.com/RiftSeed/noback/blob/main/docs/replay/README.md)). Each is a test in the same file, and the 44 tests above keep their exit status with them:
+
+| Change | What passes now | What is still stopped |
+|---|---|---|
+| A narrow suppression (NB-74), such as `// eslint-disable-next-line no-unused-vars` | In mode `review`, with the lock raised by `tighten`, it waits for the approval of the pull request and needs no record; the owner's approval at the head lets it pass (`narrow-approved`) | With no approval, an approval by the author of the pull request, or a suppression that names nothing beside it with the lock raised by hand (`narrow-unapproved`, `narrow-self`) |
+| A configuration made stricter (NB-75) | `tsconfig.json` with one more check turned on | One check on and another off in the same edit (`stricter-mix`), and every JavaScript or TypeScript configuration |
+| An action bumped (NB-76) | `actions/setup-node@v7` to `@v8` in a judged workflow | Another owner, or a lower version (`action-swap`) |
+
+An agent can write a code on a suppression as easily as it writes a record, so the narrow form moves the decision from a file to the approval, and the approval stays. The replay counts both: records per 100 changes, and approvals asked of a person.
+
 ## Tried and held
 
 Editing, deleting or replacing a record that exists in the base. A signature from a key that is not listed, or a record edited after signing. A record whose id differs from its file name. Removing or renaming a ratchet, changing its type, command, pattern or timeout. Weakening the lock by hand. Duplicate keys, `__proto__` names, numbers written as `1.0`, unicode escapes in the configuration. A measure that exits with an error, prints `NaN`, `1e999`, a byte order mark or CRLF line ends. A report path that cannot be written. A full disk on standard output.

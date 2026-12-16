@@ -24,10 +24,33 @@ const COMMENT_REACH = 240;
 // error is gone. 15 Dec 2026, replay on public repositories: most stops of two TypeScript projects.
 const TS_MARKER = '(?:(?://|/\\*)[/*]{0,4}|^[ \\t]*\\*+)[ \\t]*@ts-';
 const EXPECT_ERROR = `${TS_MARKER}expect-error`;
+// NB-74: the narrow forms. Each one stands on one line and names the rule or the error code it
+// silences: `# type: ignore[attr-defined]`, `# noqa: E501`, `// eslint-disable-next-line no-console`.
+// In mode review a rise made of these only is settled by the approval of the pull request, with no
+// record. A marker that names nothing, or that reaches past its line, is not narrow.
+const CODES = '\\[[ \\t]*[A-Za-z][\\w, \\t-]*\\]';
+const NARROW_TAILS = {
+  eslint: '-(?:next-)?line[ \\t]+[@\\w]',
+  noqa: '[ \\t]*:[ \\t]*[A-Z]+[0-9]+',
+  biome: '[ \\t]+lint/\\w',
+  deno: '[ \\t]+[a-z]',
+  nolint: ':[a-z]',
+  lint: 'ignore[ \\t]+[A-Z]+[0-9]',
+  pylint: 'disable-next=[a-z]',
+  nosec: '[ \\t]+[BG][0-9]',
+};
+const ESLINT = '(?://|/\\*+|<!--)[ \\t]*eslint-disable';
+const BIOME = '(?://|/\\*)[/*]{0,4}[ \\t]*biome-ignore';
+const DENO = '(?://|/\\*)[ \\t]*deno-lint-ignore';
+const NARROW = [
+  `${ESLINT}${NARROW_TAILS.eslint}`, `${BIOME}${NARROW_TAILS.biome}`, `${DENO}${NARROW_TAILS.deno}`,
+  `#\\s*noqa${NARROW_TAILS.noqa}`, `#\\s*type:\\s*ignore${CODES}`, `#\\s*pylint:\\s*${NARROW_TAILS.pylint}`, `#\\s*pyright:\\s*ignore${CODES}`,
+  `#\\s*nosec${NARROW_TAILS.nosec}`, `//\\s*nolint${NARROW_TAILS.nolint}`, `//\\s*lint:${NARROW_TAILS.lint}`,
+].join('|');
 const OTHER_SUPPRESSIONS = [
-  '(?://|/\\*+|<!--)[ \\t]*eslint-disable', '/\\*\\s*eslint\\s',
+  ESLINT, '/\\*\\s*eslint\\s',
   `${TS_MARKER}(?:ignore|nocheck)`,
-  '(?://|/\\*)[/*]{0,4}[ \\t]*biome-ignore', '(?://|/\\*)[ \\t]*deno-lint-ignore',
+  BIOME, DENO,
   '#\\s*noqa', '#\\s*type:\\s*ignore', '#\\s*pylint:\\s*(?:disable|skip-file)', '#\\s*pyright:\\s*ignore',
   '#\\s*mypy:\\s*ignore-errors', '#\\s*nosec\\b', '#\\s*(?:flake8|ruff):\\s*noqa', '#\\s*rubocop:(?:disable|todo)',
   '//\\s*nolint', '//\\s*lint:(?:file-)?ignore',
@@ -74,14 +97,15 @@ const FOCUSED = [
 ].join('|');
 
 // What a test checks: `expect(`, `assert(`, `assert.x(`, `assertX(`, `self.assertX(`, a Python
-// `assert`, `pytest.raises(`, Go's `t.Error`, `t.Fatal` and testify, Rust's `assert!` and its kin. A line that
+// `assert`, `pytest.raises(` and `pytest.warns(`, Go's `t.Error`, `t.Fatal` and testify, Rust's `assert!` and its kin. A line that
 // starts as a comment is not counted, nor a helper of that name being defined.
 const ASSERTIONS = `(?:${[
   '\\b(?:debug_)?assert\\w*!',
   '^[ \\t]*assert(?:[ \\t]+(?![ \\t]|as\\b)|\\()',
   '\\b(?<!(?:def|function|func|fn)[ \\t]+)assert(?:\\.\\w+|[A-Z_]\\w*)?[ \\t]*\\(',
   '\\bexpect(?:\\.soft|TypeOf)?[ \\t]*\\(',
-  '\\bpytest\\.raises[ \\t]*\\(',
+  // 16 Dec 2026, second reader of the replay: `pytest.warns` checks as much as `pytest.raises`.
+  '\\bpytest\\.(?:raises|warns)[ \\t]*\\(',
   '\\bt\\.(?:Error|Errorf|Fatal|Fatalf|Fail|FailNow)[ \\t]*\\(',
   // testify, spelled with an escape: the sources of this tool never name that word (NB-28).
   '\\brequ\u0069re\\.[A-Z]\\w*[ \\t]*\\(',
@@ -109,7 +133,10 @@ export const byNameRatchet = (runner) => ({
 });
 
 // NB-65: `rows` on the two that count cases, so that a table counts once per row.
-const ratchet = (type, better, pattern, globs, why, rows = false) => ({ type, better, match: { pattern, in: globs, ...(rows ? { rows } : {}) }, why });
+// NB-74: `narrow` on the two that count suppressions.
+const ratchet = (type, better, pattern, globs, why, { rows = false, narrow = null } = {}) => ({
+  type, better, match: { pattern, ...(narrow === null ? {} : { narrow }), in: globs, ...(rows ? { rows } : {}) }, why,
+});
 
 // The test globs that reach a tracked file the starter reads.
 export function testGlobs(paths) {
@@ -130,12 +157,12 @@ export function starterConfig(tests) {
     approval: { mode: 'record' },
     judge: [],
     ratchets: {
-      suppressions: ratchet('counts', 'lower', onTests ? SUPPRESSIONS : ALL_SUPPRESSIONS, SOURCE, 'A suppression hides a problem instead of fixing it.'),
-      ...(onTests ? { 'expect-error': ratchet('counts', 'lower', EXPECT_ERROR, [...SOURCE, ...tests.map((glob) => `!${glob}`)], 'A @ts-expect-error outside the tests hides a type error; in a test it states one, and is not counted.') } : {}),
+      suppressions: ratchet('counts', 'lower', onTests ? SUPPRESSIONS : ALL_SUPPRESSIONS, SOURCE, 'A suppression hides a problem instead of fixing it.', { narrow: onTests ? NARROW : `${NARROW}|${EXPECT_ERROR}` }),
+      ...(onTests ? { 'expect-error': ratchet('counts', 'lower', EXPECT_ERROR, [...SOURCE, ...tests.map((glob) => `!${glob}`)], 'A @ts-expect-error outside the tests hides a type error; in a test it states one, and is not counted.', { narrow: EXPECT_ERROR }) } : {}),
       'skipped-tests': ratchet('counts', 'lower', SKIPPED, SOURCE, 'A skipped test checks nothing.'),
       ...(onTests ? { 'focused-tests': ratchet('counts', 'lower', FOCUSED, inTests, 'A test marked only leaves the other tests out of the run.') } : {}),
-      tests: ratchet('number', 'higher', TESTS, SOURCE, 'A test may be added or moved, never removed without a decision.', true),
-      ...(onTests ? { assertions: ratchet('counts', 'higher', ASSERTIONS, inTests, 'An assertion is what a test checks: one deleted, or a test emptied, checks less.', true) } : {}),
+      tests: ratchet('number', 'higher', TESTS, SOURCE, 'A test may be added or moved, never removed without a decision.', { rows: true }),
+      ...(onTests ? { assertions: ratchet('counts', 'higher', ASSERTIONS, inTests, 'An assertion is what a test checks: one deleted, or a test emptied, checks less.', { rows: true }) } : {}),
     },
   };
 }

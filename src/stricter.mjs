@@ -1,0 +1,408 @@
+// NB-75, NB-76: a change to a judge file that only makes a tool stricter passes with a note. 15 Dec
+// 2026, second round of the evaluators: "A stricter lint change (a rule added, a severity raised)
+// should be recognised as stricter" (the engineering lead), and "making tsconfig stricter" needs a
+// record (the veteran). Only files that are data are read: tsconfig and jsconfig, .eslintrc.json,
+// pyrightconfig.json, the tool sections of pyproject.toml, ruff.toml, setup.cfg, tox.ini, mypy.ini,
+// pytest.ini, .flake8 and .coveragerc. Each setting that moved must be one this table knows, and move
+// the strict way; anything else, a file that cannot be read, an added or a deleted file, and every
+// JavaScript or TypeScript configuration stay a loosening, judged by the digest as before.
+import { posix } from 'node:path';
+import { parseIni, parseJsonc, parseToml } from './configdata.mjs';
+import { judgedPart } from './sections.mjs';
+import { deepEqual, isPlainObject } from './util.mjs';
+
+class Unknown extends Error {}
+const unknown = () => {
+  throw new Unknown('not known');
+};
+
+const BOOL_TEXT = new Map([['true', true], ['false', false], ['yes', true], ['no', false], ['on', true], ['off', false], ['1', true], ['0', false]]);
+const asBool = (value) => {
+  if (typeof value === 'boolean') return value;
+  const text = typeof value === 'string' ? value.trim().toLowerCase() : null;
+  return BOOL_TEXT.has(text) ? BOOL_TEXT.get(text) : unknown();
+};
+const asList = (value) => {
+  if (Array.isArray(value)) return value.every((item) => typeof item === 'string') ? value.map((item) => item.trim()).filter(Boolean) : unknown();
+  return typeof value === 'string' ? value.split(/[\s,]+/).filter(Boolean) : unknown();
+};
+const asNumber = (value) => {
+  const number = typeof value === 'number' ? value : typeof value === 'string' && value.trim() !== '' ? Number(value) : Number.NaN;
+  return Number.isFinite(number) ? number : unknown();
+};
+
+// An ordered setting: `rank` gives a number, higher is stricter. `absent` is the rank of a setting
+// that is not written: a number, FAMILY (what `strict` turns on), or null when it cannot be known.
+const FAMILY = 'family';
+const ordered = (rank, absent, low, high) => ({ kind: 'ordered', rank, absent, low, high });
+const flagOn = (absent = false) => ordered((value) => (asBool(value) ? 1 : 0), absent === FAMILY || absent === null ? absent : absent ? 1 : 0, 0, 1);
+const flagOff = (absent = false) => ordered((value) => (asBool(value) ? 0 : 1), absent === FAMILY || absent === null ? absent : absent ? 0 : 1, 0, 1);
+const lower = (absent = null) => ordered((value) => -asNumber(value), absent === null ? null : -absent, -Infinity, Infinity);
+const higher = (absent = null) => ordered((value) => asNumber(value), absent, -Infinity, Infinity);
+const level = (order, absent = null, words = {}) => ordered((value) => {
+  const word = typeof value === 'boolean' ? words[value] : String(value).trim().toLowerCase();
+  const at = order.indexOf(word);
+  return at < 0 ? unknown() : at;
+}, absent === null ? null : order.indexOf(absent), 0, order.length - 1);
+// A list that may only grow, or only shrink. `absent` is the list a setting that is not written stands
+// for, or null when it is a default this table does not hold.
+const grows = (absent = []) => ({ kind: 'grows', absent });
+const shrinks = (absent = []) => ({ kind: 'shrinks', absent });
+// What decides nothing about how strict a tool is (which fixes it applies by itself).
+const NEUTRAL = { kind: 'neutral' };
+
+// The range of ranks a value stands for. In a scope that inherits (an override of mypy) a setting
+// that is not written takes the value of the scope above, which this table does not read.
+function range(rule, value, strict, inherits) {
+  if (value !== undefined) {
+    const rank = rule.rank(value);
+    return [rank, rank];
+  }
+  if (inherits || rule.absent === null) return [rule.low, rule.high];
+  if (rule.absent === FAMILY) return strict ? [rule.high, rule.high] : [rule.low, rule.low];
+  return [rule.absent, rule.absent];
+}
+
+function isStricter(rule, before, after, context) {
+  if (rule.kind === 'neutral') return true;
+  if (rule.kind === 'custom') return rule.check(before, after, context);
+  if (rule.kind === 'ordered') {
+    const [, highBefore] = range(rule, before, context.strictBefore, context.inherits);
+    const [lowAfter] = range(rule, after, context.strictAfter, context.inherits);
+    return lowAfter >= highBefore;
+  }
+  const list = (value) => (value === undefined ? (context.inherits ? null : rule.absent) : asList(value));
+  const [was, now] = [list(before), list(after)];
+  if (was === null || now === null) return false;
+  return rule.kind === 'grows' ? was.every((item) => now.includes(item)) : now.every((item) => was.includes(item));
+}
+
+// TypeScript: compilerOptions only. FAMILY: what "strict" turns on when the flag is not written.
+const TS_FAMILY = ['noImplicitAny', 'strictNullChecks', 'strictFunctionTypes', 'strictBindCallApply', 'strictPropertyInitialization', 'strictBuiltinIteratorReturn', 'noImplicitThis', 'useUnknownInCatchVariables', 'alwaysStrict'];
+const TS_ON = ['strict', 'noUnusedLocals', 'noUnusedParameters', 'exactOptionalPropertyTypes', 'noImplicitReturns', 'noFallthroughCasesInSwitch', 'noUncheckedIndexedAccess', 'noImplicitOverride', 'noPropertyAccessFromIndexSignature', 'noUncheckedSideEffectImports', 'noEmitOnError', 'checkJs', 'isolatedModules', 'erasableSyntaxOnly'];
+const TS_OFF = ['skipLibCheck', 'skipDefaultLibCheck', 'suppressExcessPropertyErrors', 'suppressImplicitAnyIndexErrors', 'noStrictGenericChecks', 'keyofStringsOnly'];
+// allowUnreachableCode and allowUnusedLabels: true ignores, unset warns in an editor, false is an error.
+const TS_TRISTATE = ordered((value) => (asBool(value) ? 0 : 2), 1, 0, 2);
+const TS_RULES = {
+  ...Object.fromEntries(TS_FAMILY.map((name) => [name, flagOn(FAMILY)])),
+  ...Object.fromEntries(TS_ON.map((name) => [name, flagOn(false)])),
+  ...Object.fromEntries(TS_OFF.map((name) => [name, flagOff(false)])),
+  forceConsistentCasingInFileNames: flagOn(true),
+  allowUnreachableCode: TS_TRISTATE,
+  allowUnusedLabels: TS_TRISTATE,
+};
+
+// mypy, its global section and its overrides.
+const MYPY_FAMILY = ['warn_unused_configs', 'disallow_any_generics', 'disallow_subclassing_any', 'disallow_untyped_calls', 'disallow_untyped_defs', 'disallow_incomplete_defs', 'check_untyped_defs', 'disallow_untyped_decorators', 'warn_redundant_casts', 'warn_unused_ignores', 'warn_return_any', 'no_implicit_reexport', 'strict_equality', 'strict_concatenate', 'extra_checks'];
+const MYPY_ON = ['strict', 'disallow_any_unimported', 'disallow_any_expr', 'disallow_any_decorated', 'disallow_any_explicit', 'warn_unreachable', 'local_partial_types', 'strict_bytes', 'warn_incomplete_stub'];
+const MYPY_OFF = ['ignore_missing_imports', 'ignore_errors', 'allow_untyped_globals', 'allow_redefinition', 'allow_redefinition_new', 'implicit_optional'];
+const MYPY_RULES = {
+  ...Object.fromEntries(MYPY_FAMILY.map((name) => [name, flagOn(FAMILY)])),
+  ...Object.fromEntries(MYPY_ON.map((name) => [name, flagOn(false)])),
+  ...Object.fromEntries(MYPY_OFF.map((name) => [name, flagOff(false)])),
+  warn_no_return: flagOn(true), strict_optional: flagOn(true), no_implicit_optional: flagOn(true),
+  implicit_reexport: ordered((value) => (asBool(value) ? 0 : 1), FAMILY, 0, 1),
+  enable_error_code: grows(), disable_error_code: shrinks(),
+  follow_imports: level(['skip', 'silent', 'normal', 'error'], 'normal'),
+};
+
+// ruff, written at the top of its table or under `lint`.
+const RUFF_RULES = {
+  select: grows(null), 'extend-select': grows(), ignore: shrinks(), 'extend-ignore': shrinks(),
+  exclude: shrinks(null), 'extend-exclude': shrinks(), 'line-length': lower(88), 'mccabe.max-complexity': lower(10),
+  fixable: NEUTRAL, unfixable: NEUTRAL, 'extend-fixable': NEUTRAL, 'extend-unfixable': NEUTRAL,
+};
+const RUFF_PREFIXES = [['per-file-ignores.', shrinks()], ['extend-per-file-ignores.', shrinks()]];
+
+// pytest: options in addopts that only make a run stricter, and filterwarnings.
+const STRICT_OPTIONS = ['--strict-markers', '--strict-config', '--strict', '-Werror', '-W error', '-Wdefault', '-W default'];
+const addoptsTokens = (value) => {
+  const text = value === undefined ? '' : Array.isArray(value) ? value.join(' ') : typeof value === 'string' ? value : unknown();
+  return text.replace(/-W\s+(\S+)/g, '-W $1').split(/\s+/).filter(Boolean).map((token) => token.replace(' ', ' '));
+};
+const ADDOPTS = {
+  kind: 'custom',
+  check: (before, after) => {
+    const [was, now] = [addoptsTokens(before), addoptsTokens(after)];
+    return was.every((token) => now.includes(token)) && now.every((token) => was.includes(token) || STRICT_OPTIONS.includes(token));
+  },
+};
+// Later entries win. "error" put first, or an entry that ignored a warning taken out, is stricter.
+const warningLines = (value) => (value === undefined ? [] : Array.isArray(value) ? asList(value).length === value.length ? value.map((item) => item.trim()) : unknown() : String(value).split('\n').map((line) => line.trim()).filter(Boolean));
+const FILTERWARNINGS = {
+  kind: 'custom',
+  check: (before, after) => {
+    const was = warningLines(before);
+    let now = warningLines(after);
+    if (now[0] === 'error' && was[0] !== 'error') now = now.slice(1);
+    const kept = was.filter((line) => now.includes(line));
+    return deepEqual(kept, now) && was.filter((line) => !now.includes(line)).every((line) => line.startsWith('ignore'));
+  },
+};
+const PYTEST_RULES = {
+  xfail_strict: flagOn(false), strict: flagOn(false), strict_markers: flagOn(false), strict_config: flagOn(false),
+  strict_xfail: flagOn(false), strict_parametrization_ids: flagOn(false), addopts: ADDOPTS, filterwarnings: FILTERWARNINGS,
+};
+
+// flake8 in an INI section. per-file-ignores is lines of "path: codes".
+const fileIgnores = (value) => {
+  if (value === undefined) return new Map();
+  const map = new Map();
+  for (const line of String(value).split('\n').map((item) => item.trim()).filter(Boolean)) {
+    const at = line.lastIndexOf(':');
+    if (at < 0) unknown();
+    map.set(line.slice(0, at).trim(), asList(line.slice(at + 1)));
+  }
+  return map;
+};
+const FLAKE8_RULES = {
+  select: grows(null), 'extend-select': grows(), ignore: shrinks(null), 'extend-ignore': shrinks(),
+  'max-line-length': lower(79), 'max-complexity': lower(Infinity),
+  'per-file-ignores': {
+    kind: 'custom',
+    check: (before, after) => {
+      const [was, now] = [fileIgnores(before), fileIgnores(after)];
+      return [...now].every(([path, codes]) => was.has(path) && codes.every((code) => was.get(path).includes(code)));
+    },
+  },
+};
+
+// pyright, in pyrightconfig.json or [tool.pyright]. A report setting not written follows the mode.
+const REPORT = level(['none', 'information', 'warning', 'error'], null, { true: 'error', false: 'none' });
+const PYRIGHT_RULES = {
+  typeCheckingMode: level(['off', 'basic', 'standard', 'strict'], 'standard'),
+  strict: grows(), ignore: shrinks(), exclude: shrinks(null), enableTypeIgnoreComments: flagOff(true),
+};
+const PYRIGHT_PREFIXES = [['report', REPORT]];
+
+// coverage.py: the threshold, and what is left out of the measure.
+const COVERAGE_RULES = {
+  'report.fail_under': higher(0), 'run.omit': shrinks(), 'report.omit': shrinks(), 'report.exclude_also': shrinks(),
+  'report.exclude_lines': shrinks(null), 'run.branch': flagOn(false),
+};
+
+const TOOLS = {
+  ruff: { rules: RUFF_RULES, prefixes: RUFF_PREFIXES, alias: (key) => key.replace(/^lint\./, '') },
+  mypy: { rules: MYPY_RULES },
+  pytest: { rules: PYTEST_RULES, alias: (key) => key.replace(/^ini_options\./, '') },
+  flake8: { rules: FLAKE8_RULES },
+  pyright: { rules: PYRIGHT_RULES, prefixes: PYRIGHT_PREFIXES },
+  coverage: { rules: COVERAGE_RULES },
+  typescript: { rules: TS_RULES },
+};
+
+function ruleOf(tool, key) {
+  for (const name of [key, tool.alias?.(key)].filter(Boolean)) {
+    if (Object.hasOwn(tool.rules, name)) return tool.rules[name];
+    const found = (tool.prefixes ?? []).find(([prefix]) => name.startsWith(prefix));
+    if (found !== undefined) return found[1];
+  }
+  return null;
+}
+
+// Nested tables as dotted keys; a list, an array of tables included, is one value.
+function flatten(value, prefix = '', out = {}) {
+  for (const [key, item] of Object.entries(value ?? {})) {
+    if (isPlainObject(item)) flatten(item, `${prefix}${key}.`, out);
+    else out[`${prefix}${key}`] = item;
+  }
+  return out;
+}
+
+const shown = (value) => {
+  const text = value === undefined ? 'unset' : JSON.stringify(value);
+  return text.length > 60 ? `${text.slice(0, 57)}...` : text;
+};
+
+// The notes for one scope, or null when a setting moved that is not known, or not the strict way.
+function compareScope(name, tool, before, after, { inherits = false, strict = null } = {}) {
+  const [was, now] = [flatten(before), flatten(after)];
+  const context = {
+    inherits,
+    strictBefore: strict === null ? false : Boolean(was[strict] !== undefined && asBool(was[strict])),
+    strictAfter: strict === null ? false : Boolean(now[strict] !== undefined && asBool(now[strict])),
+  };
+  const notes = [];
+  for (const key of [...new Set([...Object.keys(was), ...Object.keys(now)])].sort()) {
+    if (deepEqual(was[key], now[key])) continue;
+    const rule = ruleOf(tool, key);
+    if (rule === null || !isStricter(rule, was[key], now[key], context)) return null;
+    notes.push(`${name}${key} ${shown(was[key])} → ${shown(now[key])}`);
+  }
+  return notes;
+}
+
+// mypy overrides by module: one removed, added or changed is judged setting by setting, against a
+// value of the scope above that is not read here.
+function overrideKey(entry) {
+  if (!isPlainObject(entry) || entry.module === undefined) unknown();
+  return JSON.stringify(entry.module);
+}
+function compareOverrides(prefix, before = [], after = []) {
+  if (!Array.isArray(before) || !Array.isArray(after)) return null;
+  const byModule = (list) => new Map(list.map((entry) => [overrideKey(entry), entry]));
+  const [was, now] = [byModule(before), byModule(after)];
+  if (was.size !== before.length || now.size !== after.length) return null;
+  const notes = [];
+  for (const key of new Set([...was.keys(), ...now.keys()])) {
+    const strip = (entry) => (entry === undefined ? {} : Object.fromEntries(Object.entries(entry).filter(([name]) => name !== 'module')));
+    const found = compareScope(`${prefix}[${key}].`, TOOLS.mypy, strip(was.get(key)), strip(now.get(key)), { inherits: true });
+    if (found === null) return null;
+    notes.push(...found);
+  }
+  return notes;
+}
+
+const joinNotes = (parts) => (parts.some((part) => part === null) ? null : parts.flat());
+
+function tomlTool(name, before, after) {
+  const tool = TOOLS[name === 'pyright' ? 'pyright' : name];
+  if (name === 'mypy') {
+    const strip = (value) => Object.fromEntries(Object.entries(value ?? {}).filter(([key]) => key !== 'overrides'));
+    return joinNotes([compareScope('tool.mypy.', tool, strip(before), strip(after), { strict: 'strict' }), compareOverrides('tool.mypy.overrides', before?.overrides, after?.overrides)]);
+  }
+  return tool === undefined ? null : compareScope(`tool.${name}.`, tool, before, after);
+}
+
+function pyproject(before, after) {
+  const keys = new Set([...Object.keys(before), ...Object.keys(after)]);
+  if ([...keys].some((key) => key !== 'tool' && !deepEqual(before[key], after[key]))) return null;
+  const [was, now] = [before.tool ?? {}, after.tool ?? {}];
+  const names = [...new Set([...Object.keys(was), ...Object.keys(now)])].filter((name) => !deepEqual(was[name], now[name]));
+  return joinNotes(names.map((name) => (Object.hasOwn(TOOLS, name) ? tomlTool(name, was[name], now[name]) : null)));
+}
+
+function onlyKey(before, after, key) {
+  const keys = new Set([...Object.keys(before), ...Object.keys(after)]);
+  return [...keys].every((name) => name === key || deepEqual(before[name], after[name]));
+}
+
+function tsconfig(before, after) {
+  if (!isPlainObject(before) || !isPlainObject(after) || !onlyKey(before, after, 'compilerOptions')) return null;
+  return compareScope('compilerOptions.', TOOLS.typescript, before.compilerOptions ?? {}, after.compilerOptions ?? {}, { strict: 'strict' });
+}
+
+// ESLint: a severity as a number, and the options after it.
+const SEVERITY = { off: 0, warn: 1, error: 2, 0: 0, 1: 1, 2: 2 };
+function eslintEntry(value) {
+  const [severity, ...options] = Array.isArray(value) ? value : [value];
+  const key = String(severity).toLowerCase();
+  return Object.hasOwn(SEVERITY, key) ? { severity: SEVERITY[key], options } : unknown();
+}
+function eslintRule(before, after, extended) {
+  if (after === undefined) return eslintEntry(before).severity === 0;
+  const now = eslintEntry(after);
+  if (before === undefined) return extended ? now.severity === 2 && now.options.length === 0 : now.severity > 0 || !extended;
+  const was = eslintEntry(before);
+  return now.severity >= was.severity && deepEqual(now.options, was.options);
+}
+function eslintrc(before, after) {
+  if (!isPlainObject(before) || !isPlainObject(after) || !onlyKey(before, after, 'rules')) return null;
+  const [was, now] = [before.rules ?? {}, after.rules ?? {}];
+  if (!isPlainObject(was) || !isPlainObject(now)) return null;
+  const extended = before.extends !== undefined || before.overrides !== undefined;
+  const notes = [];
+  for (const name of [...new Set([...Object.keys(was), ...Object.keys(now)])].sort()) {
+    if (deepEqual(was[name], now[name])) continue;
+    if (!eslintRule(was[name], now[name], extended)) return null;
+    notes.push(`rules.${name} ${shown(was[name])} → ${shown(now[name])}`);
+  }
+  return notes;
+}
+
+function pyrightJson(before, after) {
+  return isPlainObject(before) && isPlainObject(after) ? compareScope('', TOOLS.pyright, before, after) : null;
+}
+
+// INI files: each section a tool knows, under the name it has in that file.
+function iniTool(section) {
+  if (section === 'mypy') return { tool: 'mypy', scope: 'global' };
+  if (section.startsWith('mypy-')) return { tool: 'mypy', scope: 'override' };
+  if (section === 'pytest' || section === 'tool:pytest') return { tool: 'pytest', scope: 'global' };
+  if (section === 'flake8') return { tool: 'flake8', scope: 'global' };
+  const coverage = /^(?:coverage:)?(run|report)$/.exec(section);
+  return coverage === null ? null : { tool: 'coverage', scope: coverage[1] };
+}
+function ini(before, after) {
+  const names = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter((name) => !deepEqual(before[name], after[name]));
+  return joinNotes(names.map((name) => {
+    const found = iniTool(name);
+    if (found === null) return null;
+    const [was, now] = [before[name] ?? {}, after[name] ?? {}];
+    if (found.tool === 'coverage') return compareScope(`[${name}] `, TOOLS.coverage, { [found.scope]: was }, { [found.scope]: now });
+    if (found.scope === 'override') return compareScope(`[${name}] `, TOOLS.mypy, was, now, { inherits: true });
+    return compareScope(`[${name}] `, TOOLS[found.tool], was, now, { strict: found.tool === 'mypy' ? 'strict' : null });
+  }));
+}
+
+const INI_NAMES = ['setup.cfg', 'tox.ini', 'mypy.ini', '.mypy.ini', 'pytest.ini', '.flake8', '.coveragerc'];
+function readerOf(path) {
+  const name = posix.basename(path);
+  if (/^(?:ts|js)config(?:\..*)?\.json$/.test(name)) return { read: parseJsonc, compare: tsconfig };
+  if (name === '.eslintrc.json' || name === '.eslintrc') return { read: parseJsonc, compare: eslintrc };
+  if (name === 'pyrightconfig.json') return { read: parseJsonc, compare: pyrightJson };
+  if (name === 'pyproject.toml') return { read: parseToml, compare: pyproject };
+  if (name === 'ruff.toml' || name === '.ruff.toml') return { read: parseToml, compare: (before, after) => compareScope('', TOOLS.ruff, before, after) };
+  if (INI_NAMES.includes(name)) return { read: parseIni, compare: ini };
+  return null;
+}
+
+// The notes of a change that only makes the file stricter, or null. `sections` as in NB-60: then only
+// the judged part is read, and what lies outside it is no concern of the judge.
+export function stricterNotes(path, before, after, sections = null) {
+  if (before === null || after === null) return null;
+  if (WORKFLOW.test(path)) return actionBumps(before, after);
+  const reader = readerOf(path);
+  if (reader === null) return null;
+  const part = (text) => (sections === null ? text : judgedPart(path, text, sections));
+  try {
+    const notes = reader.compare(reader.read(part(before)), reader.read(part(after)));
+    return notes === null || notes.length === 0 ? null : notes;
+  } catch {
+    return null;
+  }
+}
+
+// NB-76: a workflow whose only change is the version of an action it already uses. Each changed line
+// keeps the owner, the name and the path of the action, and moves to a higher version: a tag such as
+// v4 or v4.2.1, or a commit pinned with its version in a comment, as Dependabot writes it. A tag
+// pinned to a commit of the same version passes too. The workflow that runs Noback is not read this
+// way: a step that runs before the check could change what the check reads, so any edit of it waits
+// for a record, as before.
+const WORKFLOW = /^\.github\/workflows\/[^/]+\.ya?ml$/;
+const USES = /^(\s*(?:-\s+)?uses:\s*)(['"]?)([A-Za-z0-9_.-]+\/[A-Za-z0-9_./-]+)@([A-Za-z0-9_.-]+)\2(\s*#\s*(\S+))?\s*$/;
+const VERSION = /^v?(\d+(?:\.\d+)*)$/;
+const SHA = /^[0-9a-f]{40}$/;
+const RUNS_NOBACK = /uses:\s*['"]?RiftSeed\/noback[@/]/i;
+
+function versionOf(found) {
+  const ref = found[4];
+  const tag = SHA.test(ref) ? found[6] : ref;
+  const parsed = VERSION.exec(tag ?? '');
+  return parsed === null ? null : parsed[1].split('.').map(Number);
+}
+
+function isHigher(next, was) {
+  for (let at = 0; at < Math.max(next.length, was.length); at += 1) {
+    const [a, b] = [next[at] ?? 0, was[at] ?? 0];
+    if (a !== b) return a > b;
+  }
+  return false;
+}
+
+export function actionBumps(before, after) {
+  if (RUNS_NOBACK.test(before) || RUNS_NOBACK.test(after)) return null;
+  const [was, now] = [before.split(/\r?\n/), after.split(/\r?\n/)];
+  if (was.length !== now.length) return null;
+  const notes = [];
+  for (let at = 0; at < was.length; at += 1) {
+    if (was[at] === now[at]) continue;
+    const [old, fresh] = [USES.exec(was[at]), USES.exec(now[at])];
+    if (old === null || fresh === null || old[1] !== fresh[1] || old[3] !== fresh[3]) return null;
+    const [from, to] = [versionOf(old), versionOf(fresh)];
+    const pinned = !SHA.test(old[4]) && SHA.test(fresh[4]) && from !== null && to !== null && !isHigher(from, to);
+    if (from === null || to === null || !(isHigher(to, from) || pinned)) return null;
+    notes.push(`${fresh[3]} ${old[4]} → ${fresh[4]}`);
+  }
+  return notes.length === 0 ? null : notes;
+}

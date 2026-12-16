@@ -3,6 +3,7 @@ import { join, posix } from 'node:path';
 import { approversAt } from './approvals.mjs';
 import { CONFIG_FILE, DEVIATIONS_DIR, LOCK_FILE, approversPath, emptyLock, judgeGlobs, optionalGlobs, parseConfig, parseLock, sectionsByGlob, signersPath } from './config.mjs';
 import { judgedPart } from './sections.mjs';
+import { stricterNotes } from './stricter.mjs';
 import { storedForm } from './stored.mjs';
 import { loadBaseDeviations, loadWorkingDeviations } from './deviations.mjs';
 import { fail } from './errors.mjs';
@@ -278,6 +279,10 @@ export function judgeChanges(root, base, working) {
   if (required.length > 0) found.push({ key: 'judge', message: `no longer optional in the judge globs: ${required.join(', ')}` });
   if (wholeAgain.length > 0) found.push({ key: 'judge', message: `judged whole again: ${wholeAgain.join(', ')}` });
   for (const { glob, added: names } of moreSections) found.push({ key: 'judge', message: `sections judged in ${glob} from now on: ${names.join(', ')}` });
+  // NB-75, NB-76: a judge file made stricter passes, and says what moved.
+  for (const { path, stricter } of changedJudgeFiles(root, base).filter((entry) => entry.stricter !== null)) {
+    found.push({ key: 'judge', message: `made stricter, no record needed: ${path}: ${stricter.join('; ')}` });
+  }
   return found;
 }
 
@@ -310,14 +315,30 @@ function sameSections(root, base, { path, bytes }, inTree) {
   return judgedPart(path, before, sections) === judgedPart(path, after, sections);
 }
 
-function judgeFileLoosenings(root, base) {
+// NB-75, NB-76: the notes of a judge file whose change only makes its tool stricter, or null. A file
+// added or deleted, the list of signers, and a file read through a submodule are never stricter.
+function stricterOf(root, base, { path, bytes }) {
+  if (signersMatcher(base.config).some((matcher) => matcher.test(path))) return null;
+  if (gitlinkAt(root, path) !== undefined || !existsSync(underRoot(root, bytes))) return null;
+  const before = textOrNull(showAt(root, base.commit, path));
+  if (before === null) return null;
+  return stricterNotes(path, before, storedForm(root, bytes).toString('utf8'), sectionsOfPath(base.config, path));
+}
+
+// The judge files the change touched where it matters: each with the notes when it is only stricter.
+function changedJudgeFiles(root, base) {
   const regexes = [...judgeGlobs(base.config).map(compileGlob), ...signersMatcher(base.config)];
   if (regexes.length === 0) return [];
   const changed = changedSince(root, base.commit).filter((entry) => matchesAny(entry.path, regexes));
-  if (changed.length === 0) return [];
+  return changed.filter((entry) => !sameSections(root, base, entry, gitlinkAt(root, entry.path) === undefined))
+    .map((entry) => ({ ...entry, stricter: stricterOf(root, base, entry) }));
+}
+
+function judgeFileLoosenings(root, base) {
+  const loosened = changedJudgeFiles(root, base).filter((entry) => entry.stricter === null);
+  if (loosened.length === 0) return [];
   // Paths are compared as bytes: two different byte names can share one escaped text.
   const inBaseTree = new Set(listAt(root, base.commit, undefined, { links: true }).map((entry) => entry.bytes.toString('latin1')));
-  const loosened = changed.filter((entry) => !sameSections(root, base, entry, gitlinkAt(root, entry.path) === undefined));
   return loosened.map(({ path, bytes }) => {
     const inBase = inBaseTree.has(bytes.toString('latin1'));
     const inTree = existsSync(underRoot(root, bytes)) || gitlinkAt(root, path) !== undefined;

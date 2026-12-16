@@ -20,6 +20,8 @@ const ratchetEntry = (ratchet) => ({
   idle_globs: ratchet.idle_globs,
   // A `run` that printed nothing while the lock held something: it passes, and may be a broken command.
   emptied: ratchet.emptied,
+  // NB-74: present only on a slip made of narrow suppressions, which tighten settles in mode review.
+  ...(ratchet.narrow ? { narrow: true } : {}),
 });
 
 const approvalEntry = ({ pending, file, ...rest }) => rest;
@@ -41,6 +43,8 @@ export function buildReport({ root, base, result, today, now = new Date() }) {
     deviations: result.deviations,
     judge_changes: result.judge_changes,
     decisions: result.decisions,
+    // NB-74: the narrow suppressions of this change that the approval of the pull request settles.
+    settled_by_approval: result.settled ?? [],
     idle_records: result.idle,
     behind: result.behind,
     // NB-52: on a push, the ratchets whose lock is behind, as a warning.

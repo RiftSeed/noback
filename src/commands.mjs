@@ -11,6 +11,7 @@ import { assertJudgeReaches, assertOwnFiles, loadBaseState, loadWorkingState, re
 import { NOTHING_REACHED } from './match.mjs';
 import { globsOf, measureDetailed, measureRatchet } from './measure.mjs';
 import { goneKeys, hasFileKeys, lineMoves } from './moved.mjs';
+import { narrowTighten } from './narrow.mjs';
 import { brief, optOutLine, renderHuman } from './render.mjs';
 import { assertCleanStart, trackedState } from './tree.mjs';
 import { renderAnnotations, renderSummary } from './summary.mjs';
@@ -86,14 +87,22 @@ export function runCheck(io, options) {
 }
 
 // `since` is where a moved line is read from before the change: HEAD, or with --base the commit
-// where the branch left that ref (NB-62).
-export function tightenOne(root, name, def, lockRaw, measured, since = headCommit(root)) {
+// where the branch left that ref (NB-62). `review`: the configuration is in mode review (NB-74).
+export function tightenOne(root, name, def, lockRaw, measured, since = headCommit(root), review = false) {
   if (lockRaw === undefined) return { kept: measured, line: `locked ${esc(name)} at its measured value`, worse: false };
   const lock = lockValue(def.type, lockRaw, name);
   // NB-50: a line moved since then is no step back, and the lock takes the values per file.
   const lines = hasFileKeys(def) ? lineMoves(root, name, def, since, measured, lock) : null;
-  if (worsening(def.type, def.better, measured, lock, goneKeys(hasFileKeys(def), lock, root), lines?.excuse ?? null).length > 0) {
-    return { kept: lockRaw, line: `worse ${esc(name)}: left untouched, loosening is a decision for a person`, worse: true };
+  const worse = worsening(def.type, def.better, measured, lock, goneKeys(hasFileKeys(def), lock, root), lines?.excuse ?? null);
+  // NB-74: in mode review a rise of narrow suppressions only takes the lock, and the check then waits
+  // for the approval of the pull request, which settles it with no record.
+  const narrow = worse.length > 0 && review ? narrowTighten(root, name, def, since, worse) : null;
+  if (narrow === 'narrow') {
+    return { kept: measured, line: `raised ${esc(name)}: ${brief(def.type, lock, true)} → ${brief(def.type, measured, true)}, narrow suppressions only: the approval of the pull request settles them, with no record`, worse: false };
+  }
+  if (worse.length > 0) {
+    const hint = narrow === 'committed' ? '; a rise of narrow suppressions committed on this branch is read with noback tighten --base <the branch it left>' : '';
+    return { kept: lockRaw, line: `worse ${esc(name)}: left untouched, loosening is a decision for a person${hint}`, worse: true };
   }
   // NB-40: "tightened" only when the lock moved.
   if (isSame(measured, lock)) return { kept: measured, line: `unchanged ${esc(name)}`, worse: false };
@@ -123,7 +132,7 @@ export function runTighten(io, options = {}) {
   const lines = [];
   let worse = 0;
   names.forEach((name, index) => {
-    const step = tightenOne(root, name, config.ratchets[name], lockEntry(lock, name), measured[index], since);
+    const step = tightenOne(root, name, config.ratchets[name], lockEntry(lock, name), measured[index], since, config.approval.mode === 'review');
     ratchets[name] = step.kept;
     lines.push(step.line);
     if (step.worse) worse += 1;
@@ -142,7 +151,7 @@ const ABOUT_THREE = 'These three stop a silenced warning, a test switched off an
 const ABOUT_SIX = 'These six stop a silenced warning (a @ts-expect-error only outside the tests), a test switched off or marked only, a test removed and an assertion deleted.';
 const ABOUT_TEXT = 'They are text searches: adjust the patterns and the "in" globs to your project.';
 const NO_TESTS = `no test file found (${TEST_PLACES}): focused-tests and assertions are not written`;
-const JUDGE_HEAD = 'judge: a change to one of these files is a loosening, a stricter one included';
+const JUDGE_HEAD = 'judge: a change to one of these files is a loosening, unless it only makes a configuration that is data stricter';
 const NO_JUDGE = `judge: no configuration of a linter, a type checker, a test runner or coverage found; list yours under "judge" in ${CONFIG_FILE}`;
 const RECORD_NEXT = 'next: commit both files, then run "noback check --base <your main branch>" on every change';
 const RECORD_LINE = 'mode record: anyone who can commit writes a record, and the check shows it as visible, not approved (noback init --approver <login> asks a person)';

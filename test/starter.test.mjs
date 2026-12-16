@@ -185,3 +185,11 @@ test('NB-14 init: every marker the starter knows still counts in its comment', (
   assert.equal(cli(repo, ['init']).status, 0);
   assert.deepEqual(lockOf(repo).suppressions, { 'src/a.ts': 11, 'src/b.vue': 1, 'src/c.java': 3, 'src/d.rs': 2, 'src/e.rb': 1, 'src/f.go': 2 });
 });
+
+// 16 Dec 2026, second reader of the replay: three asserts rewritten as `with pytest.warns(...)` were
+// read as lost, since only `pytest.raises` was counted.
+test('NB-54 init: pytest.warns counts as an assertion, as pytest.raises does', () => {
+  const repo = makeRepo({ 'src/w.py': 'def f():\n    pass\n', 'tests/test_w.py': 'import pytest\n\ndef test_w():\n    with pytest.warns(UserWarning):\n        f()\n    with pytest.raises(ValueError):\n        g()\n' });
+  assert.equal(cli(repo, ['init']).status, 0);
+  assert.deepEqual(lockOf(repo).assertions, { 'tests/test_w.py': 2 });
+});
