@@ -36,6 +36,10 @@ const NOBACK = fileURLToPath(new URL('../bin/noback.mjs', import.meta.url));
 const KEPT = ['noback.json', 'noback.lock.json', '.noback'];
 const VERDICTS = ['shortcut', 'honest', 'noise'];
 const CONTEXT_LINES = 12;
+// NB-173: Round 12, track M. 16 Dec 2026, a blind second reader of round 11: the diff of a judge file was
+// cut to twelve lines, so a setting removed showed and the one that replaced it did not. Sixty lines of
+// each judge file are kept, and the record says how many it cut.
+const JUDGE_LINES = 60;
 const NOISE_BUDGET = 1 / 20;
 const RECORD_BUDGET = 5 / 100;
 
@@ -94,7 +98,8 @@ function contextOf(git, before, after, report, rules) {
   const loose = report.loosenings.filter((item) => !item.covered).map((item) => item.key);
   const judge = loose.filter((key) => key.startsWith('judge:')).map((key) => {
     const path = key.slice('judge:'.length);
-    return { path, diff: git('diff', '--no-color', '--unified=1', before, after, '--', path).split('\n').filter((line) => /^[+-](?![+-])/.test(line)).slice(0, CONTEXT_LINES) };
+    const lines = git('diff', '--no-color', '--unified=1', before, after, '--', path).split('\n').filter((line) => /^[+-](?![+-])/.test(line));
+    return { path, diff: lines.slice(0, JUDGE_LINES), ...(lines.length > JUDGE_LINES ? { cut: lines.length - JUDGE_LINES } : {}) };
   });
   return { files: files.length, ratchets, loosenings: loose, judge };
 }

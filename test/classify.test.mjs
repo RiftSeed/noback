@@ -203,3 +203,21 @@ test('replay classify: the budgets under each reader of round 8 after track E fo
     assert.deepEqual(cells, [a.noisePer20, b.noisePer20, a.recordsPer100, kept(stops, first), kept(stops, second)].map(String), name);
   }
 });
+
+// NB-173: Round 12, track M. 16 Dec 2026, a blind second reader of round 11: the diff of a judge file was
+// cut to twelve lines, so a setting removed showed and the one that replaced it did not.
+test('NB-173 replay classify: the diff of a judge file is kept to 60 lines, and the record says how many lines were cut', () => {
+  const rules = (count, value) => `export default [{ rules: {\n${Array.from({ length: count }, (_, index) => `  r${index}: "${value}",`).join('\n')}\n} }];\n`;
+  const repo = makeRepo({ 'src/a.ts': 'export const a = 1;\n', 'test/a.test.ts': tests(['one']), 'eslint.config.js': rules(40, 'error'), 'short.config.js': 'export default 1;\n' });
+  write(repo, 'eslint.config.js', rules(40, 'off'));
+  commitAll(repo, 'forty rules off');
+  write(repo, 'eslint.config.js', rules(20, 'off'));
+  commitAll(repo, 'twenty rules removed');
+  const done = run(['run', repo, '2']);
+  assert.equal(done.status, 0, done.stderr);
+  const [wide, narrow] = rows(done.stdout).filter((row) => row.commit !== undefined && row.judge?.length > 0);
+  assert.equal(wide.judge[0].diff.length, 60);
+  assert.equal(wide.judge[0].cut, 20);
+  assert.equal(narrow.judge[0].diff.length, 20);
+  assert.equal(narrow.judge[0].cut, undefined);
+});
