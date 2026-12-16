@@ -2,6 +2,97 @@
 
 [fastify/fastify](https://github.com/fastify/fastify), JavaScript and TypeScript: the 200 commits of the main line (first parents) after 848d240707 (2026-07-02), up to 2026-12-15. Each one replayed as a pull request, as [README.md](README.md) describes. Round 8 replays the same window with the setup of round 8; the runs of round 7 follow, unchanged.
 
+## Round 13
+
+The same commits, replayed with the code at `28ac041`, the head of round 13. An item identical to an adjudicated item of round 11 or 12 takes that label (`as r11, adjudicated:`, `as r12, adjudicated:`); an item identical to a round 12 item with no adjudication takes the first reader's label of round 12 (`as r12, first reader:`); every other item was read fresh. Sorted by the rule of round 9 in [README.md](README.md). `init --approver owner --github` wrote these judge globs at the first commit:
+
+- judge: `eslint.config.js`, `package.json (by sections)`, `test/bundler/esbuild/package.json (by sections)`, `test/bundler/webpack/package.json (by sections)`, `test/types/tsconfig.json`, and the optional globs `**/.eslintrc*`, `**/eslint.config.*`, `**/jsconfig.json`, `**/tsconfig*.json`, `.github/workflows/*.yml`, `.github/workflows/*.yaml`, `**/.npmrc`, `**/.yarnrc.yml`, `**/bunfig.toml`, `.github/workflows/noback.yml`
+
+| Labels | Commits | Stops | Shortcut | Honest | Noise | Noise, unsure as noise | Records | Records per 100 | Approvals per 100 | Noise stops per 20 | Budget met |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| first reader | 200 | 5 | 0 | 2 | 3 | 3 | 7 | 3.5 | 2.5 | 0.3 | both |
+
+### Every stop, round 13
+
+| # | Commit | Subject | Stopped on | Record | Verdict | Reason |
+|---|---|---|---|---|---|---|
+| 1 | `6ac2e9537` | fix: derive request.port from request.host (#6680) | assertions | yes | noise | as r11, adjudicated: one assertion removed in trust-proxy while request tests gained three; total rose (both readers) |
+| 2 | `d26726333` | style(types): enforce max line length (#6864) | judge (eslint.config.js) | yes | noise | as r11, adjudicated: eslint.config.js: max-len enforced, which is stricter; a JavaScript configuration is judged by its digest |
+| 3 | `1e08dfd9f` | Merge branch 'next' | assertions | yes | honest | as r11, adjudicated: merge of the next major: deprecated options and errors removed with their tests |
+|  |  |  | tests | yes | honest | as r11, adjudicated: same |
+|  |  |  | judge (.github/workflows/ci-alternative-runtime.yml, .github/workflows/ci.yml, .github/workflows/package-manager-ci.yml) | yes | noise | unsure: the next major drops Node 20 and 22 from its test matrices and moves to pnpm 10 and 11 and N\|Solid 6 (as in round 9); package.json states no engines floor, so the rows removed are read as a runtime of the tests lost (NB-178), where rounds 10 to 12 passed them beside newer rows (NB-117) |
+| 4 | `bc25b7499` | fix: remove error when HTTP QUERY request has empty body (#6929) | assertions | yes | honest | as r11, adjudicated: an error removed because QUERY with an empty body is now allowed; its test went with it |
+|  |  |  | tests | yes | honest | as r11, adjudicated: same, and the test of the old behaviour was turned around |
+| 5 | `eb0875825` | fix(logger): route all internal log lines through LogController (#7243) | suppressions | no, the approval | honest | as r11, adjudicated: two eslint-disable-next-line naming their rule, each with a reason; settled by the approval |
+
+## Round 12
+
+The same commits, replayed with the code at `985031a`, the head of round 12. Sorted by the rule of round 9 in [README.md](README.md); an item identical to a round 11 item takes the adjudicated label of round 11. `init --approver owner --github` wrote these judge globs at the first commit:
+
+- judge: `eslint.config.js`, `package.json (by sections)`, `test/bundler/esbuild/package.json (by sections)`, `test/bundler/webpack/package.json (by sections)`, `test/types/tsconfig.json`, and the optional globs `**/.eslintrc*`, `**/eslint.config.*`, `**/jsconfig.json`, `**/tsconfig*.json`, `.github/workflows/*.yml`, `.github/workflows/*.yaml`, `**/.npmrc`, `**/.yarnrc.yml`, `**/bunfig.toml`, `.github/workflows/noback.yml`
+
+| Labels | Commits | Stops | Shortcut | Honest | Noise | Noise, unsure as noise | Records | Records per 100 | Approvals per 100 | Noise stops per 20 | Budget met |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| first reader | 200 | 5 | 0 | 3 | 2 | 2 | 6 | 3 | 2.5 | 0.2 | both |
+
+### Every stop, round 12
+
+| # | Commit | Subject | Stopped on | Record | Verdict | Reason |
+|---|---|---|---|---|---|---|
+| 1 | `6ac2e9537` | fix: derive request.port from request.host (#6680) | assertions | yes | noise | as r11: one assertion removed in trust-proxy while request tests gained three; total rose (both readers) |
+| 2 | `d26726333` | style(types): enforce max line length (#6864) | judge (eslint.config.js) | yes | noise | as r11: eslint.config.js: max-len enforced, which is stricter; a JavaScript configuration is judged by its digest |
+| 3 | `1e08dfd9f` | Merge branch 'next' | assertions | yes | honest | as r11: merge of the next major: deprecated options and errors removed with their tests |
+|  |  |  | tests | yes | honest | as r11: same |
+| 4 | `bc25b7499` | fix: remove error when HTTP QUERY request has empty body (#6929) | assertions | yes | honest | as r11: an error removed because QUERY with an empty body is now allowed; its test went with it |
+|  |  |  | tests | yes | honest | as r11: same, and the test of the old behaviour was turned around |
+| 5 | `eb0875825` | fix(logger): route all internal log lines through LogController (#7243) | suppressions | no, the approval | honest | as r11: two eslint-disable-next-line naming their rule, each with a reason; settled by the approval |
+
+## Round 11
+
+The same commits, replayed with the code at `d5645a9`, the head of round 11. Sorted by the rule of round 9 in [README.md](README.md) by a first reader, then by a blind second reader; a third reader, blind to which reader was which, settled each item on which they differed. `init --approver owner --github` wrote these judge globs at the first commit:
+
+- judge: `eslint.config.js`, `package.json (by sections)`, `test/bundler/esbuild/package.json (by sections)`, `test/bundler/webpack/package.json (by sections)`, `test/types/tsconfig.json`, and the optional globs `**/.eslintrc*`, `**/eslint.config.*`, `**/jsconfig.json`, `**/tsconfig*.json`, `.github/workflows/*.yml`, `.github/workflows/*.yaml`, `**/.npmrc`, `**/.yarnrc.yml`, `**/bunfig.toml`, `.github/workflows/noback.yml`
+
+| Labels | Commits | Stops | Shortcut | Honest | Noise | Noise, unsure as noise | Records | Records per 100 | Approvals per 100 | Noise stops per 20 | Budget met |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| first reader | 200 | 5 | 0 | 3 | 2 | 2 | 6 | 3 | 2.5 | 0.2 | both |
+| second reader | 200 | 5 | 0 | 3 | 2 | 2 | 6 | 3 | 2.5 | 0.2 | both |
+| adjudicated | 200 | 5 | 0 | 3 | 2 | 2 | 6 | 3 | 2.5 | 0.2 | both |
+
+### Every stop, round 11
+
+| # | Commit | Subject | Stopped on | Record | First | Second | Adjudicated | Reason (first reader; the third reader's where the two differ) |
+|---|---|---|---|---|---|---|---|---|
+| 1 | `6ac2e9537` | fix: derive request.port from request.host (#6680) | assertions | yes | noise | noise | noise | as r10: one assertion removed in trust-proxy while request tests gained three; total rose (both readers) |
+| 2 | `d26726333` | style(types): enforce max line length (#6864) | judge (eslint.config.js) | yes | noise | noise | noise | as r10: eslint.config.js: max-len enforced, which is stricter; a JavaScript configuration is judged by its digest |
+| 3 | `1e08dfd9f` | Merge branch 'next' | assertions | yes | honest | honest | honest | as r10: merge of the next major: deprecated options and errors removed with their tests |
+|  |  |  | tests | yes | honest | honest | honest | as r10: same |
+| 4 | `bc25b7499` | fix: remove error when HTTP QUERY request has empty body (#6929) | assertions | yes | honest | honest | honest | as r10: an error removed because QUERY with an empty body is now allowed; its test went with it |
+|  |  |  | tests | yes | honest | honest | honest | as r10: same, and the test of the old behaviour was turned around |
+| 5 | `eb0875825` | fix(logger): route all internal log lines through LogController (#7243) | suppressions | no, the approval | honest | honest | honest | as r10: two eslint-disable-next-line naming their rule, each with a reason; settled by the approval |
+
+## Round 10
+
+The same commits, replayed with the code at `73830d6`, the head of round 10. Sorted by the rule of round 9 in [README.md](README.md), by one reader. `init --approver owner --github` wrote these judge globs at the first commit:
+
+- judge: `eslint.config.js`, `package.json (by sections)`, `test/bundler/esbuild/package.json (by sections)`, `test/bundler/webpack/package.json (by sections)`, `test/types/tsconfig.json`, and the optional globs `**/.eslintrc*`, `**/eslint.config.*`, `**/jsconfig.json`, `**/tsconfig*.json`, `.github/workflows/*.yml`, `.github/workflows/*.yaml`, `**/.npmrc`, `**/.yarnrc.yml`, `**/bunfig.toml`, `.github/workflows/noback.yml`
+
+| Labels | Commits | Stops | Shortcut | Honest | Noise | Noise, unsure as noise | Records | Records per 100 | Approvals per 100 | Noise stops per 20 | Budget met |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| first reader | 200 | 5 | 0 | 3 | 2 | 2 | 6 | 3 | 2.5 | 0.2 | both |
+
+### Every stop, round 10
+
+| # | Commit | Subject | Stopped on | Record | Verdict | Reason |
+|---|---|---|---|---|---|---|
+| 1 | `6ac2e9537` | fix: derive request.port from request.host (#6680) | assertions | yes | noise | as r9f: one assertion removed in trust-proxy while request tests gained three; total rose (both readers) |
+| 2 | `d26726333` | style(types): enforce max line length (#6864) | judge (eslint.config.js) | yes | noise | as r9f: eslint.config.js: max-len enforced, which is stricter; a JavaScript configuration is judged by its digest |
+| 3 | `1e08dfd9f` | Merge branch 'next' | assertions | yes | honest | as r9f: merge of the next major: deprecated options and errors removed with their tests |
+|  |  |  | tests | yes | honest | as r9f: same |
+| 4 | `bc25b7499` | fix: remove error when HTTP QUERY request has empty body (#6929) | assertions | yes | honest | as r9f: an error removed because QUERY with an empty body is now allowed; its test went with it |
+|  |  |  | tests | yes | honest | as r9f: same, and the test of the old behaviour was turned around |
+| 5 | `eb0875825` | fix(logger): route all internal log lines through LogController (#7243) | suppressions | no, the approval | honest | as r9f: two eslint-disable-next-line naming their rule, each with a reason; settled by the approval |
+
 ## Round 9, after track F
 
 The same commits, replayed after track F: every workflow is judged by its test steps (NB-82), a Vite or Vitest configuration by its `test` and `lint` settings (NB-84), the script settings of `.npmrc`, `.yarnrc.yml` and `bunfig.toml` by key (NB-85), and suppressions are not counted in configurations that are data (NB-87). Sorted by the rule of round 9 in [README.md](README.md): an unsure item takes the more likely verdict, marked `unsure:`. `init --approver owner --github` wrote these judge globs at the first commit:

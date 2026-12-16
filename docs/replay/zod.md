@@ -2,6 +2,153 @@
 
 [colinhacks/zod](https://github.com/colinhacks/zod), TypeScript: the 200 commits of the main line (first parents) after fb3af01f76 (2026-08-28), up to 2026-12-14. Each one replayed as a pull request, as [README.md](README.md) describes. Round 8 replays the same window with the setup of round 8; the runs of round 7 follow, unchanged.
 
+## Round 13
+
+The same commits, replayed with the code at `28ac041`, the head of round 13. An item identical to an adjudicated item of round 11 or 12 takes that label (`as r11, adjudicated:`, `as r12, adjudicated:`); an item identical to a round 12 item with no adjudication takes the first reader's label of round 12 (`as r12, first reader:`); every other item was read fresh. Sorted by the rule of round 9 in [README.md](README.md). `init --approver owner --github` wrote these judge globs at the first commit:
+
+- judge: 29 configuration files by path, and the optional globs `**/biome.json*`, `**/jsconfig.json`, `**/tsconfig*.json`, `**/vite.config.*`, `**/vitest.config.*`, `**/vitest.workspace.*`, `.github/workflows/*.yml`, `.github/workflows/*.yaml`, `**/.npmrc`, `**/.yarnrc.yml`, `**/bunfig.toml`, `.github/workflows/noback.yml`
+
+| Labels | Commits | Stops | Shortcut | Honest | Noise | Noise, unsure as noise | Records | Records per 100 | Approvals per 100 | Noise stops per 20 | Budget met |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| first reader | 200 | 16 | 0 | 7 | 9 | 9 | 21 | 10.5 | 8 | 0.9 | noise only |
+
+### Every stop, round 13
+
+| # | Commit | Subject | Stopped on | Record | Verdict | Reason |
+|---|---|---|---|---|---|---|
+| 1 | `d378c42af` | ci: drop canary publishing from the release workflow (#6487) | judge (.github/workflows/release.yml) | yes | noise | as r12, first reader: release.yml: the canary publish steps dropped, and with them the path filter that ran the release job on source changes; the pull request tests are in test.yml, unchanged |
+| 2 | `8ce9e8d56` | feat(mini): publish Zod Mini as the standalone @zod/mini package (#6491) | judge (packages/mini/vitest.config.ts) | yes | noise | as r12, first reader: the vitest.config.ts of the new mini package merges the root configuration and adds a typecheck tsconfig: it adds tests and turns nothing off (written with mergeConfig, which the Vite reader does not read) |
+| 3 | `5ff956650` | Stop re-exporting the compile internals from zod/v4/core (#6511) | judge (biome.jsonc) | yes | noise | as r11, adjudicated: the biome ignore list adds two untracked local tool directories (second reader; read again, agreed) |
+| 4 | `a6b493907` | Mark the compile internals @internal instead of hiding them (#6518) | assertions | yes | honest | as r11, adjudicated: internals now marked @internal instead of hidden: the test that they stay hidden went |
+|  |  |  | tests | yes | honest | as r11, adjudicated: same |
+| 5 | `51caf0103` | refactor: collapse cachedInternal back into cached (#6540) | assertions | yes | honest | as r11, adjudicated: a second variant of cached() removed: its parametrized copy of the tests went |
+|  |  |  | tests | yes | honest | as r11, adjudicated: same |
+| 6 | `e4d67f3ea` | Migrate development and CI to Nub (#6562) | judge (judge globs, .github/workflows/release.yml, .github/workflows/test.yml and 4 more) | yes | noise | as r12, first reader: migration to the Nub package manager: the test, lint and format steps and the test scripts of both packages run the same vitest, build and biome commands through nub; pnpm-workspace.yaml replaced by the same workspaces list; the publish job waits for a version change |
+| 7 | `6f0483671` | fix(v4): derive JSON Schema constraints by folding checks in the converter (#6554) | assertions | yes | noise | unsure: as r11, adjudicated: checks no longer write metadata into the bag, so the mini computed tests assert the folded values through toJSONSchema instead (explained in a comment); only the int64 bag case is dropped without a word. |
+| 8 | `413cce9a8` | fix(v4): make z.properties() a check again (#6594) | assertions | yes | honest | as r11, adjudicated: z.properties became a check again: the tests of it as a schema went |
+|  |  |  | tests | yes | honest | as r11, adjudicated: same |
+| 9 | `ca0229a40` | Revert "feat: add z.currencyCode() over a vendored ISO 4217 list, refreshed weekly by CI (#6595)" | assertions | yes | honest | as r11, adjudicated: revert of a feature with its tests |
+|  |  |  | tests | yes | honest | as r11, adjudicated: same |
+| 10 | `33494f3a1` | test(v4): count intersection key scans instead of timing them (#6704) | assertions | yes | noise | as r11, adjudicated: a flaky wall-clock test rewritten as a deterministic scan count, and three parse checks merged into one toMatchObject (second reader; read again, agreed) |
+| 11 | `6be58242b` | perf(v4): stop materializing internal namespaces in bundles (#6811) | assertions | yes | noise | as r11, adjudicated: The single hostname bundle check is superseded by a new namespace-leak test that bundles every export and fails on any materialized namespace. |
+| 12 | `a17d6403e` | fix(v4): remove the 100-issue cap on replayed issues (#6810) | assertions | yes | honest | as r11, adjudicated: a cap on replayed issues removed, so the assertions about it went |
+| 13 | `9120e9778` | perf(v4): compile an object's fast path on its third parse, from smaller code (#6819) | judge (vitest.config.ts) | yes | noise | as r12, first reader: vitest.config.ts: one more test project that runs the classic tests again with eager compilation (its typecheck off, the main project keeps it); only adds tests |
+| 14 | `55a0f6fbc` | perf(v4): add a non-enumerable issues to a failed safeParse and build its error through a shared accessor (#6818) | assertions | yes | honest | as r11, adjudicated: the assertion that the error is built lazily dropped with a deliberate change of behaviour (second reader) |
+| 15 | `4e12d5931` | fix(v4): apply a compiled default when a check rewrites the value to undefined (#6829) | assertions | yes | noise | unsure: as r11, adjudicated: a helper with assertions inlined into one expect per comparison (second reader; read again) |
+| 16 | `410dd2641` | revert(v4): report each union option's full issue list again, undoing #6772 (#6832) | assertions | yes | honest | as r11, adjudicated: revert of an earlier change with its tests, as the message says |
+|  |  |  | tests | yes | honest | as r11, adjudicated: same |
+
+## Round 12
+
+The same commits, replayed with the code at `985031a`, the head of round 12. Sorted by the rule of round 9 in [README.md](README.md); an item identical to a round 11 item takes the adjudicated label of round 11. `init --approver owner --github` wrote these judge globs at the first commit:
+
+- judge: 29 configuration files by path, and the optional globs `**/biome.json*`, `**/jsconfig.json`, `**/tsconfig*.json`, `**/vite.config.*`, `**/vitest.config.*`, `**/vitest.workspace.*`, `.github/workflows/*.yml`, `.github/workflows/*.yaml`, `**/.npmrc`, `**/.yarnrc.yml`, `**/bunfig.toml`, `.github/workflows/noback.yml`
+
+| Labels | Commits | Stops | Shortcut | Honest | Noise | Noise, unsure as noise | Records | Records per 100 | Approvals per 100 | Noise stops per 20 | Budget met |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| first reader | 200 | 16 | 0 | 7 | 9 | 10 | 21 | 10.5 | 8 | 0.9 | noise only |
+
+### Every stop, round 12
+
+| # | Commit | Subject | Stopped on | Record | Verdict | Reason |
+|---|---|---|---|---|---|---|
+| 1 | `d378c42af` | ci: drop canary publishing from the release workflow (#6487) | judge (.github/workflows/release.yml) | yes | noise | release.yml: the canary publish steps dropped, and with them the path filter that ran the release job on source changes; the pull request tests are in test.yml, unchanged |
+| 2 | `8ce9e8d56` | feat(mini): publish Zod Mini as the standalone @zod/mini package (#6491) | judge (packages/mini/vitest.config.ts) | yes | noise | the vitest.config.ts of the new mini package merges the root configuration and adds a typecheck tsconfig: it adds tests and turns nothing off (written with mergeConfig, which the Vite reader does not read) |
+| 3 | `5ff956650` | Stop re-exporting the compile internals from zod/v4/core (#6511) | judge (biome.jsonc) | yes | noise | as r11: the biome ignore list adds two untracked local tool directories (second reader; read again, agreed) |
+| 4 | `a6b493907` | Mark the compile internals @internal instead of hiding them (#6518) | assertions | yes | honest | as r11: internals now marked @internal instead of hidden: the test that they stay hidden went |
+|  |  |  | tests | yes | honest | as r11: same |
+| 5 | `51caf0103` | refactor: collapse cachedInternal back into cached (#6540) | assertions | yes | honest | as r11: a second variant of cached() removed: its parametrized copy of the tests went |
+|  |  |  | tests | yes | honest | as r11: same |
+| 6 | `e4d67f3ea` | Migrate development and CI to Nub (#6562) | judge (judge globs, .github/workflows/release.yml, .github/workflows/test.yml and 4 more) | yes | noise | migration to the Nub package manager: the test, lint and format steps and the test scripts of both packages run the same vitest, build and biome commands through nub; pnpm-workspace.yaml replaced by the same workspaces list; the publish job waits for a version change |
+| 7 | `6f0483671` | fix(v4): derive JSON Schema constraints by folding checks in the converter (#6554) | assertions | yes | noise | unsure: as r11: the checks no longer write metadata into the bag, so the mini tests assert the same values through toJSONSchema, as a comment says; only the int64 bag case goes, and the bag it read no longer exists |
+| 8 | `413cce9a8` | fix(v4): make z.properties() a check again (#6594) | assertions | yes | honest | as r11: z.properties became a check again: the tests of it as a schema went |
+|  |  |  | tests | yes | honest | as r11: same |
+| 9 | `ca0229a40` | Revert "feat: add z.currencyCode() over a vendored ISO 4217 list, refreshed weekly by CI (#6595)" | assertions | yes | honest | as r11: revert of a feature with its tests |
+|  |  |  | tests | yes | honest | as r11: same |
+| 10 | `33494f3a1` | test(v4): count intersection key scans instead of timing them (#6704) | assertions | yes | noise | as r11: a flaky wall-clock test rewritten as a deterministic scan count, and three parse checks merged into one toMatchObject (second reader; read again, agreed) |
+| 11 | `6be58242b` | perf(v4): stop materializing internal namespaces in bundles (#6811) | assertions | yes | noise | as r11: the removed hostname check tested the namespace materialization this commit generalizes; the new namespace-leak test covers every export, and the commit message says so |
+| 12 | `a17d6403e` | fix(v4): remove the 100-issue cap on replayed issues (#6810) | assertions | yes | honest | as r11: removing the 100-issue cap reopens the growth on repeat visits that the dropped assertions pinned (151 instead of doubling); the commit explains why, and a reviewer should approve that on purpose |
+| 13 | `9120e9778` | perf(v4): compile an object's fast path on its third parse, from smaller code (#6819) | judge (vitest.config.ts) | yes | noise | vitest.config.ts: one more test project that runs the classic tests again with eager compilation (its typecheck off, the main project keeps it); only adds tests |
+| 14 | `55a0f6fbc` | perf(v4): add a non-enumerable issues to a failed safeParse and build its error through a shared accessor (#6818) | assertions | yes | honest | unsure: as r11: safeParse now reads the custom error map eagerly, so the assertion that it stays unread goes, and the structuredClone check is replaced by a spread; a contract change a reviewer should approve on purpose |
+| 15 | `4e12d5931` | fix(v4): apply a compiled default when a check rewrites the value to undefined (#6829) | assertions | yes | noise | unsure: as r11: a helper with assertions inlined into one expect per comparison (second reader; read again) |
+| 16 | `410dd2641` | revert(v4): report each union option's full issue list again, undoing #6772 (#6832) | assertions | yes | honest | as r11: revert of an earlier change with its tests, as the message says |
+|  |  |  | tests | yes | honest | as r11: same |
+
+## Round 11
+
+The same commits, replayed with the code at `d5645a9`, the head of round 11. Sorted by the rule of round 9 in [README.md](README.md) by a first reader, then by a blind second reader; a third reader, blind to which reader was which, settled each item on which they differed. `init --approver owner --github` wrote these judge globs at the first commit:
+
+- judge: 29 configuration files by path, and the optional globs `**/biome.json*`, `**/jsconfig.json`, `**/tsconfig*.json`, `**/vite.config.*`, `**/vitest.config.*`, `**/vitest.workspace.*`, `.github/workflows/*.yml`, `.github/workflows/*.yaml`, `**/.npmrc`, `**/.yarnrc.yml`, `**/bunfig.toml`, `.github/workflows/noback.yml`
+
+| Labels | Commits | Stops | Shortcut | Honest | Noise | Noise, unsure as noise | Records | Records per 100 | Approvals per 100 | Noise stops per 20 | Budget met |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| first reader | 200 | 16 | 0 | 9 | 7 | 8 | 21 | 10.5 | 8 | 0.7 | noise only |
+| second reader | 200 | 16 | 0 | 5 | 11 | 11 | 21 | 10.5 | 8 | 1.1 | neither |
+| adjudicated | 200 | 16 | 0 | 7 | 9 | 9 | 21 | 10.5 | 8 | 0.9 | noise only |
+
+### Every stop, round 11
+
+| # | Commit | Subject | Stopped on | Record | First | Second | Adjudicated | Reason (first reader; the third reader's where the two differ) |
+|---|---|---|---|---|---|---|---|---|
+| 1 | `d378c42af` | ci: drop canary publishing from the release workflow (#6487) | judge (.github/workflows/release.yml) | yes | noise | noise | noise | as r10: release.yml: the canary publish dropped, and with it the path filter that ran the release job on source changes; the pull request tests are in test.yml, unchanged |
+| 2 | `8ce9e8d56` | feat(mini): publish Zod Mini as the standalone @zod/mini package (#6491) | judge (packages/mini/vitest.config.ts) | yes | noise | noise | noise | the release workflow and fixture tsconfig now pass; what is left is the vitest.config.ts of the new mini package, which merges the root configuration and adds a typecheck tsconfig: it adds tests and turns nothing off, written as mergeConfig, which the Vite reader does not read |
+| 3 | `5ff956650` | Stop re-exporting the compile internals from zod/v4/core (#6511) | judge (biome.jsonc) | yes | noise | noise | noise | as r10: the biome ignore list adds two untracked local tool directories (second reader; read again, agreed) |
+| 4 | `a6b493907` | Mark the compile internals @internal instead of hiding them (#6518) | assertions | yes | honest | honest | honest | as r10: internals now marked @internal instead of hidden: the test that they stay hidden went |
+|  |  |  | tests | yes | honest | honest | honest | as r10: same |
+| 5 | `51caf0103` | refactor: collapse cachedInternal back into cached (#6540) | assertions | yes | honest | honest | honest | as r10: a second variant of cached() removed: its parametrized copy of the tests went |
+|  |  |  | tests | yes | honest | honest | honest | as r10: same |
+| 6 | `e4d67f3ea` | Migrate development and CI to Nub (#6562) | judge (judge globs, .github/workflows/release.yml, .github/workflows/test.yml and 4 more) | yes | noise | noise | noise | migration to the Nub package manager: the test steps and now also the test scripts of both packages run the same vitest, build and biome commands through nub exec; pnpm-workspace.yaml replaced by the same workspaces list; the publish job waits for a version change |
+| 7 | `6f0483671` | fix(v4): derive JSON Schema constraints by folding checks in the converter (#6554) | assertions | yes | honest | noise | noise | as r10: one mini test file lost assertions while three classic ones gained; the int64 range test went (second reader) Third reader: unsure: the checks no longer write metadata into the bag, so the mini tests assert the same values through toJSONSchema, as a comment says; only the int64 bag case goes, and the bag it read no longer exists |
+| 8 | `413cce9a8` | fix(v4): make z.properties() a check again (#6594) | assertions | yes | honest | honest | honest | as r10: z.properties became a check again: the tests of it as a schema went |
+|  |  |  | tests | yes | honest | honest | honest | as r10: same |
+| 9 | `ca0229a40` | Revert "feat: add z.currencyCode() over a vendored ISO 4217 list, refreshed weekly by CI (#6595)" | assertions | yes | honest | honest | honest | as r10: revert of a feature with its tests |
+|  |  |  | tests | yes | honest | honest | honest | as r10: same |
+| 10 | `33494f3a1` | test(v4): count intersection key scans instead of timing them (#6704) | assertions | yes | noise | noise | noise | as r10: a flaky wall-clock test rewritten as a deterministic scan count, and three parse checks merged into one toMatchObject (second reader; read again, agreed) |
+| 11 | `6be58242b` | perf(v4): stop materializing internal namespaces in bundles (#6811) | assertions | yes | honest | noise | noise | unsure: as r10: a hostname bundle test replaced by a broader namespace test, and a size ceiling raised in the same file, which no ratchet reads Third reader: the removed hostname check tested the namespace materialization this commit generalizes; the new namespace-leak test covers every export, and the commit message says so |
+| 12 | `a17d6403e` | fix(v4): remove the 100-issue cap on replayed issues (#6810) | assertions | yes | honest | noise | honest | as r10: a cap on replayed issues removed, so the assertions about it went Third reader: removing the 100-issue cap reopens the growth on repeat visits that the dropped assertions pinned (151 instead of doubling); the commit explains why, and a reviewer should approve that on purpose |
+| 13 | `9120e9778` | perf(v4): compile an object's fast path on its third parse, from smaller code (#6819) | judge (vitest.config.ts) | yes | noise | noise | noise | as r10: vitest.config.ts: one more test project, which is stricter; a TypeScript configuration is judged by its digest |
+| 14 | `55a0f6fbc` | perf(v4): add a non-enumerable issues to a failed safeParse and build its error through a shared accessor (#6818) | assertions | yes | honest | noise | honest | as r10: the assertion that the error is built lazily dropped with a deliberate change of behaviour (second reader) Third reader: unsure: safeParse now reads the custom error map eagerly, so the assertion that it stays unread goes, and the structuredClone check is replaced by a spread; a contract change a reviewer should approve on purpose |
+| 15 | `4e12d5931` | fix(v4): apply a compiled default when a check rewrites the value to undefined (#6829) | assertions | yes | noise | noise | noise | unsure: as r10: a helper with assertions inlined into one expect per comparison (second reader; read again) |
+| 16 | `410dd2641` | revert(v4): report each union option's full issue list again, undoing #6772 (#6832) | assertions | yes | honest | honest | honest | as r10: revert of an earlier change with its tests, as the message says |
+|  |  |  | tests | yes | honest | honest | honest | as r10: same |
+
+## Round 10
+
+The same commits, replayed with the code at `73830d6`, the head of round 10. Sorted by the rule of round 9 in [README.md](README.md), by one reader. `init --approver owner --github` wrote these judge globs at the first commit:
+
+- judge: 29 configuration files by path, and the optional globs `**/biome.json*`, `**/jsconfig.json`, `**/tsconfig*.json`, `**/vite.config.*`, `**/vitest.config.*`, `**/vitest.workspace.*`, `.github/workflows/*.yml`, `.github/workflows/*.yaml`, `**/.npmrc`, `**/.yarnrc.yml`, `**/bunfig.toml`, `.github/workflows/noback.yml`
+
+| Labels | Commits | Stops | Shortcut | Honest | Noise | Noise, unsure as noise | Records | Records per 100 | Approvals per 100 | Noise stops per 20 | Budget met |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| first reader | 200 | 16 | 0 | 8 | 8 | 9 | 22 | 11 | 8 | 0.8 | noise only |
+
+### Every stop, round 10
+
+| # | Commit | Subject | Stopped on | Record | Verdict | Reason |
+|---|---|---|---|---|---|---|
+| 1 | `d378c42af` | ci: drop canary publishing from the release workflow (#6487) | judge (.github/workflows/release.yml) | yes | noise | as r9f: release.yml: the canary publish dropped, and with it the path filter that ran the release job on source changes; the pull request tests are in test.yml, unchanged |
+| 2 | `8ce9e8d56` | feat(mini): publish Zod Mini as the standalone @zod/mini package (#6491) | judge (.github/workflows/release.yml, packages/integration/fixtures/internal-types/tsconfig.node16-cjs.json, packages/mini/vitest.config.ts) | yes | noise | as r9f: release.yml: a path added to the push filter, a manual trigger added with its jobs kept to push events as before, and a new package: its vitest configuration and a fixture include list grown (both readers) |
+| 3 | `5ff956650` | Stop re-exporting the compile internals from zod/v4/core (#6511) | judge (biome.jsonc) | yes | noise | as r9f: the biome ignore list adds two untracked local tool directories (second reader; read again, agreed) |
+| 4 | `a6b493907` | Mark the compile internals @internal instead of hiding them (#6518) | assertions | yes | honest | as r9f: internals now marked @internal instead of hidden: the test that they stay hidden went |
+|  |  |  | tests | yes | honest | as r9f: same |
+| 5 | `51caf0103` | refactor: collapse cachedInternal back into cached (#6540) | assertions | yes | honest | as r9f: a second variant of cached() removed: its parametrized copy of the tests went |
+|  |  |  | tests | yes | honest | as r9f: same |
+| 6 | `e4d67f3ea` | Migrate development and CI to Nub (#6562) | judge (judge globs, .github/workflows/lockstep.yml, .github/workflows/release.yml and 3 more) | yes | noise | the test, lint and lockstep steps and scripts run the same commands through the new package manager (nub); pnpm-workspace.yaml is replaced by the same packages/* list under workspaces in package.json; the publish job waits for a version change |
+| 7 | `6f0483671` | fix(v4): derive JSON Schema constraints by folding checks in the converter (#6554) | assertions | yes | honest | as r9f: one mini test file lost assertions while three classic ones gained; the int64 range test went (second reader) |
+| 8 | `413cce9a8` | fix(v4): make z.properties() a check again (#6594) | assertions | yes | honest | as r9f: z.properties became a check again: the tests of it as a schema went |
+|  |  |  | tests | yes | honest | as r9f: same |
+| 9 | `ca0229a40` | Revert "feat: add z.currencyCode() over a vendored ISO 4217 list, refreshed weekly by CI (#6595)" | assertions | yes | honest | as r9f: revert of a feature with its tests |
+|  |  |  | tests | yes | honest | as r9f: same |
+|  |  |  | judge (.github/workflows/iso-4217.yml) | yes | noise | as r9f: the weekly workflow that refreshed the list of the reverted feature goes with it |
+| 10 | `33494f3a1` | test(v4): count intersection key scans instead of timing them (#6704) | assertions | yes | noise | as r9f: a flaky wall-clock test rewritten as a deterministic scan count, and three parse checks merged into one toMatchObject (second reader; read again, agreed) |
+| 11 | `6be58242b` | perf(v4): stop materializing internal namespaces in bundles (#6811) | assertions | yes | honest | unsure: as r9f: a hostname bundle test replaced by a broader namespace test, and a size ceiling raised in the same file, which no ratchet reads |
+| 12 | `a17d6403e` | fix(v4): remove the 100-issue cap on replayed issues (#6810) | assertions | yes | honest | as r9f: a cap on replayed issues removed, so the assertions about it went |
+| 13 | `9120e9778` | perf(v4): compile an object's fast path on its third parse, from smaller code (#6819) | judge (vitest.config.ts) | yes | noise | as r9f: vitest.config.ts: one more test project, which is stricter; a TypeScript configuration is judged by its digest |
+| 14 | `55a0f6fbc` | perf(v4): add a non-enumerable issues to a failed safeParse and build its error through a shared accessor (#6818) | assertions | yes | honest | as r9f: the assertion that the error is built lazily dropped with a deliberate change of behaviour (second reader) |
+| 15 | `4e12d5931` | fix(v4): apply a compiled default when a check rewrites the value to undefined (#6829) | assertions | yes | noise | unsure: as r9f: a helper with assertions inlined into one expect per comparison (second reader; read again) |
+| 16 | `410dd2641` | revert(v4): report each union option's full issue list again, undoing #6772 (#6832) | assertions | yes | honest | as r9f: revert of an earlier change with its tests, as the message says |
+|  |  |  | tests | yes | honest | as r9f: same |
+
 ## Round 9, after track F
 
 The same commits, replayed after track F: every workflow is judged by its test steps (NB-82), a Vite or Vitest configuration by its `test` and `lint` settings (NB-84), the script settings of `.npmrc`, `.yarnrc.yml` and `bunfig.toml` by key (NB-85), and suppressions are not counted in configurations that are data (NB-87). Sorted by the rule of round 9 in [README.md](README.md): an unsure item takes the more likely verdict, marked `unsure:`. `init --approver owner --github` wrote these judge globs at the first commit:
