@@ -389,25 +389,32 @@ function runtimeVersion(read, value) {
   const text = read.text.replace(new RegExp(`\\$\\{\\{\\s*matrix\\.${read.axis.replace(/[-]/g, '\\$&')}${read.key === null ? '' : `\\.${read.key.replace(/[-]/g, '\\$&')}`}\\s*\\}\\}`, 'g'), String(item));
   return versionOf(text.trim());
 }
-// NB-178: a row that gives a runtime of the tests may go when the matrix still gives the same version,
-// or when the version is below the support floor of the change. `runtime` holds the reads of the job
-// and the floor of each runtime; the verdict is null when no read reaches the row.
+// NB-178: a row that gives a runtime of the tests may go when its version is below the support floor of
+// the change. 16 Dec 2026, final replay of round 13: rows moved from Python 3.14 to 3.15 (and 3.14t to
+// 3.15t) while 3.10 to 3.14 stayed, and Node 20 and 22 dropped beside 24 in a project with no engines
+// floor, stopped, though NB-117 and NB-145 passed both. A floor stated is what the row may not leave
+// untested: the row is lost when its version is at or above the floor and no value left gives that
+// version or an older one at or above the floor (the floor of the base when the change takes it out).
+// Otherwise NB-117 and NB-145 decide (the verdict is null), as they do when the project states no floor.
+// When the floor cannot be read at all, a row is lost unless the matrix still gives the same version. `runtime` holds the reads of the job and the
+// floor of each runtime; the verdict is null when no read reaches the row.
 function runtimeMayGo(row, before, after, runtime) {
   if (runtime === null || runtime.reads.length === 0) return null;
   const axis = /^axis (\S+) (.*)$/.exec(row);
   const entry = axis !== null ? JSON.parse(axis[2]) : row.startsWith('include ') ? before.include.find((item) => `include ${canon(item)}` === row) : undefined;
   if (entry === undefined) return null;
   const reads = runtime.reads.filter((read) => (axis !== null ? read.axis === axis[1] : read.key === null && isMap(entry) && Object.hasOwn(entry, read.axis)));
+  const left = (read) => [...(after.axes[read.axis] ?? []), ...after.include.filter((item) => isMap(item) && Object.hasOwn(item, read.axis)).map((item) => item[read.axis])]
+    .map((value) => runtimeVersion(read, value)).filter((version) => version !== null);
   const kept = (read) => {
     const version = runtimeVersion(read, axis !== null ? entry : entry[read.axis]);
     if (version === null) return null;
-    const floor = runtime.floor(read.kind)?.after ?? null;
-    if (floor !== null && compareVersions(version, floor) < 0) return true;
-    const values = axis !== null ? after.axes[axis[1]] ?? [] : after.include.filter((item) => isMap(item) && shapeOf(item).shape === shapeOf(entry).shape).map((item) => item[read.axis]);
-    return values.some((value) => {
-      const other = runtimeVersion(read, value);
-      return other !== null && compareVersions(other, version) === 0;
-    });
+    const floor = runtime.floor(read.kind);
+    if (floor === null) return left(read).some((other) => compareVersions(other, version) === 0) ? null : false;
+    const stated = floor.after ?? floor.before ?? null;
+    if (stated === null) return null;
+    if (compareVersions(version, stated) < 0) return true;
+    return left(read).some((other) => compareVersions(other, stated) >= 0 && compareVersions(other, version) <= 0) ? null : false;
   };
   const verdicts = reads.map(kept).filter((verdict) => verdict !== null);
   if (verdicts.length === 0) return null;
