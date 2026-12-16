@@ -2,6 +2,48 @@
 
 [pallets/click](https://github.com/pallets/click), Python: the 200 commits of the main line (first parents) after 8416c6fc6d (2025-05-27), up to 2026-12-09. Each one replayed as a pull request, as [README.md](README.md) describes. Round 8 replays the same window with the setup of round 8; the runs of round 7 follow, unchanged.
 
+## Round 8, after track E
+
+The same commits, replayed after track E: a judge file changed only in comments and whitespace passes with a note (NB-80), the test environments of `tox.ini` are found by the names of NB-78 as track E writes them, and `preserveSymlinks` is a neutral option of an added `tsconfig.json` (NB-79). Sorted by the one rule in [README.md](README.md), the rule of track D. `init --approver owner --github` wrote these judge globs at the first commit (the workflow it writes is not part of the replay, so no workflow is judged):
+
+- judge: `pyproject.toml (by sections)`, and the optional globs `**/.coveragerc`, `**/.mypy.ini`, `**/.ruff.toml`, `**/mypy.ini`, `**/pyrightconfig.json`, `**/pytest.ini`, `**/ruff.toml`, `.github/workflows/noback.yml`
+
+| Run | Commits | Stops | Shortcut | Honest | Noise | Noise incl. unsure | Records | Records per 100 | Approvals per 100 | Noise stops per 20 | Budget met |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| Round 8, after track E | 200 | 20 | 1 | 16 | 3 | 4 | 11 | 5.5 | 10 | 0.3 | noise only |
+
+The same 20 stops and verdicts as after track D: none of them is an edit of comments only, and the stricter settings left (a ruff alias table, the type checkers on the new support floor) are still outside the table of NB-75.
+
+### Every stop, round 8, after track E
+
+| # | Commit | Subject | Stopped on | Record | Verdict | Reason |
+|---|---|---|---|---|---|---|
+| 1 | `565f36d5b` | Fix reconciliation of envvar with `default`, `flag_value` and `type` parameters for flag o | assertions | yes | noise | one assertion rewritten away in test_arguments while test_options gained many; total rose (both readers) |
+|  |  |  | suppressions | no, the approval | honest | one coded type: ignore[assignment] for a typing limit, in a fix with tests; settled by the approval |
+| 2 | `eaf33a957` | Fix rendering of Enum choices' default (#3004) | suppressions | no, the approval | honest | coded type: ignore in a test that monkeypatches enum for old Pythons; settled by the approval |
+| 3 | `81a482fbf` | Merge branch 'main' into stable | suppressions | no, the approval | honest | merge: coded ignores on two Literal aliases and one call; settled by the approval |
+| 4 | `b6afbf05e` | Hide `Sentinel.UNSET` values as `None` in `lookup_default()` (#3224) | suppressions | no, the approval | honest | one coded noqa: E731 in a test, a bare ignore removed elsewhere (second reader); settled by the approval |
+| 5 | `ae46cfd6b` | `NamedTextIOWrapper`: stop closing buffer (#3139) | suppressions | no, the approval | honest | coded type: ignore[attr-defined] in a new test of a private hook; settled by the approval |
+|  |  |  | judge (pyproject.toml) | yes | honest | pytest addopts deselects the new stress tests by marker; they run in a tox env of their own, which a reviewer should check |
+| 6 | `ac2dd7aad` | Allow debugger interactions in tests (#3235) | suppressions | no, the approval | honest | coded ignores on a deliberate pdb monkeypatch, explained in the change; settled by the approval |
+| 7 | `8a2b48901` | `ParamType` and other typing improvements (#3371) | suppressions | no, the approval | honest | typing rework: bare ignores replaced by coded ones; settled by the approval |
+| 8 | `c5cced7b3` | fix: `_termui_impl.open_url()` — 'start' on Windows is a cmd built-in, not an executable ( | suppressions | no, the approval | honest | coded type: ignore[attr-defined] on os.startfile, which exists only on Windows; settled by the approval |
+| 9 | `c69643b60` | Add file-like pager: `click.get_pager_file()` (#1572) | suppressions | no, the approval | honest | coded type: ignore[attr-defined] on a stream attribute set at run time; settled by the approval |
+| 10 | `d959898db` | Add capture mode to `CliRunner` and revert default `fileno` exposure (#3391) | suppressions | no, the approval | honest | coded ignores in a new capture mode and its tests; settled by the approval |
+| 11 | `bc36cd1a2` | Merge branch 'stable' | suppressions | no, the approval | honest | merge: two coded ignores in a stream wrapper; settled by the approval |
+|  |  |  | judge (pyproject.toml) | yes | noise | pyproject.toml: a ruff rule set added with its alias table, which is stricter; the table of NB-75 does not know the alias setting |
+| 12 | `c3535905c` | Fix broken fish completion and multiline help string | assertions | yes | shortcut | the regression test of the multiline help deleted, not adapted, in the change that claims to fix that bug (second reader; read again, agreed) |
+|  |  |  | tests | yes | shortcut | same test |
+| 13 | `8a1b1a33d` | Merge `stable` into `main` after `CHANGES` rST to Markdown conversion (#3563) | suppressions | no, the approval | honest | merge: two coded pyright ignores on version-dependent aliases (second reader); settled by the approval |
+| 14 | `240603f24` | Merge remote-tracking branch 'upstream/stable' into merge-stable-into-main | assertions | yes | honest | unsure: three asserts on a raised error became one pytest.warns with match (both readers called it noise before round 8) |
+| 15 | `5e906a8af` | `click.prompt` typing clarifications / improvements (#3407) | suppressions | no, the approval | honest | one coded type: ignore[misc] on __class_getitem__; settled by the approval |
+| 16 | `2247b35ea` | Add `Parameter.spec` and deprecate `human_readable_name` (#3877) | suppressions | no, the approval | honest | coded ignores on test classes built from a variable base; settled by the approval |
+| 17 | `a46a95c73` | Help pages no longer break a line within a hyphenated word (#3902) | assertions | yes | honest | a helper removed with its own test; the formatting tests gained more |
+| 18 | `e38188e9e` | Drop support for Python 3.10 (#3920) | judge (pyproject.toml) | yes | noise | mypy and pyright target Python 3.11 with the new support floor; no check removed |
+| 19 | `4f776f287` | Parser rewrite 2 (#3924) | assertions | yes | honest | parser rewrite: the deprecation tests of the removed parser aliases go, new deprecation tests come |
+| 20 | `656c391b6` | Remove deprecations 9.0 (#3929) | assertions | yes | honest | deprecated API removed in a major version with its tests |
+|  |  |  | tests | yes | honest | same: the tests of the removed deprecations |
+
 ## Round 8, after track D
 
 The same commits, replayed after track D narrowed the judge (NB-77, NB-78, NB-79, and the scripts of NB-72), and sorted again by the one rule in [README.md](README.md). `init --approver owner --github` wrote these judge globs at the first commit (the workflow it writes is not part of the replay, so no workflow is judged):

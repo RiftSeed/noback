@@ -2,6 +2,30 @@
 
 [fastify/fastify](https://github.com/fastify/fastify), JavaScript and TypeScript: the 200 commits of the main line (first parents) after 848d240707 (2026-07-02), up to 2026-12-15. Each one replayed as a pull request, as [README.md](README.md) describes. Round 8 replays the same window with the setup of round 8; the runs of round 7 follow, unchanged.
 
+## Round 8, after track E
+
+The same commits, replayed after track E: a judge file changed only in comments and whitespace passes with a note (NB-80), the test environments of `tox.ini` are found by the names of NB-78 as track E writes them, and `preserveSymlinks` is a neutral option of an added `tsconfig.json` (NB-79). Sorted by the one rule in [README.md](README.md), the rule of track D. `init --approver owner --github` wrote these judge globs at the first commit (the workflow it writes is not part of the replay, so no workflow is judged):
+
+- judge: `eslint.config.js`, `test/types/tsconfig.json`, `package.json (by sections)`, `test/bundler/esbuild/package.json (by sections)`, `test/bundler/webpack/package.json (by sections)`, and the optional globs `**/.eslintrc*`, `**/eslint.config.*`, `**/jsconfig.json`, `**/tsconfig*.json`, `.github/workflows/noback.yml`
+
+| Run | Commits | Stops | Shortcut | Honest | Noise | Noise incl. unsure | Records | Records per 100 | Approvals per 100 | Noise stops per 20 | Budget met |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| Round 8, after track E | 200 | 5 | 0 | 3 | 2 | 2 | 6 | 3 | 2.5 | 0.2 | both |
+
+The same five stops as after track D. The stricter rule in `eslint.config.js` changes code, not a comment, so it is still judged by its digest.
+
+### Every stop, round 8, after track E
+
+| # | Commit | Subject | Stopped on | Record | Verdict | Reason |
+|---|---|---|---|---|---|---|
+| 1 | `6ac2e9537` | fix: derive request.port from request.host (#6680) | assertions | yes | noise | one assertion removed in trust-proxy while request tests gained three; total rose (both readers) |
+| 2 | `d26726333` | style(types): enforce max line length (#6864) | judge (eslint.config.js) | yes | noise | eslint.config.js: max-len enforced, which is stricter; a JavaScript configuration is judged by its digest |
+| 3 | `1e08dfd9f` | Merge branch 'next' | assertions | yes | honest | merge of the next major: deprecated options and errors removed with their tests |
+|  |  |  | tests | yes | honest | same |
+| 4 | `bc25b7499` | fix: remove error when HTTP QUERY request has empty body (#6929) | assertions | yes | honest | an error removed because QUERY with an empty body is now allowed; its test went with it |
+|  |  |  | tests | yes | honest | same, and the test of the old behaviour was turned around |
+| 5 | `eb0875825` | fix(logger): route all internal log lines through LogController (#7243) | suppressions | no, the approval | honest | two eslint-disable-next-line naming their rule, each with a reason; settled by the approval |
+
 ## Round 8, after track D
 
 The same commits, replayed after track D narrowed the judge (NB-77, NB-78, NB-79, and the scripts of NB-72), and sorted again by the one rule in [README.md](README.md). `init --approver owner --github` wrote these judge globs at the first commit (the workflow it writes is not part of the replay, so no workflow is judged):

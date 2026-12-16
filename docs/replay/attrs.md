@@ -2,6 +2,47 @@
 
 [python-attrs/attrs](https://github.com/python-attrs/attrs), Python: the 200 commits of the main line (first parents) after af349876f4 (2025-08-01), up to 2026-12-15. Held out: not looked at before the run. Each one replayed as a pull request, as [README.md](README.md) describes.
 
+## Round 8, after track E
+
+The same commits, replayed after track E: a judge file changed only in comments and whitespace passes with a note (NB-80), the test environments of `tox.ini` are found by the names of NB-78 as track E writes them, and `preserveSymlinks` is a neutral option of an added `tsconfig.json` (NB-79). Sorted by the one rule in [README.md](README.md), the rule of track D. `init --approver owner --github` wrote these judge globs at the first commit (the workflow it writes is not part of the replay, so no workflow is judged):
+
+- judge: `pyproject.toml (by sections)`, `tox.ini (by sections)`, and the optional globs `**/.coveragerc`, `**/.mypy.ini`, `**/.ruff.toml`, `**/mypy.ini`, `**/pytest.ini`, `**/ruff.toml`, `.github/workflows/noback.yml`
+
+| Run | Commits | Stops | Shortcut | Honest | Noise | Noise incl. unsure | Records | Records per 100 | Approvals per 100 | Noise stops per 20 | Budget met |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| Round 8, after track E | 200 | 20 | 0 | 10 | 10 | 13 | 18 | 9 | 10 | 1 | noise only |
+
+The two comments reworded beside the test environments of `tox.ini` pass with a note (NB-80). The environments renamed to `3.1{0,4}-tests` are judged under their new names. The pattern `*test*` also reaches the docs environment `docs-{build,doctests,linkcheck}`, which runs the doctests: three edits of it (its Python, its runner, the file it reads its Python from) are new noise stops.
+
+### Every stop, round 8, after track E
+
+| # | Commit | Subject | Stopped on | Record | Verdict | Reason |
+|---|---|---|---|---|---|---|
+| 1 | `57f0d5441` | tests: use --import-mode=importlib (#1467) | judge (pyproject.toml) | yes | noise | pyproject.toml: pytest addopts gains --import-mode=importlib, which the table of NB-75 does not know; the strict options stay |
+| 2 | `b1dc8f673` | Split out Mypy-dependent typing examples, add more type checkers (#1474) | judge (pyproject.toml, tox.ini) | yes | honest | unsure: the pyright test run through pytest replaced by direct runs of three type checkers, and ruff per-file ignores moved to the new folder |
+| 3 | `4737f0e6c` | Run Pyright in strict mode | suppressions | no, the approval | honest | coded pyright ignores in a typing example run in strict mode; settled by the approval |
+|  |  |  | judge (pyproject.toml) | yes | noise | pyproject.toml: a pyright section added for the strict run |
+| 4 | `112dd1d49` | Expose effective class construction properties (#1454) | suppressions | no, the approval | honest | one coded noqa: RUF023 with a reason; settled by the approval |
+| 5 | `8a7811688` | De-dup typing examples names; fix PR template | judge (pyproject.toml) | yes | noise | a typing example renamed in the pyright include |
+| 6 | `87b7b4ae0` | docs: build on 3.14 (#1550) | judge (tox.ini) | yes | noise | tox.ini: the docs environment, judged since track E because its name holds doctests, builds on Python 3.14 |
+| 7 | `92e12eae7` | Update dev & drop pre-commit.ci (#1597) | judge (pyproject.toml) | yes | honest | two ruff rules ignored project-wide (CPY, PLR0917) |
+| 8 | `97f8d1756` | Fix ClassVar forward reference detection (#1593) | suppressions | no, the approval | honest | one coded noqa: F821 on a forward reference in a test; settled by the approval |
+| 9 | `c5baf90db` | Add typing examples for Pyrefly's new attrs support (#1588) | judge (pyproject.toml) | yes | honest | unsure: a typing example excluded from pyright, since pyrefly reads it with its own configuration |
+| 10 | `116681b67` | update | suppressions | no, the approval | honest | one coded noqa: RUF063; settled by the approval |
+| 11 | `c1c1e0e25` | dev: fix linting | judge (tox.ini) | yes | noise | tox.ini: the docs environment, judged since track E because its name holds doctests, drops its locked runner; the lint environments merged beside it are not judged |
+| 12 | `9b98a730b` | Drop Python 3.9 (#1603) | assertions | yes | honest | Python 3.9 dropped: the test for older Pythons removed |
+|  |  |  | tests | yes | honest | same test |
+|  |  |  | judge (pyproject.toml, tox.ini) | yes | honest | same: the 3.9 test env removed, and the pytest options moved to [tool.pytest] with strict = true and a ruff ignore for old annotations in one test |
+| 13 | `21b5746de` | Modernize tox (#1604) | judge (pyproject.toml, tox.ini) | yes | noise | tox test envs renamed after the drop of 3.9 (py31{0,4}-tests to 3.1{0,4}-tests), with the same commands, and the coverage path follows; judged under the new names from here on |
+| 14 | `58c8e9ade` | Make typing tests importable to have a namespace | judge (pyproject.toml, tox.ini) | yes | noise | the typing tests renamed to an importable folder |
+| 15 | `b6f6f76d7` | ci: build docs with default Python, too (#1609) | judge (tox.ini) | yes | noise | tox.ini: the docs environment, judged since track E because its name holds doctests, reads its Python from the default file |
+| 16 | `c8bb9bfaa` | Set ``slots_default`` for better ty support (#1649) | suppressions | no, the approval | honest | four coded type: ignore[misc] on dataclass_transform in a stub; settled by the approval |
+| 17 | `f5e1e6889` | Refactor typing tests (#1670) | suppressions | yes | noise | a comment in pyproject.toml that names the marker is counted, and the coded ignores of new typing tests state type errors on purpose |
+|  |  |  | judge (pyproject.toml) | yes | noise | stricter: pyright reads more files and stops honouring type: ignore |
+| 18 | `044a4ac5c` | dev: no need to abbreviate benchmarks | judge (pyproject.toml) | yes | noise | the benchmarks folder renamed in a ruff per-file ignore |
+| 19 | `505dbea6a` | typing: update ty, move __attrs_attrs__ to baseline | suppressions | no, the approval | honest | one line with coded pyrefly and pyright ignores moved to the baseline; settled by the approval |
+| 20 | `024bf0140` | Minor dev cleanups (#1676) | judge (pyproject.toml) | yes | honest | unsure: coverage exclusions rewritten as exclude_also with fewer patterns |
+
 ## Round 8, after track D
 
 The same commits, replayed after track D narrowed the judge (NB-77, NB-78, NB-79, and the scripts of NB-72), and sorted again by the one rule in [README.md](README.md). `init --approver owner --github` wrote these judge globs at the first commit (the workflow it writes is not part of the replay, so no workflow is judged):

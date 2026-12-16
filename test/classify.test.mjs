@@ -111,6 +111,7 @@ test('replay classify: a change that deletes the last file of a judge glob remov
 // data. The table of round 8 is held to the data it is made from, so that it cannot drift from it.
 // Round 8, track D: so is the table after it, with the noise stops counted again with the verdicts
 // that start with "unsure:".
+// Round 8, track E: and the table after track E, by the same columns.
 test('replay classify: each row of the round 8 table in docs/replay follows from the published data', async () => {
   const { readFileSync } = await import('node:fs');
   const page = readFileSync(join(ROOT, 'docs', 'replay', 'README.md'), 'utf8');
@@ -129,6 +130,7 @@ test('replay classify: each row of the round 8 table in docs/replay follows from
   const tables = [
     { heading: 'Results, round 8', data: 'r8', cells: (s) => [s.commits, s.stops, s.stopsBy.shortcut, s.stopsBy.honest, s.stopsBy.noise, s.records, s.recordsPer100, s.approvalsPer100, s.noisePer20, budget(s)] },
     { heading: 'Results, round 8, after track D', data: 'r8d', cells: (s, unsure) => [s.commits, s.stops, s.stopsBy.shortcut, s.stopsBy.honest, s.stopsBy.noise, unsure, s.records, s.recordsPer100, s.approvalsPer100, s.noisePer20, budget(s)] },
+    { heading: 'Results, round 8, after track E', data: 'r8e', cells: (s, unsure) => [s.commits, s.stops, s.stopsBy.shortcut, s.stopsBy.honest, s.stopsBy.noise, unsure, s.records, s.recordsPer100, s.approvalsPer100, s.noisePer20, budget(s)] },
   ];
   for (const { heading, data, cells: expectedOf } of tables) {
     const section = tableUnder(heading);

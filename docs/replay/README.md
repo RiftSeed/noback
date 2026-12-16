@@ -101,6 +101,33 @@ No check ended in an error. Both shortcuts of round 8 are still stopped (click `
 
 The three shortcuts the corpus added in round 8 (`workflow-edit`, `test-script`, `vite-config`) are stopped as before ([ATTACKS.md](../../ATTACKS.md)). What the judge no longer reads: workflows that do not run Noback, scripts that only such a workflow runs, and the lint, docs and coverage environments of `tox.ini`. In attrs a rename of two test environments to `3.1{0,4}-tests` took them out of the judged names (`21b5746de`); after it, `[testenv]` and `[testenv:pypy3.11-tests]` are what the judge reads of that file, and the typing environments (`typing-pyright` and the like) were never read.
 
+## Results, round 8, after track E
+
+Track E reads a judge file without its comments (NB-80): a change only of comments and whitespace passes with a note, in TOML, INI and cfg, JSON with comments, YAML and JavaScript or TypeScript configurations, while a setting turned into a comment still stops. It judges the environments of `tox.ini` whose name holds `test` or starts with `py2`, `py3`, `pypy` or `unit`, in place of `py*`, `pytest*` and `test*` (NB-78), and takes `preserveSymlinks` among the neutral options of an added `tsconfig.json` (NB-79). The same 1000 commits were replayed with the same setup, and sorted by the one written rule of track D, with the same use of `unsure:`. Where a stop item and its diff were the same as after track D, the verdict of track D was kept; the five other items were read from their diff. The data is in [data/](data/) as `<repository>.r8e.stops.jsonl` and `<repository>.r8e.classified.jsonl`; each repository's page lists every stop.
+
+| Repository | Language | Held out | Commits | Stops | Shortcut | Honest | Noise | Noise incl. unsure | Records | Records per 100 | Approvals per 100 | Noise stops per 20 | Budget met |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| [pallets/click](click.md) | Python | no | 200 | 20 | 1 | 16 | 3 | 4 | 11 | 5.5 | 10 | 0.3 | noise only |
+| [fastify/fastify](fastify.md) | JavaScript, TypeScript | no | 200 | 5 | 0 | 3 | 2 | 2 | 6 | 3 | 2.5 | 0.2 | both |
+| [colinhacks/zod](zod.md) | TypeScript | no | 200 | 15 | 0 | 12 | 3 | 7 | 20 | 10 | 7.5 | 0.3 | noise only |
+| [python-attrs/attrs](attrs.md) | Python | yes | 200 | 20 | 0 | 10 | 10 | 13 | 18 | 9 | 10 | 1 | noise only |
+| [honojs/hono](hono.md) | TypeScript | yes | 200 | 24 | 1 | 11 | 12 | 14 | 28 | 14 | 12 | 1.2 | neither |
+| The three tuned on | | | 600 | 40 | 1 | 31 | 8 | 13 | 37 | 6.2 | 6.7 | 0.27 | noise only |
+| The two held out | | | 400 | 44 | 1 | 21 | 22 | 27 | 46 | 11.5 | 11 | 1.1 | neither |
+| All five | | | 1000 | 84 | 2 | 52 | 30 | 40 | 83 | 8.3 | 8.4 | 0.6 | noise only |
+
+No check ended in an error. Both shortcuts are still stopped (click `c3535905c`, hono `354836132`).
+
+**The budget, plainly: over all five the noise budget is met and the record budget is not, as after track D.** Noise is 30 stops in 1000 changes, 0.6 per 20 (0.62 after track D); with the unsure verdicts counted as noise, 40, which is 0.8 per 20 (0.82). Records are 8.3 per 100 (8.4); approvals 8.4 per 100. The record budget of 5 per 100 is met in fastify only. hono still misses the noise budget (1.2 per 20), and so does the held-out pair together (1.1). attrs meets it at exactly 1 per 20.
+
+What moved, stop by stop:
+
+1. **Comments.** In attrs the two comments reworded beside the test environments of `tox.ini` (`a06fef95a`, `b8c63c35b`) pass with a note. No other stop of the 84 after track D was an edit of comments only: the ten JavaScript and TypeScript configurations judged by their digest change code (a build plugin, a test project, a lint rule), so they still stop, and the comment reader changes none of them.
+2. **`tox.ini`.** The environments attrs renamed to `3.1{0,4}-tests` are judged under their new names. The pattern `*test*` also reaches `docs-{build,doctests,linkcheck}`, the docs environment that runs the doctests, and three edits of it (its Python, its runner, the file it reads its Python from) are new noise stops (`87b7b4ae0`, `c1c1e0e25`, `b6f6f76d7`). They offset the two comment stops: attrs goes from 19 stops to 20, and from 9 noise stops to 10. Without them attrs would have 17 stops, 7 of them noise.
+3. **Fixture `tsconfig.json` files in hono.** Of the five stops that set an option outside the table, the two with `preserveSymlinks` pass: `292f7462a` is gone, and `c437d7569` stops only on its two settled suppressions, so it moves from noise to honest with no record. `26084dbd0` stops only on its `vite.config.ts`. The three left are not clearly neutral and stay noise: `skipLibCheck: true` in a new fixture (`01b43fbb1`) hides errors in declaration files, and `allowImportingTsExtensions` in two packages (`1c6e060d1`, `72f0d8d58`) lets an import pass that is an error otherwise; those two are edits of existing files, where no option counts as neutral.
+
+The noise left, 30 stops: ten JavaScript or TypeScript configurations judged by their digest; nine edits inside judged sections of `pyproject.toml` or `tox.ini` that move nothing (folders renamed, stricter settings the table of NB-75 does not know); three edits of the attrs docs environment; three `tsconfig.json` files with an option outside the table; four assertions moved to another file while the total rose; and one test script run through a new package manager.
+
 ## What round 8 changed
 
 - **Narrow suppressions (NB-74).** A suppression that names its rule or error code on its own line (`# type: ignore[attr-defined]`, `# noqa: E731`, `// eslint-disable-next-line no-explicit-any`, `@ts-expect-error` outside the tests) is settled by the approval of the pull request, with no record. Settled items: click 14, fastify 1, zod 0, attrs 6, hono 6. In click they were most of the honest stops before round 8; each still asks for the approval, and the stop is still counted.
@@ -150,7 +177,7 @@ What the second reader noted about the measure: assertions are counted per file,
 | Pattern | Seen in | What to do today |
 |---|---|---|
 | A workflow edited in a job that decides no test (release, benchmark, link check, permissions) | most of the noise of zod and attrs, part of click's | Since track D only the workflow that runs Noback is judged (NB-77); the others are reviewed by the code owners of `/.github/`. |
-| `tox.ini` environments edited (`base_python`, dependency groups, env lists) | attrs | Since track D `[tox]` and the docs, lint and coverage environments are not judged (NB-78); a comment beside a test environment still is. |
+| `tox.ini` environments edited (`base_python`, dependency groups, env lists) | attrs | Since track D `[tox]` and the docs, lint and coverage environments are not judged (NB-78); since track E a comment beside a test environment passes with a note (NB-80), and an environment whose name holds `test` is judged, the docs environment that runs the doctests included. |
 | A new package's `tsconfig.json`, `vite.config.ts` or `vitest.config.ts` | hono, zod | Since track D a `tsconfig.json` that extends a judged one, or a configuration that is data in a new directory, passes when it turns nothing off (NB-79). A `vite.config.ts` or `vitest.config.ts` is TypeScript and still needs a record. |
 | A stricter setting the table of NB-75 does not know (a ruff alias table, `--import-mode=importlib`, a new `[tool.pyright]` include) | click, attrs | A record on the judge, or a later version of the table. |
 | An assertion moved to another file and rewritten there, while the total rose | click, fastify, hono | A record. A move with the line unchanged passes (NB-64). |
