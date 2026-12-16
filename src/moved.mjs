@@ -3,7 +3,7 @@
 // merge is not a slip, and the total still cannot get worse.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { listTrackedEntries, showAt } from './git.mjs';
+import { gitOrNull, listTrackedEntries, showAt } from './git.mjs';
 import { customTags, testedTags } from './gotags.mjs';
 import { liveSpans } from './live.mjs';
 import { identitiesIn } from './match.mjs';
@@ -13,7 +13,10 @@ const NONE = new Set();
 const trackedByRoot = new Map();
 
 // The listing is kept for one run. Each command starts by forgetting it.
-export const forgetTracked = () => trackedByRoot.clear();
+export const forgetTracked = () => {
+  trackedByRoot.clear();
+  copiesByRoot.clear();
+};
 
 export const hasFileKeys = (def) => Boolean(def.match) && def.type === 'counts';
 
@@ -134,8 +137,10 @@ function liveIdentities(key, better, text, was, placed, before) {
 export function lineMoves(root, name, def, commit, value, lock) {
   const moved = movedLines(root, name, def, commit, value, lock);
   const generated = generatedFiles(root, def, commit, value, lock);
-  const tagged = taggedLines(root, name, def, commit, value, lock).filter(({ file }) => !generated.some((item) => item.file === file));
-  const excused = [...generated, ...tagged];
+  const others = (list) => list.filter(({ file }) => !generated.some((item) => item.file === file));
+  const copied = others(copiedFiles(root, name, def, commit, value, lock));
+  const tagged = others(taggedLines(root, name, def, commit, value, lock)).filter(({ file }) => !copied.some((item) => item.file === file));
+  const excused = [...generated, ...copied, ...tagged];
   if (excused.length === 0) return moved;
   const excuse = { ...(moved?.excuse ?? {}) };
   for (const { file, count } of excused) excuse[file] = Math.min(own(excuse, file) + count, own(value, file) - own(lock, file));
@@ -188,6 +193,39 @@ function generatedFiles(root, def, commit, value, lock) {
     if (before !== null && generatedWhy(file, before) === null) return [];
     return [{ file, count: own(value, file) - own(lock, file), reason: `a generated file (${why}), not counted` }];
   });
+}
+
+// NB-170: Round 12, track M. 16 Dec 2026, replay of round 11: new adapter packages copied source files
+// whose originals stay, with the same suppressions and a skipped test. On a `counts` ratchet that may
+// only fall, a file the change adds that git finds copied from a file of the base (`--find-copies-harder`)
+// is excused the findings it repeats from that file, by their lines; a finding on a line the source
+// does not hold counts.
+const copiesByRoot = new Map();
+function copySources(root, commit) {
+  const key = `${root}\0${commit}`;
+  if (!copiesByRoot.has(key)) copiesByRoot.set(key, readCopies(root, commit));
+  return copiesByRoot.get(key);
+}
+function readCopies(root, commit) {
+  const text = gitOrNull(root, ['diff', '--name-status', '-z', '--find-copies-harder', '--diff-filter=C', commit, '--']) ?? '';
+  const fields = text.split('\0');
+  const sources = new Map();
+  for (let at = 0; at + 2 < fields.length; at += 3) if (fields[at].startsWith('C')) sources.set(fields[at + 2], fields[at + 1]);
+  return sources;
+}
+function copiedFiles(root, name, def, commit, value, lock) {
+  if (!hasFileKeys(def) || !commit || def.better !== 'lower') return [];
+  const added = Object.keys(value).filter((key) => own(value, key) > own(lock, key) && own(lock, key) === 0 && showAt(root, commit, key) === null);
+  if (added.length === 0) return [];
+  const sources = copySources(root, commit);
+  const copies = added.filter((key) => sources.has(key)).map((key) => ({ file: key, from: sources.get(key), now: readNow(root, key), was: showAt(root, commit, sources.get(key)) }))
+    .filter(({ now, was }) => now !== null && was !== null);
+  if (copies.length === 0) return [];
+  const gained = gainedLines(name, def, root, copies.map(({ now, was }) => [now, was]));
+  return copies.map(({ file, from }, index) => {
+    const count = Math.min(own(value, file) - gained[index].length, own(value, file) - own(lock, file));
+    return { file, count, reason: `copied from ${from}, ${count} found there too, not counted` };
+  }).filter(({ count }) => count > 0);
 }
 
 function movedLines(root, name, def, commit, value, lock) {
