@@ -95,6 +95,7 @@ test('NB-281 attack: a job whose tox environment tests, a benchmark that also ru
     ['a coverage action beside', DOCS('tox -e docs', '      - uses: codecov/codecov-action@v5\n'), DOCS(null), TOX_CONTEXT],
     ['a benchmark whose -run selects tests', BENCH('go test -run=TestTotal -bench=. ./...'), BENCH('go test -run=TestTotal -bench=. ./...').replace(/  benchmark:[\s\S]*$/, ''), null],
     ['a benchmark with no -run', BENCH('go test -bench=. ./...'), BENCH('go test -bench=. ./...').replace(/  benchmark:[\s\S]*$/, ''), null],
+    ['a fuzz run', BENCH('go test -run=^$ -bench=. -fuzz=FuzzParse ./...'), BENCH('go test -run=^$ -bench=. -fuzz=FuzzParse ./...').replace(/  benchmark:[\s\S]*$/, ''), null],
     ['a -run with a pattern', BENCH('go test -run=Test.* -bench=. ./...'), BENCH('go test -run=Test.* -bench=. ./...').replace(/  benchmark:[\s\S]*$/, ''), null],
   ]) {
     assert.match(loose(judge(from, to, context)), /removed/, what);

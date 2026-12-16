@@ -44,6 +44,8 @@ function benchOnly(words) {
   let run = null;
   let bench = false;
   for (let at = 2; at < words.length; at += 1) {
+    // Fuzzing fails on a crash, and a coverage profile may feed a gate: neither is a bare benchmark.
+    if (/^--?(?:fuzz|cover)/.test(words[at])) return false;
     const found = /^--?(run|bench)(?:=(.*))?$/.exec(words[at]);
     if (found === null) continue;
     const value = found[2] ?? words[at + 1];

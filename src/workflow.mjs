@@ -834,14 +834,13 @@ export function testStepsChange(before, after, context = null) {
   const gates = () => gatesChange(runsOf(before), runsOf(after), context?.coverage?.() ?? null, out);
   // NB-281: a job of the base that runs no check is out of the judge, as a job with no test step is.
   const quiet = before.judged.filter((id) => runsNoCheck(before.jobs[id], { withoutInstalls, toxCommands: quietTox(before.jobs[id], context) }));
-  if (quiet.length > 0) {
-    out.stricter.push(`${quiet.map((id) => `job ${id}`).join(', ')} ${quiet.length === 1 ? 'runs' : 'run'} no test, lint, type check or coverage, so ${quiet.length === 1 ? 'its' : 'their'} edit or removal is for the code owner`);
-    before = { ...before, judged: before.judged.filter((id) => !quiet.includes(id)) };
-  }
+  const touched = quiet.filter((id) => canon(before.jobs[id]) !== canon(after.jobs[id] ?? null));
+  if (touched.length > 0) out.stricter.push(`${touched.map((id) => `job ${id}`).join(', ')} ${touched.length === 1 ? 'runs' : 'run'} no test, lint, type check or coverage, so ${touched.length === 1 ? 'its' : 'their'} edit or removal is for the code owner`);
+  if (quiet.length > 0) before = { ...before, judged: before.judged.filter((id) => !quiet.includes(id)) };
   if (before.judged.length === 0) {
     prChecksDropped(before, after, out);
     gates();
-    if (after.judged.length > 0) out.stricter.push('test steps added');
+    if (after.judged.some((id) => !quiet.includes(id))) out.stricter.push('test steps added');
     return out;
   }
   // NB-154: a workflow that ran only on a schedule or by hand decided nothing about a change.
