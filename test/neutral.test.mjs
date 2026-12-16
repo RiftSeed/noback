@@ -182,7 +182,7 @@ test('NB-152 judge: a configuration deleted with every tracked file of its packa
   const gone = after(literal, { 'noback.json': config({ n }, { judge: ['tsconfig.json'] }) }, ['packages/a']);
   assert.equal(gone.run.status, 0, gone.run.stdout);
   assert.ok(notes(gone).includes('deleted with packages/a, every tracked file of which the change deletes, no record needed: packages/a/tsconfig.json'), notes(gone).join('\n'));
-  assert.ok(notes(gone).includes('removed from the judge globs with the directory each governed, deleted whole: packages/a/tsconfig.json'), notes(gone).join('\n'));
+  assert.ok(notes(gone).includes('removed from the judge globs with the files they named, deleted with their package or moved inline: packages/a/tsconfig.json'), notes(gone).join('\n'));
   const pattern = judged({ ...PACKAGE_FILES, 'packages/a/test/tsconfig.json': PACKAGE_TS }, ['**/tsconfig.json']);
   const nested = after(pattern, {}, ['packages/a']);
   assert.equal(nested.run.status, 0, nested.run.stdout);
@@ -208,4 +208,36 @@ test('NB-152 judge: a package deleted but one file, a folder with no manifest or
   const found = after(repo, { 'noback.json': config({ n }, { judge: ['tsconfig.json'] }) }, ['packages/a']);
   assert.equal(found.run.status, 1, found.run.stdout);
   assert.ok(loose(found).some((item) => item === 'judge: removed from the judge globs: packages/a/*.json'), loose(found).join('\n'));
+});
+
+// The data of the JSON file and of the block moved inline, without its `$schema`, which is no setting.
+const LINT_JSON = { $schema: './node_modules/oxlint/configuration_schema.json', plugins: ['typescript'], rules: { eqeqeq: 'error', 'no-console': ['warn', { allow: ['error'] }] }, ignorePatterns: ['dist/'] };
+const VITE_IMPORT = "import { defineConfig } from 'vite-plus';\nimport lintConfig from './.oxlintrc.json' with { type: 'json' };\nexport default defineConfig({\n  lint: lintConfig,\n  test: { include: ['src/**/*.test.ts'] },\n});\n";
+const inline = (lint) => `import { defineConfig } from 'vite-plus';\nexport default defineConfig({\n  lint: ${JSON.stringify(lint, null, 2).replace(/"([a-zA-Z]+)":/g, '$1:').replaceAll('"', "'")},\n  test: { include: ['src/**/*.test.ts'] },\n});\n`;
+
+test('NB-157 judge: a lint block moved from an imported JSON file into the vite.config with the same data passes with a note, and so does the JSON file deleted with it', () => {
+  const repo = judged({ 'vite.config.ts': VITE_IMPORT, '.oxlintrc.json': `${JSON.stringify(LINT_JSON, null, 2)}\n`, 'src/a.test.ts': 'export {};\n' }, ['vite.config.ts', '.oxlintrc.json']);
+  const data = Object.fromEntries(Object.entries(LINT_JSON).filter(([key]) => key !== '$schema'));
+  const moved = after(repo, { 'vite.config.ts': inline(data), 'noback.json': config({ n }, { judge: ['vite.config.ts'] }) }, ['.oxlintrc.json']);
+  assert.equal(moved.run.status, 0, moved.run.stdout);
+  assert.ok(notes(moved).includes('test and lint settings read the same, no record needed: vite.config.ts: lint moved from .oxlintrc.json into the file'), notes(moved).join('\n'));
+  assert.ok(notes(moved).includes('test and lint settings read the same, no record needed: .oxlintrc.json: lint moved into vite.config.ts with the same data'), notes(moved).join('\n'));
+  assert.ok(notes(moved).includes('removed from the judge globs with the files they named, deleted with their package or moved inline: .oxlintrc.json'), notes(moved).join('\n'));
+});
+
+test('NB-157 judge: a lint block moved inline with a rule turned off, with the test block changed beside it, or with an escape in a string stays a loosening, for both files', () => {
+  const repo = judged({ 'vite.config.ts': VITE_IMPORT, '.oxlintrc.json': `${JSON.stringify(LINT_JSON, null, 2)}\n`, 'src/a.test.ts': 'export {};\n' }, ['vite.config.ts', '.oxlintrc.json']);
+  const data = Object.fromEntries(Object.entries(LINT_JSON).filter(([key]) => key !== '$schema'));
+  for (const text of [
+    inline({ ...data, rules: { ...data.rules, eqeqeq: 'off' } }),
+    inline({ ...data, ignorePatterns: ['dist/', 'src/'] }),
+    inline(data).replace("include: ['src/**/*.test.ts']", "include: ['src/**/*.test.ts'], passWithNoTests: true"),
+    inline(data).replace("'dist/'", "'dis\\u0074/'"),
+  ]) {
+    const found = after(repo, { 'vite.config.ts': text, 'noback.json': config({ n }, { judge: ['vite.config.ts'] }) }, ['.oxlintrc.json']);
+    assert.equal(found.run.status, 1, `${text}\n${found.run.stdout}`);
+    const keys = loose(found).map((item) => item.split(':')[0] + ':' + item.split(':')[1]);
+    assert.ok(keys.includes('judge:vite.config.ts') && keys.includes('judge:.oxlintrc.json'), loose(found).join('\n'));
+    assert.ok(loose(found).includes('judge: removed from the judge globs: .oxlintrc.json'), loose(found).join('\n'));
+  }
 });
