@@ -1,0 +1,22 @@
+{
+  "at": "2026-12-16T05:17:57.114Z",
+  "by": "RiftSeed <noreply@riftseed.com>",
+  "covers": [
+    {
+      "digest": "1941f1222105099ac401f6a1190fc5e0fa56d80d643f062310145786048b3809",
+      "item": "judge:scripts/measure/titles.mjs",
+      "was": "d513509b4bfdecadf72d57020e5e7105844e9340d3914b6fa9bf9209692b523d"
+    }
+  ],
+  "from": null,
+  "id": "20261216-judge-b17de5fe",
+  "ratchet": null,
+  "refs": [],
+  "renews": null,
+  "repo": "39bb67ea19110bd916d62fc74ac98200c56e3c0f",
+  "to": null,
+  "until": null,
+  "values": null,
+  "version": 1,
+  "why": "The measure of requirement ids reads three digits, so NB-100 and up are counted. Written by an AI agent for the owner to confirm or undo."
+}

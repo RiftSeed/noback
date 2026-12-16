@@ -5,7 +5,8 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const CHILD = fileURLToPath(new URL('./titles-child.mjs', import.meta.url));
-const ID = /\bNB-\d{2}\b/g;
+// Round 9, track H: the identifiers reached NB-100, so an id has two or three digits.
+const ID = /\bNB-\d{2,3}\b/g;
 
 // NB-29: the titles come from the runner's registrations, not from the text of the files.
 // A child process keeps the hooks and the loaded test files out of this one.
