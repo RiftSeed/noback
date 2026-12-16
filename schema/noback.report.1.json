@@ -40,7 +40,8 @@
           "coverable": { "type": "boolean", "description": "False for a record of the base that was changed or deleted: nothing covers that." },
           "covered": { "type": "boolean" },
           "covered_by": { "type": ["string", "null"], "description": "The id of the record that covers it: the last one, when several decisions led there." },
-          "settled": { "type": "boolean", "description": "Since 0.2. Present, and true, when the approval of the pull request settles this lock loosening instead of a record (NB-74): narrow suppressions only, in mode review. covered is then true and covered_by null." },
+          "settled": { "type": "boolean", "description": "Since 0.2. Present, and true, when the approval of the pull request settles this loosening instead of a record, in mode review: a lock raised by narrow suppressions (NB-74) or by what the change says of its own files (NB-190), a new type-test file (NB-193), or a Vite configuration that Vitest reads (NB-194). covered is then true and covered_by null." },
+          "approvable": { "type": "string", "description": "Since 0.2. Present on a judge file whose change the approval of the pull request settles in mode review (NB-193, NB-194): what the approver is asked to confirm. In the other modes it takes a record." },
           "records": { "type": "array", "description": "The ids of the records that cover it, in the order of the decisions. One, unless a decision was taken more than once in the change.", "items": { "type": "string" } },
           "refused": {
             "type": "array",
@@ -104,19 +105,21 @@
     },
     "settled_by_approval": {
       "type": "array",
-      "description": "Since 0.2. The narrow suppressions of this change that the approval of the pull request settles, with no record (NB-74). Their ids, settled:<ratchet>, are in pending_approval until an approver approves.",
+      "description": "Since 0.2. What the approval of the pull request settles in this change, with no record: narrow suppressions (NB-74), what the change says of its own files (NB-190), and judge files (NB-193, NB-194). Their ids, settled:<ratchet> or settled:judge:<path>, are in pending_approval until an approver approves.",
       "items": {
         "type": "object",
         "required": ["id", "ratchet", "why", "from", "to", "lines"],
         "properties": {
           "id": { "type": "string" },
-          "ratchet": { "type": "string" },
+          "ratchet": { "type": ["string", "null"], "description": "Null for a judge file (NB-193, NB-194)." },
+          "key": { "type": "string", "description": "The loosening a judge file settled: judge:<path>." },
+          "asks": { "type": "array", "description": "What the approver is asked to confirm, one sentence each (NB-191). Absent for narrow suppressions only.", "items": { "type": "string" } },
           "why": { "type": "string" },
           "from": { "type": "object", "description": "The lock of the base, for the files that rose.", "additionalProperties": { "type": "integer" } },
           "to": { "type": "object", "description": "The lock of the change, for the same files.", "additionalProperties": { "type": "integer" } },
           "lines": {
             "type": "array",
-            "description": "The narrow findings the change added, at most five: the file, the line (null when it cannot be told) and its text.",
+            "description": "The findings the change added: the narrow ones, at most five; with what the change says of its own files, each of those lines too, at most fifty in all (NB-197). The file, the line (null when it cannot be told) and its text.",
             "items": { "type": "object", "required": ["file", "line", "text"], "properties": { "file": { "type": "string" }, "line": { "type": ["integer", "null"] }, "text": { "type": "string" } } }
           }
         }
@@ -221,6 +224,11 @@
           "type": "array",
           "description": "Present only where a finding moved between files that both stay (NB-50): the file it left, the file it reached, and how many.",
           "items": { "type": "object", "required": ["from", "to", "count"], "properties": { "from": { "type": "string" }, "to": { "type": "string" }, "count": { "type": "number" } } }
+        },
+        "excused": {
+          "type": "array",
+          "description": "Present only where a rise is excused by what a file is (NB-166, NB-169 to NB-171, NB-185): the file, how many, and why. `claim` is set when the excuse rests on what the change writes (NB-190): in mode review the approval of the pull request settles it, in the other modes it is not taken.",
+          "items": { "type": "object", "required": ["file", "count", "reason"], "properties": { "file": { "type": "string" }, "count": { "type": "number" }, "reason": { "type": "string" }, "claim": { "enum": ["generated", "copied", "checker", "typetest", "tagged"] }, "from": { "type": "string" }, "raises": { "type": "string" }, "said": { "type": "string" } } }
         },
         "moved": {
           "type": "object",

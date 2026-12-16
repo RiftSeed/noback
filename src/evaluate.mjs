@@ -17,13 +17,14 @@ import { lockEntry } from './state.mjs';
 import { checkValue, difference, isSame, lockValue, movedCounts, normalizeValue, worsening } from './values.mjs';
 
 // `commit` is where a moved line is read from before the change (NB-50): the base, or HEAD locally.
-export function evaluateRatchet(root, name, def, lockRaw, settled = [], commit = null) {
+// NB-190: `asserted` false (any mode but review) takes no excuse that rests on what the change writes.
+export function evaluateRatchet(root, name, def, lockRaw, settled = [], commit = null, asserted = true) {
   if (lockRaw === undefined) fail(`ratchet "${name}": no lock entry (run noback tighten)`);
   const lock = lockValue(def.type, lockRaw, name);
   const { value: measured, notSearched, linkedDirectories, idleGlobs } = measureDetailed(name, def, root, settled, { lockRaw, before: commit });
   const fileKeys = hasFileKeys(def);
   const gone = goneKeys(fileKeys, lock, root);
-  const lines = fileKeys ? lineMoves(root, name, def, commit, measured, lock) : null;
+  const lines = fileKeys ? lineMoves(root, name, def, commit, measured, lock, { asserted }) : null;
   const worse = worsening(def.type, def.better, measured, lock, gone, lines?.excuse ?? null);
   const changed = difference(def.type, measured, lock);
   return {
@@ -45,7 +46,8 @@ export function evaluateRatchet(root, name, def, lockRaw, settled = [], commit =
     idle_globs: idleGlobs,
     emptied: Boolean(def.run) && def.type !== 'number' && isEmpty(measured) && !isEmpty(lock),
     difference: changed,
-    verdict: worse.length > 0 ? 'slipped' : isBetter(def.type, measured, lock, changed) ? 'improved' : 'pass',
+    // NB-197: a rise that an excuse pays for is no improvement, whatever the total says.
+    verdict: worse.length > 0 ? 'slipped' : (lines?.excused ?? []).length === 0 && isBetter(def.type, measured, lock, changed) ? 'improved' : 'pass',
   };
 }
 
@@ -264,7 +266,7 @@ const inForce = (records, today) => records
 // NB-38: the text searches run first, since they run no code: nothing a command does to the tree
 // can reach them. Then the commands of the base, then those only the change holds, each group in
 // name order; the result goes back to name order, so the output does not show the difference.
-function measureInOrder(root, base, picks, before, commit) {
+function measureInOrder(root, base, picks, before, commit, review) {
   // A command is the base's when the base holds the ratchet with that very command: one the change
   // rewrote, with a record that covers the rewrite, is a command of the change.
   const inBase = (pick) => Boolean(base?.config) && Object.hasOwn(base.config.ratchets, pick.name) && base.config.ratchets[pick.name].run === pick.def.run;
@@ -275,7 +277,7 @@ function measureInOrder(root, base, picks, before, commit) {
   // working tree judges, and the lock it holds was written with the globs it has.
   const settledOf = (name, def) => globsOf(base?.config ? (Object.hasOwn(base.config.ratchets, name) ? base.config.ratchets[name] : null) : def);
   const done = ordered.map(({ name, def, lockRaw }) => {
-    const result = evaluateRatchet(root, name, def, lockRaw, settledOf(name, def), commit);
+    const result = evaluateRatchet(root, name, def, lockRaw, settledOf(name, def), commit, review);
     assertUnchanged(before, trackedState(root), name);
     return result;
   });
@@ -418,7 +420,9 @@ export function evaluate({ root, working, base, today, before, tight = false, ap
   const covered = settleNarrow(root, base, working, coverLoosenings(found, first.approved, working, root, base));
   // NB-50: locally, with no base, a moved line is read against HEAD.
   const picks = judgedRatchets(working, base, covered.loosenings);
-  const measured = measureInOrder(root, base, picks, before, base?.commit ?? headCommit(root));
+  // NB-190: an excuse the change claims for itself is taken in mode review only, where the approval settles it.
+  const review = (base?.config ?? working.config).approval.mode === 'review';
+  const measured = measureInOrder(root, base, picks, before, base?.commit ?? headCommit(root), review);
   const records = working.deviations.records.map((entry) => entry.record);
   // NB-34: a record whose end date is hollow covers nothing, like any other record that is not valid.
   const unreal = base ? unrealRenewals(root, base, working, first.approved) : [];

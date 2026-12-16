@@ -71,7 +71,10 @@ The rules are in noback.json, the values they are held to in noback.lock.json.
   noback tighten [--base <ref>]
       move the lock to what is measured now, when that is better; in mode review it
       also takes in narrow suppressions, which the approval of the pull request then
-      settles; it loosens nothing else; files git does not track are not measured;
+      settles, and so does what the change says of its own files (a new generated
+      file, a copy, a checker raised); a line moved between files, or a rise a file
+      generated at the base explains, is taken with a note; it loosens nothing else;
+      files git does not track are not measured;
       with --base, a line moved between files is read against the commit where
       the branch left that ref, so a move already committed is settled too
   noback deviate <ratchet> --why <text> [--until YYYY-MM-DD] [--refs a,b]

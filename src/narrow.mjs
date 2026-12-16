@@ -17,6 +17,7 @@ import { lockEntry } from './state.mjs';
 const EMPTY = Buffer.alloc(0);
 // The lines shown to the person who approves, at most this many for one ratchet.
 export const SHOWN_LINES = 5;
+const CLAIMED_LINES = 50;
 const LINE_WIDTH = 160;
 
 export const hasNarrow = (def) => hasFileKeys(def) && def.better === 'lower' && typeof def.match.narrow === 'string';
@@ -77,31 +78,83 @@ export function narrowTighten(root, name, def, since, worse) {
   return narrowRise(root, name, def, since, keys) === null ? null : 'narrow';
 }
 
-// A lock entry raised by the change, from the base to the change, that only takes narrow findings:
-// the definition is the base's and the change keeps it, the base is in mode review, and no key of
-// the lock goes past what is measured now, so it leaves no room for a later finding that names nothing.
+// NB-190: what the approver is asked to confirm, one sentence per kind of claim, each file with its count.
+const plural = (count, name) => `${count} ${count === 1 && name.endsWith('s') ? name.slice(0, -1) : name}`;
+const CLAIMS = [
+  ['generated', 'the change says these files are generated'],
+  ['copied', 'the change says these files are copies of files that stay'],
+  ['checker', 'the change raises a checker and appends the coded suppressions its new version asks for'],
+  ['typetest', 'the change says these files are type tests that mypy checks for unused ignores'],
+  ['tagged', 'the change says a test step passes the build tags of these files'],
+];
+function asksOf(name, claimed) {
+  return CLAIMS.flatMap(([kind, text]) => {
+    const items = claimed.filter((item) => item.claim === kind);
+    if (items.length === 0) return [];
+    const detail = (item) => (item.from ? ` of ${item.from}` : item.raises ? `, ${item.raises}` : item.said ? `, ${item.said}` : '');
+    return [`${text}: ${items.map((item) => `${item.file}${detail(item)} (${plural(item.count, name)})`).join(', ')}`];
+  });
+}
+
+// Per file, how many findings the change claims for itself.
+function claimedBy(claimed) {
+  const out = {};
+  for (const { file, count } of claimed) out[file] = own(out, file) + count;
+  return out;
+}
+
+// A lock entry raised by the change, from the base to the change, that only takes narrow findings or
+// findings the change claims for itself (NB-190): the definition is the base's and the change keeps it,
+// the base is in mode review, and no key of the lock goes past what is measured now, so it leaves no room
+// for a later finding that names nothing.
 function settledStep(root, base, working, name) {
   const def = Object.hasOwn(base.config.ratchets, name) ? base.config.ratchets[name] : null;
   const mine = Object.hasOwn(working.config.ratchets, name) ? working.config.ratchets[name] : null;
-  if (def === null || mine === null || !hasNarrow(def) || !deepEqual(def, { ...mine, why: def.why, refs: def.refs })) return null;
+  if (def === null || mine === null || !hasFileKeys(def) || def.better !== 'lower' || !deepEqual(def, { ...mine, why: def.why, refs: def.refs })) return null;
   const [held, next] = [lockEntry(base.lock, name), lockEntry(working.lock, name)];
   if (held === undefined || next === undefined || checkValue(def.type, held) !== null || checkValue(def.type, next) !== null) return null;
   const [was, now] = [normalizeValue(def.type, held, name), normalizeValue(def.type, next, name)];
-  const lines = lineMoves(root, name, def, base.commit, now, was);
+  const lines = lineMoves(root, name, def, base.commit, now, was, { asserted: false });
   const keys = worseKeys(worsening(def.type, def.better, now, was, goneKeys(true, was, root), lines?.excuse ?? null));
   if (keys === null || keys.length === 0) return null;
-  const rise = narrowRise(root, name, def, base.commit, keys);
-  if (rise === null || keys.some((key) => own(now, key) > own(rise.measured, key))) return null;
-  return { ratchet: name, why: def.why, from: pick(was, keys), to: pick(now, keys), lines: rise.lines };
+  const claims = claimedBy(lines?.claimed ?? []);
+  const rise = (key) => own(now, key) - own(was, key) - own(lines?.excuse ?? {}, key);
+  const claimedKeys = keys.filter((key) => own(claims, key) >= rise(key));
+  const rest = keys.filter((key) => !claimedKeys.includes(key));
+  const narrow = rest.length === 0 ? { measured: {}, lines: [] } : narrowRise(root, name, def, base.commit, rest);
+  if (narrow === null) return null;
+  const counted = countsIn(name, def, root, claimedKeys.map((key) => readNow(root, key)));
+  const measured = { ...narrow.measured, ...Object.fromEntries(claimedKeys.map((key, index) => [key, counted[index]])) };
+  if (keys.some((key) => own(now, key) > own(measured, key))) return null;
+  const used = (lines?.claimed ?? []).filter((item) => claimedKeys.includes(item.file));
+  const shown = claimedKeys.length === 0 ? [] : gainedOf(root, name, def, base.commit, claimedKeys);
+  const asks = asksOf(name, used);
+  // NB-197: every line the change claims for itself is shown and annotated, up to CLAIMED_LINES.
+  return { ratchet: name, why: def.why, from: pick(was, keys), to: pick(now, keys), lines: [...shown.slice(0, CLAIMED_LINES), ...narrow.lines].slice(0, shown.length > 0 ? CLAIMED_LINES : SHOWN_LINES), ...(asks.length > 0 ? { asks } : {}) };
 }
 
-// The lock loosenings no record covers that the approval of the pull request settles, marked as
-// covered, and what each one accepted.
+// The findings `keys` gained since `commit`, as lines a person can read.
+function gainedOf(root, name, def, commit, keys) {
+  const cut = (text) => (text.length > LINE_WIDTH ? `${text.slice(0, LINE_WIDTH - 3)}...` : text);
+  const gained = gainedLines(name, def, root, keys.map((key) => [readNow(root, key), showAt(root, commit, key) ?? EMPTY]));
+  return keys.flatMap((key, index) => gained[index].map(({ line, text }) => ({ file: key, line, text: cut(text) })));
+}
+
+// NB-194: a judge file whose change the approval settles: the key and the sentence the approver confirms.
+const settledJudge = (item) => ({ ratchet: null, key: item.key, why: item.approvable, from: {}, to: {}, lines: [], asks: [item.approvable] });
+
+// The lock loosenings no record covers that the approval of the pull request settles (NB-74, NB-190),
+// and the judge files whose change it settles (NB-193, NB-194), marked as covered, and what each one accepted.
 export function settleNarrow(root, base, working, loosenings) {
   if (base?.config?.approval.mode !== 'review') return { loosenings, settled: [] };
   const settled = [];
   const marked = loosenings.map((item) => {
-    if (item.covered || !item.coverable || item.refused.length > 0 || !item.key.startsWith('lock:')) return item;
+    if (item.covered || !item.coverable || item.refused.length > 0) return item;
+    if (typeof item.approvable === 'string') {
+      settled.push({ id: `settled:${item.key}`, ...settledJudge(item) });
+      return { ...item, covered: true, settled: true };
+    }
+    if (!item.key.startsWith('lock:')) return item;
     const step = settledStep(root, base, working, item.key.slice('lock:'.length));
     if (step === null) return item;
     settled.push({ id: `settled:${step.ratchet}`, ...step });

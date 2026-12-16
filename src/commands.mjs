@@ -96,7 +96,9 @@ export function tightenOne(root, name, def, lockRaw, measured, since = headCommi
   if (lockRaw === undefined) return { kept: measured, line: `locked ${esc(name)} at its measured value`, worse: false };
   const lock = lockValue(def.type, lockRaw, name);
   // NB-50: a line moved since then is no step back, and the lock takes the values per file.
-  const lines = hasFileKeys(def) ? lineMoves(root, name, def, since, measured, lock) : null;
+  // NB-190: what the change claims for itself (a new generated file, a copy, a checker raised) is taken in
+  // mode review only, where the approval of the pull request settles it; elsewhere it is left to a record.
+  const lines = hasFileKeys(def) ? lineMoves(root, name, def, since, measured, lock, { asserted: review }) : null;
   const worse = worsening(def.type, def.better, measured, lock, goneKeys(hasFileKeys(def), lock, root), lines?.excuse ?? null);
   // NB-74: in mode review a rise of narrow suppressions only takes the lock, and the check then waits
   // for the approval of the pull request, which settles it with no record.
@@ -110,6 +112,9 @@ export function tightenOne(root, name, def, lockRaw, measured, since = headCommi
   }
   // NB-40: "tightened" only when the lock moved.
   if (isSame(measured, lock)) return { kept: measured, line: `unchanged ${esc(name)}`, worse: false };
+  if ((lines?.excused ?? []).some((item) => item.claim !== undefined)) {
+    return { kept: measured, line: `raised ${esc(name)}: ${brief(def.type, lock, true)} → ${brief(def.type, measured, true)}, as the change says of its own files: the approval of the pull request settles it, with no record`, worse: false };
+  }
   const fileKeys = hasFileKeys(def);
   return { kept: measured, line: `tightened ${esc(name)}: ${brief(def.type, lock, fileKeys)} → ${brief(def.type, measured, fileKeys)}`, worse: false };
 }

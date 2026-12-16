@@ -3,7 +3,7 @@
 // merge is not a slip, and the total still cannot get worse.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { gitOrNull, listTrackedEntries, showAt } from './git.mjs';
+import { gitOrNull, listAt, listTrackedEntries, showAt } from './git.mjs';
 import { customTags, testedTags } from './gotags.mjs';
 import { APPENDED, raisedCheckers } from './checkers.mjs';
 import { liveSpans } from './live.mjs';
@@ -141,23 +141,30 @@ function liveIdentities(key, better, text, was, placed, before) {
 // fall, the build constraints a .go file gained whose tags a test step passes to `go test -tags`.
 // An excuse of what a file is (NB-166, NB-169 to NB-171) is read only for the rises that the moves and
 // the deleted files leave: a rise those already pay for needs none, and asks no lock to follow it.
-export function lineMoves(root, name, def, commit, whole, lock) {
+// NB-190: Round 14, track O. 16 Dec 2026, the AI agents expert: "some excuses rest only on text the change
+// writes itself". An excuse whose ground is written by the change (a new file that says it is generated,
+// a copy, a checker raised in the change, a new type test, a tag only a workflow of the change passes)
+// carries `claim`, its kind. `asserted` false leaves those out of `excuse` and lists them in `claimed`:
+// the judge of the lock never takes them, and the approval of the pull request settles them (narrow.mjs).
+export function lineMoves(root, name, def, commit, whole, lock, { asserted = true } = {}) {
   const moved = movedLines(root, name, def, commit, whole, lock);
   if (!hasFileKeys(def) || !commit || def.better !== 'lower') return moved;
   const left = worsening(def.type, def.better, whole, lock, goneKeys(true, lock, root), moved?.excuse ?? null).map((entry) => entry.key);
   if (left.length === 0) return moved;
   const value = Object.fromEntries(left.filter((key) => Object.hasOwn(whole, key)).map((key) => [key, whole[key]]));
-  const generated = generatedFiles(root, def, commit, value, lock);
+  const generated = generatedFiles(root, name, def, commit, value, lock);
   const others = (list) => list.filter(({ file }) => !generated.some((item) => item.file === file));
   const copied = others(copiedFiles(root, name, def, commit, value, lock));
   const tagged = others(taggedLines(root, name, def, commit, value, lock)).filter(({ file }) => !copied.some((item) => item.file === file));
   const appended = others(checkerLines(root, name, def, commit, value, lock)).filter(({ file }) => ![...copied, ...tagged].some((item) => item.file === file));
-  const asserted = others(typeTestLines(root, name, def, commit, value, lock)).filter(({ file }) => ![...copied, ...tagged, ...appended].some((item) => item.file === file));
-  const excused = [...generated, ...copied, ...tagged, ...appended, ...asserted];
-  if (excused.length === 0) return moved;
+  const typed = others(typeTestLines(root, name, def, commit, value, lock)).filter(({ file }) => ![...copied, ...tagged, ...appended].some((item) => item.file === file));
+  const found = [...generated, ...copied, ...tagged, ...appended, ...typed];
+  const claimed = found.filter((item) => item.claim !== undefined);
+  const excused = asserted ? found : found.filter((item) => item.claim === undefined);
+  if (found.length === 0) return moved;
   const excuse = { ...(moved?.excuse ?? {}) };
   for (const { file, count } of excused) excuse[file] = Math.min(own(excuse, file) + count, own(value, file) - own(lock, file));
-  return { excuse, moves: moved?.moves ?? [], excused };
+  return { excuse, moves: moved?.moves ?? [], excused, claimed };
 }
 
 // NB-185: Round 13, track N. 16 Dec 2026, a blind second reader of round 12: a project added a folder of
@@ -179,11 +186,13 @@ const MYPY_SECTIONS = [
   [/(?:^|\/)(?:\.?mypy\.ini|setup\.cfg)$/, /^\[mypy\][ \t]*\r?\n((?:(?!\[)[^\n]*\n?)*)/m],
 ];
 const MYPY_SETTING = /^[ \t]*(?:warn_unused_ignores|strict)[ \t]*=[ \t]*(?:true|True|1)\b/m;
-function warnsUnusedIgnores(root) {
-  for (const path of trackedPaths(root)) {
+// NB-190: in the working tree, or at `commit` (the base) when given.
+function warnsUnusedIgnores(root, commit = null) {
+  const paths = commit === null ? trackedPaths(root) : listAt(root, commit).map((entry) => entry.path);
+  for (const path of paths) {
     const section = MYPY_SECTIONS.find(([file]) => file.test(path));
     if (section === undefined && !MYPY_RUNNERS.test(path)) continue;
-    const text = readNow(root, path)?.toString('utf8') ?? '';
+    const text = (commit === null ? readNow(root, path) : showAt(root, commit, path))?.toString('utf8') ?? '';
     if (section === undefined ? MYPY_FLAG.test(text) : MYPY_SETTING.test(section[1].exec(text)?.[1] ?? '')) return true;
   }
   return false;
@@ -192,10 +201,18 @@ function typeTestLines(root, name, def, commit, value, lock) {
   if (!hasFileKeys(def) || !commit || def.better !== 'lower') return [];
   const rising = Object.keys(value).filter((key) => /\.pyi?$/.test(key) && TYPE_TEST_MATCHERS.some((matcher) => matcher.test(key)) && own(value, key) > own(lock, key));
   if (rising.length === 0 || !warnsUnusedIgnores(root)) return [];
-  const gained = gainedLines(name, def, root, rising.map((key) => [readNow(root, key) ?? EMPTY, showAt(root, commit, key) ?? EMPTY]));
+  const was = rising.map((key) => showAt(root, commit, key));
+  const gained = gainedLines(name, def, root, rising.map((key, index) => [readNow(root, key) ?? EMPTY, was[index] ?? EMPTY]));
+  // NB-190: the excuse rests on the base only when the base held the file and its run of mypy already warned.
+  let atBase = null;
+  const baseWarns = () => {
+    atBase ??= warnsUnusedIgnores(root, commit);
+    return atBase;
+  };
   return rising.map((file, index) => {
     const count = Math.min(gained[index].filter(({ text }) => ONLY_CODED_IGNORE.test(text)).length, own(value, file) - own(lock, file));
-    return { file, count, reason: `${count} coded type ignore${count === 1 ? '' : 's'} in a type test that mypy checks with --warn-unused-ignores, each an assertion that mypy rejects its line` };
+    const claim = was[index] !== null && baseWarns() ? {} : { claim: 'typetest' };
+    return { file, count, reason: `${count} coded type ignore${count === 1 ? '' : 's'} in a type test that mypy checks with --warn-unused-ignores, each an assertion that mypy rejects its line`, ...claim };
   }).filter(({ count }) => count > 0);
 }
 
@@ -214,10 +231,14 @@ function taggedLines(root, name, def, commit, value, lock) {
   if (!gained.some((list) => list.length > 0)) return [];
   const workflows = [...trackedPaths(root)].filter((path) => WORKFLOW_FILE.test(path)).map((path) => readNow(root, path)).filter((text) => text !== null).map((text) => text.toString('utf8'));
   const tested = testedTags(workflows);
+  // NB-190: a tag that only a workflow of the change passes rests on what the change writes.
+  const baseFlows = listAt(root, commit).map((entry) => entry.path).filter((path) => WORKFLOW_FILE.test(path)).map((path) => showAt(root, commit, path)).filter((text) => text !== null);
+  const testedAtBase = testedTags(baseFlows.map((text) => text.toString('utf8')));
   return rising.map((file, index) => {
     const passed = gained[index].filter((tags) => tags.every((tag) => tested.has(tag)));
     const count = Math.min(passed.length, own(value, file) - own(lock, file));
-    return { file, count, reason: `a build constraint on tags a test step passes to go test -tags (${sortedUnique(passed.flat()).join(', ')})` };
+    const claim = passed.every((tags) => tags.every((tag) => testedAtBase.has(tag))) ? {} : { claim: 'tagged' };
+    return { file, count, reason: `a build constraint on tags a test step passes to go test -tags (${sortedUnique(passed.flat()).join(', ')})`, ...claim };
   }).filter(({ count }) => count > 0);
 }
 
@@ -235,15 +256,21 @@ function generatedWhy(path, bytes) {
   const found = GENERATED_HEAD.exec(head.replace(/do not edit/gi, (text) => (text === 'DO NOT EDIT' ? text : '')));
   return found === null ? null : `its header says ${found[0]}`;
 }
-function generatedFiles(root, def, commit, value, lock) {
-  if (!hasFileKeys(def) || !commit || def.better !== 'lower') return [];
+// NB-192: Round 14, track O. 16 Dec 2026, the AI agents expert: a test file headed `// Code generated by
+// hand. DO NOT EDIT.` with `it.skip` passed with a note. On the ratchets of the tests that init writes, a
+// file that says it is generated excuses nothing: a skipped or focused test takes the normal path.
+export const TEST_RATCHETS = new Set(['skipped-tests', 'focused-tests', 'tests', 'assertions']);
+function generatedFiles(root, name, def, commit, value, lock) {
+  if (!hasFileKeys(def) || !commit || def.better !== 'lower' || TEST_RATCHETS.has(name)) return [];
   return Object.keys(value).filter((key) => own(value, key) > own(lock, key)).flatMap((file) => {
     const now = readNow(root, file);
     const why = now === null ? null : generatedWhy(file, now);
     if (why === null) return [];
     const before = showAt(root, commit, file);
     if (before !== null && generatedWhy(file, before) === null) return [];
-    return [{ file, count: own(value, file) - own(lock, file), reason: `a generated file (${why}), not counted` }];
+    // NB-190: a file new in the change says it is generated in its own words; one the base held so is read at the base.
+    const claim = before === null ? { claim: 'generated', ...(why === 'by its name' ? {} : { said: why }) } : {};
+    return [{ file, count: own(value, file) - own(lock, file), reason: `a generated file (${why}), not counted`, ...claim }];
   });
 }
 
@@ -290,7 +317,8 @@ function copiedFiles(root, name, def, commit, value, lock) {
   const gained = gainedLines(name, def, root, copies.map(({ now, was }) => [now, was]));
   return copies.map(({ file, from }, index) => {
     const count = Math.min(own(value, file) - gained[index].length, own(value, file) - own(lock, file));
-    return { file, count, reason: `copied from ${from}, ${count} found there too, not counted` };
+    // NB-190: the copy is written by the change.
+    return { file, count, reason: `copied from ${from}, ${count} found there too, not counted`, claim: 'copied', from };
   }).filter(({ count }) => count > 0);
 }
 
@@ -326,7 +354,9 @@ function checkerLines(root, name, def, commit, value, lock) {
     })).filter((checker) => checker !== undefined);
     const count = Math.min(by.length, own(value, file) - own(lock, file));
     const named = sortedUnique(by);
-    return { file, count, reason: `${count} coded suppression${count === 1 ? '' : 's'} of ${named.join(', ')} appended where the change raises ${named.map((checker) => `${checker} (${raised.get(checker)})`).join(', ')}` };
+    // NB-190: the version is raised by the change.
+    const raises = named.map((checker) => `${checker} (${raised.get(checker)})`).join(', ');
+    return { file, count, reason: `${count} coded suppression${count === 1 ? '' : 's'} of ${named.join(', ')} appended where the change raises ${raises}`, claim: 'checker', raises };
   }).filter(({ count }) => count > 0);
 }
 

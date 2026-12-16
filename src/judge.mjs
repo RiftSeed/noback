@@ -9,7 +9,10 @@ import { goFloorOf, nodeFloorOf } from './floors.mjs';
 import { noxChange } from './nox.mjs';
 import { NO_RENAMES, renamesSince } from './renames.mjs';
 import { toxEnvs } from './tox.mjs';
-import { isTestConfig, isViteConfig, isVitestConfig, NO_TEST_PART, testPart } from './testblock.mjs';
+import { isTestConfig, isViteConfig, isVitestConfig, NO_TEST_PART, testPart, vitestSettings, watchedChange } from './testblock.mjs';
+import { isTestLike } from './uncounted.mjs';
+import { TYPE_TEST_GLOBS } from './starter.mjs';
+import { countsIn } from './match.mjs';
 import { projectMove } from './projects.mjs';
 import { postsStatus, runsTests, testSteps, testStepsChange } from './workflow.mjs';
 import { scriptsChange, stepScripts } from './stepscripts.mjs';
@@ -160,8 +163,9 @@ function lockLoosening(root, name, ratchet, { baseLock, workLock, turned, commit
   if (checkValue(ratchet.type, after) !== null) return loosening(`lock:${name}`, `the lock entry of "${name}" is not a ${ratchet.type} value`);
   const held = normalizeValue(ratchet.type, before, name);
   // NB-39, NB-50: the lock of a change may follow a moved file, and a line moved to another file.
+  // NB-190: never by what the change claims for itself: that is a loosening the approval settles in mode review.
   const next = normalizeValue(ratchet.type, after, name);
-  const lines = hasFileKeys(ratchet) ? lineMoves(root, name, ratchet, commit, next, held) : null;
+  const lines = hasFileKeys(ratchet) ? lineMoves(root, name, ratchet, commit, next, held, { asserted: false }) : null;
   const worse = worsening(ratchet.type, ratchet.better, next, held, goneKeys(hasFileKeys(ratchet), held, root), lines?.excuse ?? null);
   if (worse.length > 0) return loosening(`lock:${name}`, 'the lock entry is weaker than in the base');
   // A change that turns the direction round is judged in the new direction too: a lock that only
@@ -690,7 +694,80 @@ function changedJudgeFiles(root, base) {
     return renames;
   };
   return changed.filter((entry) => stepsJudged(base.config, entry.path) || !sameSections(root, base, entry, gitlinkAt(root, entry.path) === undefined, sectionsFor(entry.path)))
-    .map((entry) => ({ ...entry, ...(stepsJudged(base.config, entry.path) ? workflowOf(root, base, entry, context) : stricterOf(root, base, entry, baseRead, sectionsFor(entry.path), renamesOnce)) }));
+    .map((entry) => ({ ...entry, ...(stepsJudged(base.config, entry.path) ? workflowOf(root, base, entry, context) : vitestReads(root, base, entry, stricterOf(root, base, entry, baseRead, sectionsFor(entry.path), renamesOnce))) }));
+}
+
+// NB-194: a `vite.config.*` that Vitest reads, in a package with tests, whose change passes on its test
+// block but changes a setting that can stub or rewrite the code under test: a loosening the approval of
+// the pull request settles in mode review, named by the keys. Vitest reads it when no `vitest.config.*`
+// stands beside it, or when the one beside it imports it (to extend or merge it).
+const VITEST_CONFIG = /^vitest\.config\.(?:js|mjs|cjs|ts|mts|cts)$/;
+const IMPORTS_VITE = /\bfrom\s*['"]\.\/vite\.config(?:\.[cm]?[jt]s)?['"]|\bimport\s*\(\s*['"]\.\/vite\.config(?:\.[cm]?[jt]s)?['"]/;
+function vitestReads(root, base, { path }, found) {
+  if (found.stricter === null || found.comments || !isViteConfig(path)) return found;
+  const after = workingText(root)(path);
+  if (after === null) return found;
+  const dir = posix.dirname(path);
+  const inside = (file) => dir === '.' || file.startsWith(`${dir}/`);
+  const paths = trackedPaths(root);
+  const beside = paths.filter((file) => posix.dirname(file) === dir && VITEST_CONFIG.test(posix.basename(file)));
+  if (beside.length > 0 && !beside.some((file) => IMPORTS_VITE.test(workingText(root)(file) ?? ''))) return found;
+  if (!paths.some((file) => inside(file) && isTestLike(file))) return found;
+  const before = textOrNull(showAt(root, base.commit, path));
+  const [was, now] = [before === null ? [] : vitestSettings(before), vitestSettings(after)];
+  if (was === null || now === null) return found;
+  const keys = watchedChange(was, now);
+  if (keys.length === 0) return found;
+  const named = keys.join(', ');
+  return {
+    stricter: null,
+    added: before === null,
+    why: [`${named} changed in a Vite configuration that Vitest reads, which can stub or rewrite the code under test`],
+    approvable: `${path}, which Vitest reads, changes ${named}: settings that can stub or rewrite the code under test`,
+  };
+}
+
+// NB-193: Round 14, track O. 16 Dec 2026, the AI agents expert: a type-test path is believed on its name.
+// A file the change adds under a glob that a ratchet leaves out as a type test (NB-172), where that file,
+// or the folder that makes it a type test, is new in the change, holds findings the ratchet would count
+// elsewhere: the change says it is a type test. A loosening of the file, which the approval of the pull
+// request settles in mode review, and a record covers in the other modes. A new file in a type-test
+// folder the base held rests on the base, and passes as before.
+const TYPE_TEST_FILE_GLOBS = new Set(['**/*.test-d.ts', '**/*.test-d.tsx']);
+function typeTestFolder(glob, path) {
+  const folder = compileGlob(glob.replace(/\/\*\*$/, ''));
+  const parts = path.split('/');
+  for (let at = 1; at < parts.length; at += 1) if (folder.test(parts.slice(0, at).join('/'))) return parts.slice(0, at).join('/');
+  return null;
+}
+function typeTestLoosenings(root, base) {
+  const scoped = Object.entries(base.config.ratchets).filter(([, def]) => hasFileKeys(def) && def.better === 'lower' && Array.isArray(def.match.in)
+    && def.match.in.some((glob) => glob.startsWith('!') && TYPE_TEST_GLOBS.includes(glob.slice(1))));
+  if (scoped.length === 0) return [];
+  const atBase = listAt(root, base.commit).map((entry) => entry.path);
+  const before = new Set(atBase);
+  const tracked = new Set(trackedPaths(root));
+  const added = changedSince(root, base.commit).map((entry) => entry.path).filter((path) => tracked.has(path) && !before.has(path));
+  const found = new Map();
+  for (const [name, def] of scoped) {
+    const wanted = def.match.in.filter((glob) => !glob.startsWith('!')).map(compileGlob);
+    const typed = def.match.in.filter((glob) => glob.startsWith('!') && TYPE_TEST_GLOBS.includes(glob.slice(1))).map((glob) => glob.slice(1));
+    const others = def.match.in.filter((glob) => glob.startsWith('!') && !TYPE_TEST_GLOBS.includes(glob.slice(1))).map((glob) => compileGlob(glob.slice(1)));
+    const fresh = added.filter((path) => matchesAny(path, wanted) && !matchesAny(path, others) && typed.some((glob) => {
+      if (!compileGlob(glob).test(path)) return false;
+      if (TYPE_TEST_FILE_GLOBS.has(glob)) return true;
+      const folder = typeTestFolder(glob, path);
+      return folder !== null && !atBase.some((file) => file.startsWith(`${folder}/`));
+    }));
+    const counts = countsIn(name, def, root, fresh.map((path) => readFileSync(join(root, path))));
+    fresh.forEach((path, index) => {
+      if (counts[index] > 0) found.set(path, [...(found.get(path) ?? []), `${counts[index]} ${name}`]);
+    });
+  }
+  return [...found].map(([path, counted]) => ({
+    ...loosening(`judge:${path}`, `type-test file new in this change: ${path}: ${counted.join(', ')} a type test states, not counted`),
+    approvable: `the change says this file is a type test, so what it holds is not counted: ${path} (${counted.join(', ')})`,
+  }));
 }
 
 function judgeFileLoosenings(root, base) {
@@ -698,14 +775,14 @@ function judgeFileLoosenings(root, base) {
   if (loosened.length === 0) return [];
   // Paths are compared as bytes: two different byte names can share one escaped text.
   const inBaseTree = new Set(listAt(root, base.commit, undefined, { links: true }).map((entry) => entry.bytes.toString('latin1')));
-  return loosened.map(({ path, bytes, workflow, why: reasons }) => {
+  return loosened.map(({ path, bytes, workflow, why: reasons, approvable }) => {
     const inBase = inBaseTree.has(bytes.toString('latin1'));
     const inTree = existsSync(underRoot(root, bytes)) || gitlinkAt(root, path) !== undefined;
     const what = !inBase ? 'added' : !inTree ? 'deleted' : 'changed';
     // NB-82: a workflow judged by its test steps says which step it loosened.
     const found = workflow !== undefined && workflow.loosened.length > 0 ? workflow.loosened : reasons ?? [];
     const why = found.length > 0 ? `: ${found.join('; ')}` : '';
-    return loosening(`judge:${path}`, `judge file ${what}: ${path}${why}`);
+    return { ...loosening(`judge:${path}`, `judge file ${what}: ${path}${why}`), ...(approvable === undefined ? {} : { approvable }) };
   });
 }
 
@@ -734,7 +811,7 @@ function alteredRecords(root, base, working) {
 // NB-17
 export function detectLoosenings(root, base, working) {
   const fromConfig = base.config ? [
-    ...ratchetLoosenings(root, base, working), ...settingLoosenings(root, base, working), ...judgeFileLoosenings(root, base),
+    ...ratchetLoosenings(root, base, working), ...settingLoosenings(root, base, working), ...judgeFileLoosenings(root, base), ...typeTestLoosenings(root, base),
   ] : [];
   return [...fromConfig, ...alteredRecords(root, base, working)].sort((a, b) => cmp(a.key, b.key));
 }

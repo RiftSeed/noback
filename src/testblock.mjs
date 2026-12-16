@@ -110,12 +110,14 @@ function readObject(tokens, at, found, imports) {
         found.blocks.push(`${key}: ${judgedValue(tokens, i + 2, stop, imports)}`);
         if (found.data !== undefined) found.data.push([key, dataOf(tokens, i + 2, stop, imports)]);
       }
+      if (found.watched !== undefined && Object.hasOwn(WATCHED, key)) found.watched.push(...watchedOf(tokens, key, i + 2, stop));
       i = stop + 1;
     } else {
       // A shorthand, a method, a getter: fine for any other key, unsure for a judged one.
       const stop = valueEnd(tokens, i);
       const accessor = ['get', 'set', 'async'].includes(key) && JUDGED_KEYS.includes(keyName(tokens[i + 1]) ?? '');
       if (JUDGED_KEYS.includes(key) || accessor) unsure();
+      if (found.watched !== undefined && (Object.hasOwn(WATCHED, key) || Object.hasOwn(WATCHED, keyName(tokens[i + 1]) ?? ''))) found.watched.push([key, textOf(tokens, i, stop)]);
       i = stop + 1;
     }
   }
@@ -205,6 +207,75 @@ export function testPart(text) {
 }
 
 export const NO_TEST_PART = JSON.stringify({ refs: [], blocks: [] });
+
+// NB-194: Round 14, track O. 16 Dec 2026, the AI agents expert: a `vite.config.*` that Vitest reads was
+// judged by its test block only, so an alias that maps the module under test to a stub, or a plugin
+// that rewrites it, passed. The settings of such a file that can stub or rewrite the code under test,
+// each as a label and the text of its value: `plugins`, `define`, `esbuild`, `oxc`, and `alias` of
+// `resolve` and `deps` of `server`. A `resolve` or `server` that is no object written in place is read whole.
+const WATCHED = { plugins: null, define: null, esbuild: null, oxc: null, resolve: 'alias', server: 'deps' };
+const textOf = (tokens, from, to) => tokens.slice(from, to).map((token) => token.text).join(' ');
+function watchedOf(tokens, key, at, stop) {
+  const inner = WATCHED[key];
+  const whole = [[key, textOf(tokens, at, stop)]];
+  if (inner === null || tokens[at]?.text !== '{' || closing(tokens, at) !== stop - 1) return whole;
+  const out = [];
+  for (let i = at + 1; i < stop - 1;) {
+    const name = keyName(tokens[i]);
+    if (name === null || tokens[i + 1]?.text !== ':') return whole;
+    const end = valueEnd(tokens, i + 2);
+    if (name === inner) out.push([`${key}.${inner}`, textOf(tokens, i + 2, end)]);
+    i = end + 1;
+  }
+  return out;
+}
+
+const DECLARES = new Set(['const', 'let', 'var', 'function', 'class']);
+// Whether the token at `at` belongs to an import statement: from `import` to its module string.
+function insideImport(tokens, at) {
+  for (let i = at; i >= 0; i -= 1) {
+    if (tokens[i].text === 'import') return true;
+    if (tokens[i].kind === 'string' && i < at) return false;
+    if (tokens[i].text === ';' || ['const', 'let', 'var', 'function', 'class', 'export'].includes(tokens[i].text)) return false;
+  }
+  return false;
+}
+
+// NB-194: the watched settings of a Vite configuration, as label and text, or null when the reader is unsure.
+export function vitestSettings(text) {
+  const tokens = text === null ? null : scriptTokens(text);
+  if (tokens === null) return null;
+  try {
+    const starts = [];
+    for (let i = 0; i < tokens.length; i += 1) {
+      if (tokens[i].text === 'export' && tokens[i + 1]?.text === 'default') starts.push(i + 2);
+      if (tokens[i].text === 'module' && tokens[i + 1]?.text === '.' && tokens[i + 2]?.text === 'exports' && tokens[i + 3]?.text === '=') starts.push(i + 4);
+    }
+    if (starts.length !== 1) return null;
+    const found = { refs: [], blocks: [], watched: [] };
+    readExpression(tokens, starts[0], found, importsOf(tokens));
+    // A watched value that reads a name the file declares is read with the code that declares it.
+    const declared = new Set(tokens.filter((token, i) => token.kind === 'word' && DECLARES.has(tokens[i - 1]?.text)).map((token) => token.text));
+    const reads = found.watched.some(([, text]) => text.split(' ').some((word) => declared.has(word)));
+    const code = tokens.filter((token, i) => i < starts[0] - 2 && !insideImport(tokens, i)).map((token) => token.text).join(' ');
+    return reads ? [...found.watched, ['the code the file declares', code]] : found.watched;
+  } catch (error) {
+    if (error instanceof Unsure) return null;
+    throw error;
+  }
+}
+
+// NB-194: the labels whose values differ between two readings (a missing file reads as none).
+export function watchedChange(before, after) {
+  const group = (pairs) => {
+    const out = new Map();
+    for (const [label, text] of pairs) out.set(label, [...(out.get(label) ?? []), text]);
+    return out;
+  };
+  const [was, now] = [group(before), group(after)];
+  const labels = [...new Set([...was.keys(), ...now.keys()])].sort();
+  return labels.filter((label) => JSON.stringify([...(was.get(label) ?? [])].sort()) !== JSON.stringify([...(now.get(label) ?? [])].sort()));
+}
 
 // NB-157: the merged configurations and, for each judged key, its data (`{ value }`, `{ module }` with
 // the quoted module name, or null), or null when the reader is unsure.

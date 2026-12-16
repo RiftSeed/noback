@@ -56,12 +56,12 @@ test('NB-130 init: a vite.config that Vitest reads is named as judged by its tes
     'src/a.js': 'export const a = 1;\n', 'src/a.test.js': JS_TEST,
   });
   assert.doesNotMatch(plain.out, /no configuration of a linter/);
-  assert.match(plain.out, /^ {2}vite\.config\.ts {3}read by Vitest: a change to its test or lint settings needs a record, any other change passes with a note$/m);
+  assert.match(plain.out, /^ {2}vite\.config\.ts {3}read by Vitest: a change to its test or lint settings needs a record, one to its aliases, plugins, define or transforms an approval \(a record outside mode review\), any other change passes with a note$/m);
   const withTest = init({
     'package.json': '{"name":"a","devDependencies":{"vitest":"^3.0.0"}}\n',
     'vite.config.ts': "export default {\n  test: { include: ['src/**/*.test.js'] },\n};\n",
     'src/a.js': 'export const a = 1;\n', 'src/a.test.js': JS_TEST,
   });
   assert.doesNotMatch(withTest.out, /version bump included/);
-  assert.match(withTest.out, /^ {2}vite\.config\.ts {3}read by Vitest: a change to its test or lint settings needs a record, any other change passes with a note$/m);
+  assert.match(withTest.out, /^ {2}vite\.config\.ts {3}read by Vitest: a change to its test or lint settings needs a record, one to its aliases, plugins, define or transforms an approval \(a record outside mode review\), any other change passes with a note$/m);
 });

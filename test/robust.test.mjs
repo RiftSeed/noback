@@ -232,11 +232,13 @@ test('NB-95 tighten: a warning when files git does not track reach the globs of 
   assert.doesNotMatch(cli(repo, ['tighten']).stdout, /warning/);
 });
 
-test('NB-40 messages: --help says tighten raises the lock only for narrow suppressions in mode review, and never loosens anything else', () => {
+// Round 14, track O (NB-190): the help names what the change says of its own files beside narrow suppressions.
+test('NB-40 messages: --help says tighten raises the lock only for narrow suppressions and what the change says of its own files in mode review, and never loosens anything else', () => {
   const { stdout } = cli(tmp(), ['--help']);
   const block = stdout.slice(stdout.indexOf('  noback tighten'), stdout.indexOf('  noback deviate <ratchet>'));
   assert.doesNotMatch(block, /it never loosens;/);
-  assert.match(block, /in mode review it\s+also takes in narrow suppressions, which the approval of the pull request then\s+settles; it loosens nothing else/);
+  assert.match(block, /in mode review it\s+also takes in narrow suppressions, which the approval of the pull request then\s+settles, and so does what the change says of its own files/);
+  assert.match(block, /it loosens nothing else/);
   assert.match(stdout, /noback init --signed --key <public key>/);
 });
 

@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { raisedCheckers } from '../src/checkers.mjs';
-import { cli, commitAll, git, makeRepo, write } from './helpers.mjs';
+import { approvedBy, cli, commitAll, git, makeRepo, write } from './helpers.mjs';
 
 const PRECOMMIT = (ruff, mypy) => `repos:\n- repo: https://github.com/astral-sh/ruff-pre-commit\n  rev: "${ruff}"\n  hooks:\n    - id: ruff\n-   repo: https://github.com/pre-commit/mirrors-mypy\n    rev: ${mypy}\n    hooks:\n    -   id: mypy\n`;
 
@@ -33,23 +33,29 @@ function adopted() {
   commitAll(repo, 'noback');
   return repo;
 }
-function changed(repo, edits) {
+function changed(repo, edits, approver) {
   git(repo, 'checkout', '-q', '-B', 'change', 'main');
   for (const [path, text] of Object.entries(edits)) write(repo, path, text);
   commitAll(repo, 'change');
   cli(repo, ['tighten', '--base', 'main']);
   git(repo, 'add', '-A');
   git(repo, 'commit', '-q', '--allow-empty', '-m', 'lock');
-  const run = cli(repo, ['check', '--base', 'main', '--tight'], { env: { CI: 'true', GITHUB_EVENT_NAME: 'push' } });
+  const approvals = approver === undefined ? [] : ['--approvals', approvedBy(repo, approver)];
+  const run = cli(repo, ['check', '--base', 'main', '--tight', ...approvals], { env: { CI: 'true', GITHUB_EVENT_NAME: 'push' } });
   git(repo, 'checkout', '-q', 'main');
   return run;
 }
 
-test('NB-171 check: a coded ignore of the checker the change raises, appended to a line otherwise unchanged, passes with a note', () => {
+// Round 14, track O (NB-190): the version is raised by the change, so the approval of the pull request settles it.
+test('NB-171 check: a coded ignore of the checker the change raises, appended to a line otherwise unchanged, passes with a note once an approver approves', () => {
   const repo = adopted();
-  const bumped = changed(repo, { '.pre-commit-config.yaml': PRECOMMIT('v0.9.4', 'v1.15.0'), 'src/shop/calls.py': SOURCE.replace('co = wrap.gi_code', 'co = wrap.gi_code  # type: ignore[union-attr]') });
+  const edits = { '.pre-commit-config.yaml': PRECOMMIT('v0.9.4', 'v1.15.0'), 'src/shop/calls.py': SOURCE.replace('co = wrap.gi_code', 'co = wrap.gi_code  # type: ignore[union-attr]') };
+  const waiting = changed(repo, edits);
+  assert.equal(waiting.status, 1, waiting.stdout);
+  assert.match(waiting.stdout, /the approver confirms: the change raises a checker and appends the coded suppressions its new version asks for: src\/shop\/calls\.py, mypy \(v1\.14\.1 → v1\.15\.0\) \(1 suppression\)/);
+  const bumped = changed(repo, edits, 'owner');
   assert.equal(bumped.status, 0, bumped.stdout);
-  assert.match(bumped.stdout, /suppressions: src\/shop\/calls\.py: 1 coded suppression of mypy appended where the change raises mypy/);
+  assert.match(bumped.stdout, /settled by the approval of the pull request: suppressions: src\/shop\/calls\.py 0 → 1/);
 });
 
 test('NB-171 attack: a bare ignore, an ignore on a line whose code changed, one of another checker, or with no version raised stays counted', () => {

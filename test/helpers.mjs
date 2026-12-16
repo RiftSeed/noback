@@ -103,3 +103,13 @@ export function matchRepo(files, pattern, globs, lock, fields = {}) {
   git(repo, 'checkout', '-q', '-b', 'feature');
   return repo;
 }
+
+// NB-190: the approvals file the action writes for a pull request at HEAD, approved by `login` (or by
+// nobody with null), written outside the tree; its path.
+export function approvedBy(repo, login = 'owner') {
+  const dir = tmp();
+  const head = git(repo, 'rev-parse', 'HEAD');
+  const reviews = login === null ? [] : [{ login, type: 'User', state: 'APPROVED', commit_id: head, submitted_at: '2026-12-16T10:00:00Z' }];
+  write(dir, 'approvals.json', { schema: 'noback.approvals/1', repository: 'owner/repo', pull_request: 7, head_sha: head, merge_commit_sha: null, author: 'dev', commit_logins: ['dev'], reviews });
+  return join(dir, 'approvals.json');
+}

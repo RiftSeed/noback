@@ -73,9 +73,20 @@ function approvalState(approval) {
   ];
 }
 
+// NB-197: Round 14, track O. 16 Dec 2026, the veteran evaluator: "the step summary marks suppressions as
+// improved" where a rise was excused. A ratchet whose rise an excuse pays for, or whose raised lock the
+// approval settles, says so in place of its verdict.
+function verdictCell(result, ratchet) {
+  if (ratchet.verdict === 'slipped') return ratchet.verdict;
+  const settled = (result.settled ?? []).find((item) => item.ratchet === ratchet.name);
+  const claimed = (ratchet.excused ?? []).some((item) => item.claim !== undefined);
+  if (settled !== undefined || claimed) return result.approval.state === 'approved' ? 'excused, approved' : 'excused, waits for approval';
+  return (ratchet.excused ?? []).length > 0 ? 'excused' : ratchet.verdict;
+}
+
 export function renderSummary(result, { byWorkingTree = false } = {}) {
   const rows = result.ratchets.map(
-    (ratchet) => `| ${escapeSummary(ratchet.name)} | ${ratchet.verdict} | ${cell(ratchet.lock)} | ${cell(ratchet.measured)} |`,
+    (ratchet) => `| ${escapeSummary(ratchet.name)} | ${verdictCell(result, ratchet)} | ${cell(ratchet.lock)} | ${cell(ratchet.measured)} |`,
   );
   const loose = result.loosenings.map((l) => `- ${l.covered ? 'covered' : 'NOT covered'}: ${escapeSummary(l.key)}`);
   // NB-39: a pass that rests on a moved file says so.
@@ -96,8 +107,12 @@ export function renderSummary(result, { byWorkingTree = false } = {}) {
     return `- decision in this change: ${decisionText(item, escapeSummary)}${values === null ? '' : ` (${escapeSummary(item.ratchet)}: ${values})`}`;
   });
   // NB-74: the narrow suppressions the approval settles, with the lines they added.
+  // NB-191: and what the approver is asked to confirm.
   const settled = (result.settled ?? []).flatMap((item) => [
-    `- narrow suppression in this change, settled by the approval of the pull request: ${escapeSummary(item.ratchet)}: ${stepOf(item, escapeSummary)}`,
+    item.ratchet === null
+      ? `- to confirm in this change, settled by the approval of the pull request: ${escapeSummary(item.key)}`
+      : `- ${item.asks ? 'to confirm' : 'narrow suppression'} in this change, settled by the approval of the pull request: ${escapeSummary(item.ratchet)}: ${stepOf(item, escapeSummary)}`,
+    ...(item.asks ?? []).map((ask) => `  - the approver confirms: ${escapeSummary(ask)}`),
     ...item.lines.map((line) => `  - ${escapeSummary(line.file)}${line.line === null ? '' : `:${line.line}`}: ${escapeSummary(line.text)}`),
   ]);
   const deferred = deferredItems(result).map((found) => `- deferred: ${escapeSummary(deferredText(found))}`);
@@ -209,13 +224,23 @@ export function renderAnnotations(result) {
     return `::error file=noback.lock.json,line=1,title=noback lock behind a move::${escapeAnnotation(`the lock of "${name}" does not follow the move of this change (${moves}): run ${result.tighten ?? 'noback tighten'} and commit noback.lock.json`)}\n`;
   });
   // NB-74: each line a narrow suppression added, on its line, for the person who approves.
-  const settled = (result.settled ?? []).flatMap((item) => item.lines.map((line) => {
-    const where = PLAIN_FILE.test(line.file) ? `file=${line.file},line=${line.line ?? 1},` : '';
-    return `::warning ${where}title=noback narrow suppression to review::${escapeAnnotation(`"${item.ratchet}": ${line.text} (settled by the approval of the pull request, with no record)`)}\n`;
+  const settled = (result.settled ?? []).flatMap((item) => [
+    ...(item.asks ?? []).map((ask) => `::warning title=noback claim to confirm::${escapeAnnotation(`${ask} (settled by the approval of the pull request, with no record)`)}\n`),
+    ...item.lines.map((line) => {
+      const where = PLAIN_FILE.test(line.file) ? `file=${line.file},line=${line.line ?? 1},` : '';
+      const title = item.asks ? 'noback claim to confirm' : 'noback narrow suppression to review';
+      return `::warning ${where}title=${title}::${escapeAnnotation(`"${item.ratchet}": ${line.text} (settled by the approval of the pull request, with no record)`)}\n`;
+    }),
+  ]);
+  // NB-197: each rise an excuse pays for, on its file, whatever the excuse rests on.
+  const excused = result.ratchets.flatMap((ratchet) => (ratchet.excused ?? []).map((item) => {
+    const where = PLAIN_FILE.test(item.file) ? `file=${item.file},line=${item.line ?? 1},` : '';
+    const wait = item.claim === undefined ? '' : ' (what the change says of its own file: it waits for the approval of the pull request)';
+    return `::warning ${where}title=noback excused rise::${escapeAnnotation(`"${ratchet.name}": ${item.file}: ${item.reason}${wait}`)}\n`;
   }));
   // NB-71
   const unlinked = hasUnlinked(result.approval) ? [`::warning title=noback commit without login::${escapeAnnotation(unlinkedText(result.approval.unlinked_commits))}\n`] : [];
   // NB-52
   const warned = result.behind_warned.map((name) => `::warning title=noback lock behind::${escapeAnnotation(`the lock of "${name}" is behind what is measured: run noback tighten in the next change`)}\n`);
-  return [...errors, ...loose, ...movedBehind, ...invalid, ...idle, ...pending, ...unowned, ...decisions, ...settled, ...deferred, ...unlinked, ...warned, ...judge, ...workflows, ...uncounted].join("");
+  return [...errors, ...loose, ...movedBehind, ...invalid, ...idle, ...pending, ...unowned, ...decisions, ...settled, ...excused, ...deferred, ...unlinked, ...warned, ...judge, ...workflows, ...uncounted].join("");
 }
