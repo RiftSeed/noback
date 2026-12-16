@@ -133,11 +133,13 @@ function liveIdentities(key, better, text, was, placed, before) {
 // fall, the build constraints a .go file gained whose tags a test step passes to `go test -tags`.
 export function lineMoves(root, name, def, commit, value, lock) {
   const moved = movedLines(root, name, def, commit, value, lock);
-  const tagged = taggedLines(root, name, def, commit, value, lock);
-  if (tagged.length === 0) return moved;
+  const generated = generatedFiles(root, def, commit, value, lock);
+  const tagged = taggedLines(root, name, def, commit, value, lock).filter(({ file }) => !generated.some((item) => item.file === file));
+  const excused = [...generated, ...tagged];
+  if (excused.length === 0) return moved;
   const excuse = { ...(moved?.excuse ?? {}) };
-  for (const { file, count } of tagged) excuse[file] = Math.min(own(excuse, file) + count, own(value, file) - own(lock, file));
-  return { excuse, moves: moved?.moves ?? [], tagged };
+  for (const { file, count } of excused) excuse[file] = Math.min(own(excuse, file) + count, own(value, file) - own(lock, file));
+  return { excuse, moves: moved?.moves ?? [], excused };
 }
 
 // NB-166: Round 12, track M. 16 Dec 2026, replay of round 11: a test file added with a build constraint
@@ -158,8 +160,34 @@ function taggedLines(root, name, def, commit, value, lock) {
   return rising.map((file, index) => {
     const passed = gained[index].filter((tags) => tags.every((tag) => tested.has(tag)));
     const count = Math.min(passed.length, own(value, file) - own(lock, file));
-    return { file, count, tags: sortedUnique(passed.flat()) };
+    return { file, count, reason: `a build constraint on tags a test step passes to go test -tags (${sortedUnique(passed.flat()).join(', ')})` };
   }).filter(({ count }) => count > 0);
+}
+
+// NB-169: Round 12, track M. 16 Dec 2026, replay of round 11: a generated client committed as a test
+// fixture brought the suppressions its generator writes. On a `counts` ratchet that may only fall, the
+// rise of a generated file is excused: one whose name holds `.gen.` or ends in `_generated.<ext>`, or
+// whose first five lines say `@generated`, `DO NOT EDIT` or `auto-generated`. A file the base held as
+// written by hand (with no such name or header) stays counted, so a header added to it excuses nothing.
+const GENERATED_NAME = /(?:^|\/)[^/]*(?:\.gen\.[^/]+|_generated\.[^/.]+)$/;
+const GENERATED_HEAD = /@generated\b|\bDO NOT EDIT\b|\bauto-?generated\b/i;
+const HEAD_LINES = 5;
+function generatedWhy(path, bytes) {
+  if (GENERATED_NAME.test(path)) return 'by its name';
+  const head = bytes.toString('utf8', 0, Math.min(bytes.length, 4096)).split('\n').slice(0, HEAD_LINES).join('\n');
+  const found = GENERATED_HEAD.exec(head.replace(/do not edit/gi, (text) => (text === 'DO NOT EDIT' ? text : '')));
+  return found === null ? null : `its header says ${found[0]}`;
+}
+function generatedFiles(root, def, commit, value, lock) {
+  if (!hasFileKeys(def) || !commit || def.better !== 'lower') return [];
+  return Object.keys(value).filter((key) => own(value, key) > own(lock, key)).flatMap((file) => {
+    const now = readNow(root, file);
+    const why = now === null ? null : generatedWhy(file, now);
+    if (why === null) return [];
+    const before = showAt(root, commit, file);
+    if (before !== null && generatedWhy(file, before) === null) return [];
+    return [{ file, count: own(value, file) - own(lock, file), reason: `a generated file (${why}), not counted` }];
+  });
 }
 
 function movedLines(root, name, def, commit, value, lock) {
