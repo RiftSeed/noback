@@ -89,7 +89,11 @@ function contextOf(git, before, after, report, rules) {
   const ratchets = Object.fromEntries(slipped.map(([name, entry]) => {
     const def = rules.ratchets[name];
     const where = entry.type === 'counts' && entry.difference && typeof entry.difference === 'object' ? Object.keys(entry.difference) : files;
-    return [name, { difference: entry.difference, lines: where.length > 0 ? matchedLines(git, before, after, def, where) : [] }];
+    const lines = where.length > 0 ? matchedLines(git, before, after, def, where) : [];
+    // NB-186: a test in a comment, or a row taken out of a table, changes no line the pattern finds: the
+    // findings the check names as lost, at their line in the base, stand in for them.
+    const lost = (entry.lost ?? []).map((item) => `${item.file}:${item.line}: lost ${item.text}${item.stands ? ' (the line stands, counted less)' : ''}`);
+    return [name, { difference: entry.difference, lines: lines.length > 0 ? lines : lost }];
   }));
   // NB-74: what the approval settles, with no record, is listed as an item of the stop all the same.
   for (const item of report.settled_by_approval ?? []) {

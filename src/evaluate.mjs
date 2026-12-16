@@ -9,7 +9,7 @@ import { detectLoosenings, judgeChanges, judgedRatchets } from './judge.mjs';
 import { uncountedTests } from './uncounted.mjs';
 import { matchAtCommit } from './match.mjs';
 import { globsOf, measureDetailed } from './measure.mjs';
-import { firstGained, goneKeys, hasFileKeys, lineMoves } from './moved.mjs';
+import { firstGained, goneKeys, hasFileKeys, lineMoves, lostLines } from './moved.mjs';
 import { hasNarrow, isNarrowSlip, settleNarrow } from './narrow.mjs';
 import { assertUnchanged, trackedState } from './tree.mjs';
 import { cmp } from './util.mjs';
@@ -399,6 +399,15 @@ function annotationLine(root, picks, commit, ratchet) {
   return line === null ? {} : { annotationLine: line };
 }
 
+// NB-186: the findings a slip of a ratchet that may only grow lost, at their line in the base.
+function lostOf(root, picks, commit, ratchet) {
+  const def = picks.find((pick) => pick.name === ratchet.name)?.def;
+  if (ratchet.verdict !== 'slipped' || ratchet.better !== 'higher' || def === undefined || !commit) return {};
+  const files = ratchet.fileKeys ? ratchet.worse.filter((entry) => entry.kind === 'count').map((entry) => entry.key) : null;
+  const lost = lostLines(root, ratchet.name, def, commit, files);
+  return lost.length === 0 ? {} : { lost };
+}
+
 // NB-90: a narrow slip already committed is settled by tighten with the base, which the output names.
 const narrowOf = (found) => (found === false ? {} : { narrow: true, ...(found === 'committed' ? { narrowCommitted: true } : {}) });
 
@@ -424,7 +433,8 @@ export function evaluate({ root, working, base, today, before, tight = false, ap
   const deferrable = canDefer({ base, working, event });
   const narrowSlip = narrowSlipOf(root, base, picks);
   const lineAt = annotate ? (ratchet) => annotationLine(root, picks, base?.commit ?? headCommit(root), ratchet) : () => ({});
-  const ratchets = applyExpiry(root, measured, { records, today, counted, deferrable }).map((ratchet) => ({ ...ratchet, stated: isLockExact(working, ratchet), ...narrowOf(narrowSlip(ratchet)), ...lineAt(ratchet) }));
+  const lostAt = base ? (ratchet) => lostOf(root, picks, base.commit, ratchet) : () => ({});
+  const ratchets = applyExpiry(root, measured, { records, today, counted, deferrable }).map((ratchet) => ({ ...ratchet, stated: isLockExact(working, ratchet), ...narrowOf(narrowSlip(ratchet)), ...lineAt(ratchet), ...lostAt(ratchet) }));
   const loose = tight ? ratchets.filter((ratchet) => ratchet.verdict !== 'slipped' && !ratchet.stated) : [];
   const judged = judgeBehind({ root, base, working, event, picks }, loose);
   const behindMoved = movesBehind(working, ratchets);

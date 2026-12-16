@@ -140,9 +140,10 @@ const SKIPPED = [
 // `concurrent` and `each` still run; `only`, `skip` and `todo` are not counted here.
 // NB-134: Round 10, track J: a test inside a block comment that starts its line is not counted.
 // NB-135: a Go subtest, `t.Run(`, counts too: a table of them counts once per row (rows.mjs).
+// NB-186: a Go test or subtest inside a block comment that starts its line is not counted either.
 const IN_BLOCK_COMMENT = '(?<!^[ \\t]*/\\*(?:(?!\\*/)[\\s\\S]){0,4000})';
 const TESTS = [
-  `^\\s*(?:it|test)(?:\\.(?:concurrent|sequential|each))*\\s*[(\`]${IN_BLOCK_COMMENT}`, '^\\s*(?:async\\s+)?def test_', '^func Test', '^[ \\t]*t\\.Run[ \\t]*\\(', '^\\s*#\\[(?:\\w+::)?test\\]', '^\\s*@Test\\b',
+  `^\\s*(?:it|test)(?:\\.(?:concurrent|sequential|each))*\\s*[(\`]${IN_BLOCK_COMMENT}`, '^\\s*(?:async\\s+)?def test_', `^func Test${IN_BLOCK_COMMENT}`, `^[ \\t]*t\\.Run[ \\t]*\\(${IN_BLOCK_COMMENT}`, '^\\s*#\\[(?:\\w+::)?test\\]', '^\\s*@Test\\b',
 ].join('|');
 
 // NB-54: where test runners look by default. A glob is written only when it reaches a tracked file

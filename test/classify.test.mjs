@@ -221,3 +221,18 @@ test('NB-173 replay classify: the diff of a judge file is kept to 60 lines, and 
   assert.equal(narrow.judge[0].diff.length, 20);
   assert.equal(narrow.judge[0].cut, undefined);
 });
+
+// NB-186: Round 13, track N. 16 Dec 2026, a blind second reader of round 12: a test put in a block comment
+// changed no line the pattern finds, and its stop listed no line.
+test('NB-186 replay classify: a test put in a block comment lists the test and the assertion it lost, at their line in the base', () => {
+  const repo = makeRepo({ 'src/a.ts': 'export const a = 1;\n', 'test/a.test.ts': tests(['one', 'two']) });
+  write(repo, 'src/a.ts', 'export const a = 2;\n');
+  commitAll(repo, 'code');
+  write(repo, 'test/a.test.ts', `${tests(['one'])}/*\n${tests(['two'])}*/\n`);
+  commitAll(repo, 'two commented out');
+  const done = run(['run', repo, '2']);
+  assert.equal(done.status, 0, done.stderr);
+  const [stop] = rows(done.stdout).filter((row) => row.commit !== undefined && row.ratchets !== undefined);
+  assert.deepEqual(stop.ratchets.tests.lines, ["test/a.test.ts:4: lost test('two', () => { (the line stands, counted less)"]);
+  assert.deepEqual(stop.ratchets.assertions.lines, ['test/a.test.ts:5: lost expect(3).toBe(3); (the line stands, counted less)']);
+});

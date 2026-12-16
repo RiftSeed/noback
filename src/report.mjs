@@ -23,6 +23,8 @@ const ratchetEntry = (ratchet) => ({
   emptied: ratchet.emptied,
   // NB-74: present only on a slip made of narrow suppressions, which tighten settles in mode review.
   ...(ratchet.narrow ? { narrow: true } : {}),
+  // NB-186: present only on a slip of a ratchet that may only grow: the findings lost, at their line in the base.
+  ...((ratchet.lost ?? []).length > 0 ? { lost: ratchet.lost } : {}),
 });
 
 const approvalEntry = ({ pending, file, ...rest }) => rest;

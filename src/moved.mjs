@@ -9,7 +9,7 @@ import { APPENDED, raisedCheckers } from './checkers.mjs';
 import { liveSpans } from './live.mjs';
 import { compileGlob } from './glob.mjs';
 import { TYPE_TEST_GLOBS } from './starter.mjs';
-import { identitiesIn } from './match.mjs';
+import { identitiesIn, reachedBy } from './match.mjs';
 import { sortedUnique } from './util.mjs';
 import { worsening } from './values.mjs';
 
@@ -392,6 +392,27 @@ export function gainedLines(name, def, root, pairs) {
     }
     return gained;
   });
+}
+
+// NB-186: Round 13, track N. 16 Dec 2026, a blind second reader of round 12: a slip of a ratchet that may
+// only grow named no line when the change commented a test out or took a row out of a table of cases.
+// The findings a change lost, at their line in the base, in the files given (or in the files changed
+// that the globs reach); `stands` when a line of the same text is still in the file, now not counted or
+// counted fewer times: in a comment, or a row of its table gone.
+const LOST_SHOWN = 3;
+export function lostLines(root, name, def, commit, files = null) {
+  if (!def.match || !commit || def.better !== 'higher') return [];
+  const changed = (gitOrNull(root, ['diff', '--name-only', '-z', commit, '--']) ?? '').split('\0').filter(Boolean);
+  const paths = reachedBy(def, files ?? changed).slice(0, 50);
+  if (paths.length === 0) return [];
+  const texts = paths.map((path) => [showAt(root, commit, path) ?? EMPTY, readNow(root, path) ?? EMPTY]);
+  const lost = gainedLines(name, def, root, texts);
+  const out = [];
+  paths.forEach((file, index) => {
+    const now = new Set(texts[index][1].toString('utf8').split('\n').map((line) => line.trim()));
+    for (const { line, text } of lost[index]) out.push({ file, line, text: text.slice(0, 200), stands: now.has(text) });
+  });
+  return out.slice(0, LOST_SHOWN);
 }
 
 // NB-92: the line of the first finding `key` gained since `commit`, or null.
