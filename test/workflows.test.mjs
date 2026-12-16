@@ -229,6 +229,10 @@ test('NB-84 vite: only the test and lint settings of the exported configuration 
   const merged = "import base from '../../vitest.root.mjs';\nexport default mergeConfig(base, defineProject({ test: { environment: 'node' } })) as object;\n";
   assert.deepEqual(JSON.parse(testPart(merged)), { refs: ["base from '../../vitest.root.mjs'"], blocks: ["test: { environment : 'node' }"] });
   assert.notEqual(testPart(merged), testPart(merged.replace('vitest.root.mjs', 'other.mjs')));
+  const imported = "import lintConfig from './.oxlintrc.json' with { type: 'json' };\nconst common = { clean: false };\nexport default defineConfig({ lint: lintConfig, pack: [{ ...common, plugins: [a] }] });\n";
+  assert.deepEqual(JSON.parse(testPart(imported)), { refs: [], blocks: ["lint: lintConfig from './.oxlintrc.json'"] });
+  assert.equal(testPart(imported), testPart(imported.replace('plugins: [a]', 'plugins: [a, b]')));
+  assert.notEqual(testPart(imported), testPart(imported.replace('.oxlintrc.json', 'other.json')));
   for (const unsure of [
     "const t = { include: [] };\nexport default defineConfig({ test: t });\n",
     'export default defineConfig({ ...shared, plugins: [] });\n',

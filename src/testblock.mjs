@@ -3,8 +3,8 @@
 // a build plugin added or an output folder moved, and asked that only the test-relevant part be read.
 // The exported configuration is read with the tokens of NB-80, without running it: the value of its
 // `test` key (and of `lint`, which Vite+ reads as the configuration of its linter), which must be an
-// object written in the file, and the configurations it merges, each by the module it is imported
-// from. Whatever the reader cannot follow (a spread, a computed key, a function, a value kept in a
+// object written in the file or a name imported, and the configurations it merges, each by the
+// module it is imported from. Whatever the reader cannot follow (a spread, a computed key, a function, a value kept in a
 // variable, a configuration exported by another name) makes it unsure, and the file is judged whole.
 import { posix } from 'node:path';
 import { scriptTokens } from './comments.mjs';
@@ -68,7 +68,16 @@ function importsOf(tokens) {
   return bound;
 }
 
-function readObject(tokens, at, found) {
+// The value of a judged key: an object written in place, or a name bound by an import, read by the
+// module it comes from (Vite+ reads `lint` from `.oxlintrc.json` this way, a file judged on its own).
+function judgedValue(tokens, at, stop, imports) {
+  const first = tokens[at];
+  if (first.text === '{' && closing(tokens, at) === stop - 1) return tokens.slice(at, stop).map((token) => token.text).join(' ');
+  if (stop === at + 1 && first.kind === 'word' && imports.has(first.text)) return `${first.text} from ${imports.get(first.text)}`;
+  return unsure();
+}
+
+function readObject(tokens, at, found, imports) {
   const end = closing(tokens, at);
   let i = at + 1;
   while (i < end) {
@@ -77,10 +86,7 @@ function readObject(tokens, at, found) {
     const next = tokens[i + 1]?.text;
     if (next === ':') {
       const stop = valueEnd(tokens, i + 2);
-      if (JUDGED_KEYS.includes(key)) {
-        if (tokens[i + 2].text !== '{' || closing(tokens, i + 2) !== stop - 1) unsure();
-        found.blocks.push(`${key}: ${tokens.slice(i + 2, stop).map((token) => token.text).join(' ')}`);
-      }
+      if (JUDGED_KEYS.includes(key)) found.blocks.push(`${key}: ${judgedValue(tokens, i + 2, stop, imports)}`);
       i = stop + 1;
     } else {
       // A shorthand, a method, a getter: fine for any other key, unsure for a judged one.
@@ -98,7 +104,7 @@ function readObject(tokens, at, found) {
 function readExpression(tokens, at, found, imports) {
   const token = tokens[at];
   if (token === undefined) unsure();
-  if (token.text === '{') return readObject(tokens, at, found);
+  if (token.text === '{') return readObject(tokens, at, found, imports);
   if (token.kind !== 'word') unsure();
   if ((WRAPPERS.has(token.text) || token.text === MERGE) && tokens[at + 1]?.text === '(') {
     let i = at + 2;
