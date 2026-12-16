@@ -102,7 +102,7 @@ Once the check is required, an ordinary day looks like this.
 2. When it says the lock does not state what is measured, run `npx noback tighten` and commit `noback.lock.json` with the change. A tighter lock needs no review of its own.
 3. When something went back (a test deleted, an assertion removed, a suppression added, a configuration loosened), the output names the file and the count. Undo it.
 4. When the step back is wanted, a feature removed with its tests or a suppression for a vendor bug, write the record and commit it with the change: `npx noback deviate <ratchet> --why "..."`, with `--until YYYY-MM-DD` when it is a debt. In mode `review` it counts once an approver approves the pull request.
-5. A suppression that names its rule or code on its own line (`# type: ignore[attr-defined]`, `// eslint-disable-next-line no-console`) needs no record in mode `review`: `npx noback tighten` takes it into the lock, and the approval of the pull request settles it.
+5. A suppression that names its rule or code on its own line (`# type: ignore[attr-defined]`, `// eslint-disable-next-line no-console`) needs no record in mode `review`: `npx noback tighten` takes it into the lock, and the approval of the pull request settles it. Once it is committed, the check prints the command with the base, `npx noback tighten --base origin/main`, which reads it against where the branch left the main branch.
 
 An agent stops at step 4 and asks the person: the output says so, and the guard in [docs/agents.md](docs/agents.md) refuses the command. At step 5 the check waits for the same person's approval.
 
@@ -207,6 +207,10 @@ In mode `review` an approval does not count from the author of the pull request,
 ```
 
 List your public key in `.noback/allowed_signers` (see "Signed" above), and keep the private key behind a passphrase the agent does not know, or on a hardware key that asks for a touch. The agent can write a record; only you can sign it, with `noback deviate ... --sign --key <your key>`. Choose this before the first commit of `noback.json`, which nothing judges yet: once the base is in mode `review`, the move to `signed` is a step back of the judge, which only an approver who did not write the change can approve.
+
+`npx noback init --signed --key ~/.ssh/id_ed25519.pub` sets this up in one step: it writes mode `signed`, lists that public key with your git e-mail in `.noback/allowed_signers`, and prints the `ssh-keygen -Y sign` line. Run on a `noback.json` that is not committed yet, or that is in mode `record`, it moves that file to mode `signed`; on one committed in mode `review` it writes nothing and prints the change and the record that would accept it.
+
+A passphrase protects the key file, not a key loaded in ssh-agent: once loaded, any process of your user can sign with it, an agent included, and the macOS keychain loads keys by default. Keep the key out of the agent, add it with `ssh-add -c` so that each use asks you, or use a hardware key that asks for a touch (`ssh-keygen -t ed25519-sk -O verify-required`). `noback deviate --sign` warns when ssh-agent holds the key; it cannot tell whether the agent asks before each use.
 
 Either way, keep the status check required. Alone, the branch rule cannot ask for a review, since GitHub does not let you approve your own pull request.
 
@@ -447,6 +451,7 @@ The line to remember: a `match` ratchet runs no code of the change, so the chang
 
 - It must be run from a copy the change cannot edit: a released version, or the base commit. A tool run from the tree under review can be rewritten by that tree.
 - For per-file counts measured with `match`, a finding is known by its line and the next non-empty line. An identical pair copied into one file while the same pair is deleted from another passes as a move; a generic suppression copied next to a line of its own does not. The total never rises, and where higher is better it never falls (NB-64). A move is known only in the change that makes it, so the lock follows it in that change (NB-63).
+- Since NB-91 a line that says more than its match, deleted where it stood once and written once in a file that never held it, is a move whatever its neighbours: an assertion deleted in one file while the same line is written in a different test in another passes as a move, and so does a line of code with a suppression at its end. The total still cannot get worse.
 - For per-file counts measured with `match`, a file that git no longer tracks frees what the lock held for it, and other files may take it. Noback cannot tell a moved file from a deleted one and an unrelated change of the same size, nor from a file moved to where no glob reaches. What it guarantees then is the total against the lock, over the files the globs reach. Whatever is better than the lock is slack that such a change can spend: run `tighten` after every improvement.
 - It measures only what the globs and commands cover. Code moved outside a glob is no longer measured, and so is a directory replaced by a link to one that no glob reaches (the link is named in the output); prefer broad globs.
 - A `match` ratchet runs no code of the change. A `run` ratchet does: it is as honest as the command it runs and the files that command reads. List those files under `judge`, so that editing one is a loosening. A command that loads code of the change runs that code, which can falsify its own value and that of the commands measured after it; text searches are measured before any command for that reason.

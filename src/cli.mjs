@@ -24,6 +24,7 @@ const OPTIONS = {
   judge: { type: 'boolean' },
   approver: { type: 'string', multiple: true },
   record: { type: 'boolean' },
+  signed: { type: 'boolean' },
   github: { type: 'boolean' },
   'tests-by-name': { type: 'boolean' },
   resolve: { type: 'boolean' },
@@ -34,7 +35,7 @@ const OPTIONS = {
 const ALLOWED = {
   check: ['base', 'no-base', 'report', 'json', 'tight', 'approvals', 'event'],
   tighten: ['base'],
-  init: ['approver', 'record', 'github', 'tests-by-name'],
+  init: ['approver', 'record', 'signed', 'key', 'github', 'tests-by-name'],
   deviate: ['base', 'why', 'until', 'refs', 'sign', 'key', 'judge'],
   'merge-lock': ['resolve'],
 };
@@ -54,6 +55,10 @@ The rules are in noback.json, the values they are held to in noback.lock.json.
       a step back then needs the approval of a listed login (mode review),
       or with --record only a record anyone can write;
       writes .github/CODEOWNERS when there is none, and with --github the workflow
+  noback init --signed --key <public key> [--github] [--tests-by-name]
+      mode signed for one person: a step back needs a record signed by that key,
+      listed in .noback/allowed_signers; on a noback.json not yet committed, or in
+      mode record, it moves that file to mode signed
   noback check [--base <ref> | --no-base] [--tight] [--report <file>] [--json]
                [--approvals <file>] [--event <name>]
       measure every ratchet and compare it with the lock;
@@ -62,7 +67,9 @@ The rules are in noback.json, the values they are held to in noback.lock.json.
       in mode review, --approvals is the file of reviews the action writes,
       and --event the event of the run (default: GITHUB_EVENT_NAME)
   noback tighten [--base <ref>]
-      move the lock to what is measured now, when that is better; it never loosens;
+      move the lock to what is measured now, when that is better; in mode review it
+      also takes in narrow suppressions, which the approval of the pull request then
+      settles; it loosens nothing else; files git does not track are not measured;
       with --base, a line moved between files is read against the commit where
       the branch left that ref, so a move already committed is settled too
   noback deviate <ratchet> --why <text> [--until YYYY-MM-DD] [--refs a,b]

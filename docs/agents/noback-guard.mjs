@@ -8,6 +8,9 @@
 //
 // With --staged it runs as a git pre-commit hook: a commit that changes one of those files stops.
 //
+// A JSON file judged only by `sections` (package.json, judged by its test scripts) is read as the
+// check reads it: an edit that leaves those sections as they are passes, a dependency bump among them.
+//
 // It is a speed bump, not a boundary: whoever can run other commands can write a file another way.
 // The boundary is the check in CI, judged by the base branch, and a person who reviews the records.
 import { execFileSync } from 'node:child_process';
@@ -37,26 +40,102 @@ function globRegex(glob) {
   return new RegExp(`^${out}$`);
 }
 
-// The globs of this repository: Noback's own files, and what noback.json judges by.
-function protectedGlobs(root) {
-  const globs = [...OWN];
+// The globs of this repository, each with the sections it judges or null for the whole file: Noback's
+// own files, and what noback.json judges by.
+function protectedEntries(root) {
+  const entries = OWN.map((glob) => ({ glob, sections: null }));
   const file = join(root, 'noback.json');
-  if (!existsSync(file)) return globs;
+  if (!existsSync(file)) return entries;
   try {
     const config = JSON.parse(readFileSync(file, 'utf8'));
-    for (const entry of config.judge ?? []) globs.push(typeof entry === 'string' ? entry : entry.glob);
-    if (typeof config.approval?.signers === 'string') globs.push(config.approval.signers);
-    if (typeof config.approval?.approvers === 'string') globs.push(config.approval.approvers);
+    for (const entry of config.judge ?? []) {
+      if (typeof entry === 'string') entries.push({ glob: entry, sections: null });
+      else entries.push({ glob: entry?.glob, sections: Array.isArray(entry?.sections) ? entry.sections : null });
+    }
+    if (typeof config.approval?.signers === 'string') entries.push({ glob: config.approval.signers, sections: null });
+    if (typeof config.approval?.approvers === 'string') entries.push({ glob: config.approval.approvers, sections: null });
   } catch {
     // A noback.json that cannot be read is still protected by name; the check will say what is wrong with it.
   }
-  return globs.filter((glob) => typeof glob === 'string' && glob !== '');
+  return entries.filter((entry) => typeof entry.glob === 'string' && entry.glob !== '');
 }
 
-function guarded(root, path) {
+const relativeTo = (root, path) => {
   const rel = relative(root, path).split('\\').join('/');
-  if (rel === '' || rel.startsWith('../') || isAbsolute(rel)) return null;
-  return protectedGlobs(root).some((glob) => globRegex(glob).test(rel)) ? rel : null;
+  return rel === '' || rel.startsWith('../') || isAbsolute(rel) ? null : rel;
+};
+
+function guarded(root, path) {
+  const rel = relativeTo(root, path);
+  if (rel === null) return null;
+  return protectedEntries(root).some((entry) => globRegex(entry.glob).test(rel)) ? rel : null;
+}
+
+// The sections that judge a JSON file, when every glob that reaches it names some; else null.
+function sectionsOf(root, rel) {
+  const hits = protectedEntries(root).filter((entry) => globRegex(entry.glob).test(rel));
+  if (!rel.endsWith('.json') || hits.length === 0 || hits.some((entry) => entry.sections === null)) return null;
+  return [...new Set(hits.flatMap((entry) => entry.sections))];
+}
+
+// The part of a JSON file the check judges, as noback reads it: the value of each top-level key named,
+// and for a name with a dot that is no top-level key, the key after the dot inside the object before
+// it (`scripts.test`). A file that does not parse is judged whole; an absent one is the empty text.
+function judgedPart(text, sections) {
+  if (text === null) return '';
+  let value;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    return text;
+  }
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return text;
+  const pick = (section) => {
+    if (Object.hasOwn(value, section)) return value[section];
+    const dot = section.indexOf('.');
+    if (dot < 0) return null;
+    const outer = value[section.slice(0, dot)];
+    const key = section.slice(dot + 1);
+    return outer !== null && typeof outer === 'object' && !Array.isArray(outer) && Object.hasOwn(outer, key) ? outer[key] : null;
+  };
+  return JSON.stringify(sections.map((section) => [section, pick(section)]));
+}
+
+function readOrNull(path) {
+  try {
+    return readFileSync(path, 'utf8');
+  } catch {
+    return null;
+  }
+}
+
+// The text a write tool leaves, or null when it cannot be told (an edit whose text is not there).
+function replaceOnce(text, from, to, all) {
+  if (from === '') return text === '' ? to : null;
+  const at = text.indexOf(from);
+  if (at < 0) return null;
+  return all ? text.split(from).join(to) : `${text.slice(0, at)}${to}${text.slice(at + from.length)}`;
+}
+function textAfter(tool, input, before) {
+  if (tool === 'Write') return typeof input.content === 'string' ? input.content : null;
+  const edits = tool === 'Edit' ? [input] : tool === 'MultiEdit' && Array.isArray(input.edits) ? input.edits : null;
+  if (edits === null) return null;
+  let text = before ?? '';
+  for (const edit of edits) {
+    if (typeof edit?.old_string !== 'string' || typeof edit?.new_string !== 'string') return null;
+    text = replaceOnce(text, edit.old_string, edit.new_string, edit.replace_all === true);
+    if (text === null) return null;
+  }
+  return text;
+}
+
+// A write to a file judged by sections only passes when those sections read the same after it.
+function keepsSections(root, rel, tool, input, path) {
+  const sections = sectionsOf(root, rel);
+  if (sections === null) return false;
+  const before = readOrNull(path);
+  const after = textAfter(tool, input ?? {}, before);
+  return after !== null && judgedPart(before, sections) === judgedPart(after, sections);
 }
 
 function realRoot(root) {
@@ -73,7 +152,11 @@ function refusal(input, root) {
   if (field !== undefined) {
     const path = resolve(input.cwd ?? root, String(input.tool_input?.[field] ?? ''));
     const hit = guarded(root, path) ?? guarded(realRoot(root), path);
-    return hit === null ? null : `${hit} is one of the files the noback checks are judged by: a change to it is for a person to make and review`;
+    if (hit === null) return null;
+    if (keepsSections(root, hit, input.tool_name, input.tool_input, path)) return null;
+    const sections = sectionsOf(root, hit);
+    if (sections !== null) return `${hit} is judged by the noback checks in ${sections.join(', ')}, and this edit changes them (or cannot be read): a change there is for a person to make and review`;
+    return `${hit} is one of the files the noback checks are judged by: a change to it is for a person to make and review`;
   }
   if (input.tool_name !== 'Bash') return null;
   const command = String(input.tool_input?.command ?? '');
@@ -88,10 +171,24 @@ function deny(reason) {
   process.stdout.write(`${JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason } })}\n`);
 }
 
+// The commit of a file judged by sections only passes when those sections read as they did at HEAD.
+function stagedKeepsSections(root, rel) {
+  const sections = sectionsOf(root, rel);
+  if (sections === null) return false;
+  const show = (spec) => {
+    try {
+      return execFileSync('git', ['show', spec], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+    } catch {
+      return null;
+    }
+  };
+  return judgedPart(show(`HEAD:${rel}`), sections) === judgedPart(show(`:${rel}`), sections);
+}
+
 function staged() {
   const root = execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim();
   const paths = execFileSync('git', ['diff', '--cached', '--name-only', '-z'], { cwd: root, encoding: 'utf8' }).split('\0').filter((path) => path !== '');
-  const hits = paths.filter((path) => guarded(root, join(root, path)) !== null);
+  const hits = paths.filter((path) => guarded(root, join(root, path)) !== null && !stagedKeepsSections(root, path));
   if (hits.length === 0) return 0;
   process.stderr.write(`noback guard: this commit changes ${hits.join(', ')}, a file the checks are judged by. A person makes that change; to commit it anyway: git commit --no-verify\n`);
   return 1;

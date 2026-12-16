@@ -44,9 +44,9 @@ export function goneKeys(fileKeys, lock, root) {
 // How much moved, for the output: the smaller of what was freed and what was taken.
 export const movedAmount = (moved) => (moved ? Math.min(moved.freed, moved.taken) : 0);
 
-// NB-50: lines moved between files that stay. A finding is known by its line, trimmed, and the next
-// line that is not empty: a copied generic marker carries its own neighbour, so it is no move of
-// another one. A rise in a file is excused by the findings it received that left a file which fell
+// NB-50: lines moved between files that stay. A finding is known by its line and the next line that
+// is not empty, without their whitespace (NB-91): a copied generic marker carries its own neighbour,
+// so it is no move of another one. A rise in a file is excused by the findings it received that left a file which fell
 // in the same change, each one once, up to what the rise and the fall allow. "Before" is the blob
 // of `commit` (the base, or HEAD locally): contents only, nothing of the change runs. Only while the
 // total is no higher than the lock: otherwise every rise is a slip, as before.
@@ -80,6 +80,37 @@ function minus(a, b) {
 // where higher is better. A move is named from the file the findings left to the one they reached.
 const holds = (better, value, lock) => (better === 'lower' ? totalOf(value) <= totalOf(lock) : totalOf(value) >= totalOf(lock));
 
+// NB-91: 16 Dec 2026, third round of the evaluators: "a one-line test moved verbatim fails, because
+// its identity includes the next line, which is the neighbouring test", and "moving a test out of a
+// describe into a new file changes the next non-empty line" (the engineering lead, the veteran). An
+// identity is its line, its next line and what the line holds besides the match (match-worker). A
+// line that left one file, where it stood once at the base, and reached another, where it stands once
+// now and never stood before, is known by that line alone when it says more than the match. Where
+// higher is better (a test, an assertion) any letter or digit beside the match does. Where lower is
+// better the finding is a marker, and what it marks is code: on a line of its own that is the next
+// line, whatever comment follows the marker, so only code before the marker on the same line does.
+// A bare or commented `// @ts-ignore` deleted here and written there above other code is no move.
+const lineOf = (identity) => identity.slice(0, identity.indexOf('\n'));
+const saysMore = (identity, better) => (better === 'higher' ? !identity.endsWith('\n0') : identity.endsWith('\n2'));
+function lineCounts(list) {
+  const counts = new Map();
+  for (const identity of list) counts.set(lineOf(identity), (counts.get(lineOf(identity)) ?? 0) + 1);
+  return counts;
+}
+
+// The source and the key of its `left` that a finding new in `to` takes by its line alone, or null.
+function byLineAlone(identity, counts, sources, better) {
+  if (!saysMore(identity, better)) return null;
+  const line = lineOf(identity);
+  if (counts.now.get(line) !== 1 || counts.before.has(line)) return null;
+  for (const source of sources) {
+    if (source.room <= 0 || source.counts.before.get(line) !== 1 || source.counts.now.has(line)) continue;
+    const key = [...source.left].find(([candidate, count]) => count > 0 && lineOf(candidate) === line)?.[0];
+    if (key !== undefined) return { source, key };
+  }
+  return null;
+}
+
 export function lineMoves(root, name, def, commit, value, lock) {
   if (!hasFileKeys(def) || !commit || !holds(def.better, value, lock)) return null;
   const paths = trackedPaths(root);
@@ -94,16 +125,20 @@ export function lineMoves(root, name, def, commit, value, lock) {
   const found = identitiesIn(name, def, root, [...files.map((key) => texts.get(key) ?? EMPTY), ...files.map((key) => showAt(root, commit, key) ?? EMPTY)]);
   const now = (key) => found[files.indexOf(key)];
   const before = (key) => found[files.length + files.indexOf(key)];
-  const sources = falling.map((key) => ({ from: key, left: minus(before(key), now(key)), room: own(lock, key) - own(value, key) }));
+  const countsOf = (key) => ({ now: lineCounts(now(key)), before: lineCounts(before(key)) });
+  const sources = falling.map((key) => ({ from: key, left: minus(before(key), now(key)), room: own(lock, key) - own(value, key), counts: countsOf(key) }));
   const excuse = {};
   const moves = new Map();
   for (const to of rising) {
     let room = own(value, to) - own(lock, to);
+    const counts = countsOf(to);
     for (const [identity, count] of minus(now(to), before(to))) {
       for (let taken = 0; taken < count && room > 0; taken += 1) {
-        const source = sources.find((candidate) => candidate.room > 0 && (candidate.left.get(identity) ?? 0) > 0);
-        if (source === undefined) break;
-        source.left.set(identity, source.left.get(identity) - 1);
+        const paired = sources.find((candidate) => candidate.room > 0 && (candidate.left.get(identity) ?? 0) > 0);
+        const found = paired === undefined ? byLineAlone(identity, counts, sources, def.better) : { source: paired, key: identity };
+        if (found === null) break;
+        const { source, key } = found;
+        source.left.set(key, source.left.get(key) - 1);
         source.room -= 1;
         room -= 1;
         const excused = def.better === 'lower' ? to : source.from;
@@ -114,4 +149,30 @@ export function lineMoves(root, name, def, commit, value, lock) {
     }
   }
   return moves.size === 0 ? null : { excuse, moves: [...moves.values()] };
+}
+
+// NB-74, NB-92: the findings each text in `now` holds and the same text in `before` did not, by their
+// line alone (a line added after an old finding changes the neighbour of that finding), in the order
+// of the text: each as its line number and its text, trimmed. `pairs` is a list of [now, before].
+export function gainedLines(name, def, root, pairs) {
+  if (pairs.length === 0) return [];
+  const found = identitiesIn(name, def, root, pairs.flat(), { positions: true });
+  return pairs.map(([now], index) => {
+    const old = lineCounts(found[index * 2 + 1].map(([identity]) => identity));
+    const lines = now.toString('utf8').split('\n');
+    const gained = [];
+    for (const [identity, number] of found[index * 2]) {
+      const line = lineOf(identity);
+      if ((old.get(line) ?? 0) > 0) old.set(line, old.get(line) - 1);
+      else gained.push({ line: number, text: (lines[number - 1] ?? line).trim() });
+    }
+    return gained;
+  });
+}
+
+// NB-92: the line of the first finding `key` gained since `commit`, or null.
+export function firstGained(root, name, def, commit, key) {
+  const now = readNow(root, key);
+  if (now === null) return null;
+  return gainedLines(name, def, root, [[now, showAt(root, commit, key) ?? EMPTY]])[0][0]?.line ?? null;
 }

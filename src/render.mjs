@@ -130,15 +130,16 @@ function lapsedFix(ratchet, ownIds, approval) {
 }
 
 // NB-74: every finding the change added names its rule or code, and the approval settles it.
-const NARROW_FIX = [
-  '  fix   Undo it. Or keep it: every finding added names its rule or code on its line, so run noback tighten and commit noback.lock.json;',
+// NB-90: committed already, it is read against the base, as a move is (NB-62).
+const narrowFix = (command) => [
+  `  fix   Undo it. Or keep it: every finding added names its rule or code on its line, so run ${command} and commit noback.lock.json;`,
   '        the approval of the pull request by an approver then settles it, with no record',
 ];
 
-function slippedBlock(ratchet, color, ownIds, approval) {
+function slippedBlock(ratchet, color, ownIds, approval, command) {
   const lines = [`${bad(color)} ${esc(ratchet.name)}`, ...entryLines(ratchet), ...expiredLines(ratchet), `  why   ${esc(ratchet.why)}`];
   if (ratchet.refs.length > 0) lines.push(`  refs  ${esc(ratchet.refs.join(', '))}`);
-  if (ratchet.narrow) lines.push(...NARROW_FIX);
+  if (ratchet.narrow) lines.push(...narrowFix(ratchet.narrowCommitted ? command : 'noback tighten'));
   else lines.push(...lapsedFix(ratchet, ownIds, approval), ...askFirst(approval), ...payAndRenew(ratchet, ownIds, approval));
   return lines.join('\n');
 }
@@ -376,7 +377,7 @@ export function renderHuman(result, { color }) {
   ].join('\n'));
   const sections = [
     summaryLine(result, slipped, uncovered),
-    ...slipped.map((ratchet) => slippedBlock(ratchet, color, ownIds, result.approval)),
+    ...slipped.map((ratchet) => slippedBlock(ratchet, color, ownIds, result.approval, esc(command))),
     ...uncovered.map((l) => uncoveredBlock(l, color, result.approval)),
     ...behind,
     ...result.invalid.map((entry) => invalidLine(entry, color)),

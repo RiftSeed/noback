@@ -153,7 +153,7 @@ export function renderAnnotations(result) {
   const errors = slipped.map((ratchet) => {
     const first = ratchet.worse[0] ? entryText(ratchet.worse[0]) : expiredText(ratchet)[0];
     const file = slippedFile(ratchet);
-    return `::error ${file === null ? '' : `file=${file},line=1,`}title=noback::${escapeAnnotation(`ratchet "${ratchet.name}" got worse: ${first}`)}\n`;
+    return `::error ${file === null ? '' : `file=${file},line=${ratchet.annotationLine ?? 1},`}title=noback::${escapeAnnotation(`ratchet "${ratchet.name}" got worse: ${first}`)}\n`;
   });
   // A covered loosening passes the check. The person who reviews the change must still see it.
   const decisions = result.decisions.map((item) => {

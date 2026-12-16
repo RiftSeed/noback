@@ -7,9 +7,9 @@
 // approves, and the lines are shown to that person. A finding that names nothing still needs a record.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { showAt } from './git.mjs';
-import { countsIn, identitiesIn } from './match.mjs';
-import { goneKeys, hasFileKeys, lineMoves } from './moved.mjs';
+import { headCommit, showAt } from './git.mjs';
+import { countsIn } from './match.mjs';
+import { gainedLines, goneKeys, hasFileKeys, lineMoves } from './moved.mjs';
 import { checkValue, normalizeValue, worsening } from './values.mjs';
 import { deepEqual } from './util.mjs';
 import { lockEntry } from './state.mjs';
@@ -34,25 +34,9 @@ const narrowDef = (def) => ({ ...def, match: { ...def.match, pattern: def.match.
 
 // The narrow findings each file gained, as lines a person can read: path, line number and text.
 function addedLines(root, name, def, keys, now, before) {
-  const found = identitiesIn(name, narrowDef(def), root, [...now, ...before]);
-  const lines = [];
-  keys.forEach((key, index) => {
-    const left = new Map();
-    // By the line alone: a line added after an old finding changes the neighbour of that finding.
-    const firstLine = (identity) => identity.split('\n')[0];
-    for (const identity of found[index].map(firstLine)) left.set(identity, (left.get(identity) ?? 0) + 1);
-    for (const identity of found[keys.length + index].map(firstLine)) if (left.has(identity)) left.set(identity, left.get(identity) - 1);
-    const text = now[index].toString('utf8').split('\n');
-    const used = new Set();
-    for (const [first, count] of left) {
-      for (let taken = 0; taken < count; taken += 1) {
-        const at = text.findIndex((line, number) => !used.has(number) && line.trim() === first);
-        if (at >= 0) used.add(at);
-        lines.push({ file: key, line: at >= 0 ? at + 1 : null, text: first.length > LINE_WIDTH ? `${first.slice(0, LINE_WIDTH - 3)}...` : first });
-      }
-    }
-  });
-  return lines.slice(0, SHOWN_LINES);
+  const gained = gainedLines(name, narrowDef(def), root, keys.map((key, index) => [now[index], before[index]]));
+  const cut = (text) => (text.length > LINE_WIDTH ? `${text.slice(0, LINE_WIDTH - 3)}...` : text);
+  return keys.flatMap((key, index) => gained[index].map(({ line, text }) => ({ file: key, line, text: cut(text) }))).slice(0, SHOWN_LINES);
 }
 
 // Whether what `keys` gained since `commit` is narrow: in none of them did the findings that name no
@@ -73,9 +57,13 @@ const worseKeys = (worse) => (worse.every((entry) => entry.kind === 'count') ? w
 const pick = (counts, keys) => Object.fromEntries(keys.map((key) => [key, own(counts, key)]));
 
 // For `check`: the slip of a ratchet that a narrow rise explains, so that the fix names tighten.
+// NB-90: 'committed' when the files that rose read at HEAD as they read now, so that plain tighten,
+// which reads against HEAD, would see no rise and the fix names tighten with the base.
 export function isNarrowSlip(root, name, def, commit, ratchet) {
   const keys = worseKeys(ratchet.worse);
-  return keys !== null && narrowRise(root, name, def, commit, keys) !== null;
+  if (keys === null || narrowRise(root, name, def, commit, keys) === null) return false;
+  const head = headCommit(root);
+  return head !== null && keys.every((key) => readNow(root, key).equals(showAt(root, head, key) ?? EMPTY)) ? 'committed' : 'narrow';
 }
 
 // For `tighten` in mode review: 'narrow' when the rise since `since` is narrow, 'committed' when the

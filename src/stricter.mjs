@@ -10,6 +10,7 @@ import { posix } from 'node:path';
 import { parseIni, parseJsonc, parseToml } from './configdata.mjs';
 import { judgedPart } from './sections.mjs';
 import { runsNoback, WORKFLOW_PATH as WORKFLOW } from './setup.mjs';
+import { reachNote } from './tsreach.mjs';
 import { deepEqual, isPlainObject } from './util.mjs';
 
 class Unknown extends Error {}
@@ -459,16 +460,22 @@ function freshPackage(path, text, reader, context) {
 export function addedNotes(path, text, context) {
   const reader = readerOf(path);
   if (reader === null) return null;
+  // NB-97: an added tsconfig that passes says when it includes nothing a judged one does not.
+  const withReach = (notes) => {
+    if (notes === null || reader.compare !== tsconfig || context.workingPaths === undefined) return notes;
+    const note = reachNote(path, text, context);
+    return note === null ? notes : [...notes, note];
+  };
   try {
     if (reader.compare === tsconfig) {
       const found = extendsJudged(path, addedTsconfig(parseJsonc(text)), context);
-      if (found !== null) return found;
+      if (found !== null) return withReach(found);
     }
   } catch {
     // Not read as data, or a setting not known: the other case may still hold.
   }
   try {
-    return freshPackage(path, text, reader, context);
+    return withReach(freshPackage(path, text, reader, context));
   } catch {
     return null;
   }
