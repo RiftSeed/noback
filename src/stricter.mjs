@@ -18,6 +18,8 @@ import { readYaml } from './yaml.mjs';
 import { runsNoback, WORKFLOW_PATH as WORKFLOW } from './setup.mjs';
 import { includedBy, reachNote } from './tsreach.mjs';
 import { deepEqual, isPlainObject } from './util.mjs';
+import { SELECTION_KEYS, selectionChange } from './codesets.mjs';
+import { pylintKey, PYLINT_LIMITS, PYLINT_NEUTRAL, RUFF_ISORT_ORDER, RUFF_NEUTRAL, RUFF_NEUTRAL_PREFIXES, ruffRules } from './pytools.mjs';
 
 class Unknown extends Error {}
 const unknown = () => {
@@ -128,15 +130,25 @@ const MYPY_RULES = {
   enable_error_code: grows(), disable_error_code: shrinks(),
   follow_imports: level(['skip', 'silent', 'normal', 'error'], 'normal'),
   files: grows(null), exclude: shrinks(), python_version: TARGET,
+  // NB-274: what only shapes the report or the cache (https://mypy.readthedocs.io/en/stable/config_file.html).
+  ...Object.fromEntries(['pretty', 'show_error_codes', 'hide_error_codes', 'color_output', 'error_summary', 'show_column_numbers', 'show_error_context', 'show_absolute_path', 'cache_dir'].map((name) => [name, NEUTRAL])),
 };
 
-// ruff, written at the top of its table or under `lint`.
+// ruff, written at the top of its table or under `lint`. NB-265: each limit with the direction that is
+// stricter and the default of https://docs.astral.sh/ruff/settings/ where it is not written.
 const RUFF_RULES = {
   select: grows(null), 'extend-select': grows(), ignore: shrinks(), 'extend-ignore': shrinks(),
   exclude: shrinks(null), 'extend-exclude': shrinks(), 'line-length': lower(88), 'mccabe.max-complexity': lower(10),
   fixable: NEUTRAL, unfixable: NEUTRAL, 'extend-fixable': NEUTRAL, 'extend-unfixable': NEUTRAL, 'target-version': TARGET,
+  'pylint.max-args': lower(5), 'pylint.max-positional-args': lower(5), 'pylint.max-branches': lower(12), 'pylint.max-returns': lower(6),
+  'pylint.max-statements': lower(50), 'pylint.max-locals': lower(15), 'pylint.max-bool-expr': lower(5), 'pylint.max-nested-blocks': lower(5),
+  'pylint.max-public-methods': lower(20), 'pycodestyle.max-doc-length': lower(Infinity),
+  // NB-274: preview adds rules; fix turned on lets a run that fixed its findings exit 0.
+  preview: flagOn(false), fix: flagOff(false),
+  ...Object.fromEntries(RUFF_NEUTRAL.map((name) => [name, NEUTRAL])),
+  ...Object.fromEntries(RUFF_ISORT_ORDER.map((name) => [`isort.${name}`, NEUTRAL])),
 };
-const RUFF_PREFIXES = [['per-file-ignores.', shrinks()], ['extend-per-file-ignores.', shrinks()]];
+const RUFF_PREFIXES = [['per-file-ignores.', shrinks()], ['extend-per-file-ignores.', shrinks()], ...RUFF_NEUTRAL_PREFIXES.map((prefix) => [prefix, NEUTRAL])];
 
 // pytest: options in addopts that only make a run stricter, and filterwarnings.
 const STRICT_OPTIONS = ['--strict-markers', '--strict-config', '--strict', '-Werror', '-W error', '-Wdefault', '-W default'];
@@ -195,7 +207,7 @@ const fileIgnores = (value) => {
 };
 const FLAKE8_RULES = {
   select: grows(null), 'extend-select': grows(), ignore: shrinks(null), 'extend-ignore': shrinks(),
-  'max-line-length': lower(79), 'max-complexity': lower(Infinity),
+  'max-line-length': lower(79), 'max-complexity': lower(Infinity), 'max-doc-length': lower(Infinity),
   // NB-165: the oldest Python the flake8-typing-imports plugin checks for, raised up to the floor.
   'min-python-version': TARGET, min_python_version: TARGET,
   'per-file-ignores': {
@@ -223,8 +235,16 @@ const COVERAGE_RULES = {
 // NB-144: `paths` maps the same files measured in two places to one name; it leaves no line unmeasured.
 const COVERAGE_PREFIXES = [['paths.', NEUTRAL]];
 
+// NB-265: pylint, its limits lowered, `disable` shrunk and `enable` grown, in `[tool.pylint.<section>]`.
+const PYLINT_RULES = {
+  ...Object.fromEntries(Object.entries(PYLINT_LIMITS).map(([name, value]) => [name, lower(value)])),
+  disable: shrinks(), enable: grows(), 'fail-under': higher(10),
+  ...Object.fromEntries(PYLINT_NEUTRAL.map((name) => [name, NEUTRAL])),
+};
+
 const TOOLS = {
   ruff: { rules: RUFF_RULES, prefixes: RUFF_PREFIXES, alias: (key) => key.replace(/^lint\./, '') },
+  pylint: { rules: PYLINT_RULES, alias: pylintKey },
   mypy: { rules: MYPY_RULES },
   pytest: { rules: PYTEST_RULES, alias: (key) => key.replace(/^ini_options\./, '') },
   flake8: { rules: FLAKE8_RULES },
@@ -381,21 +401,34 @@ function tomlTool(name, before, after, context = {}) {
     if (onlyIni(before) && onlyIni(after)) return compareScope('tool.pytest.', tool, before, after, { ...options, strict: 'ini_options.strict' });
     return compareScope('tool.pytest.', tool, pytestScope(before), pytestScope(after), { ...options, strict: 'strict' });
   }
-  if (name === 'coverage' || name === 'ruff') {
-    const found = name === 'coverage' ? coverageExclusions(before, after) : ruffPlugins(before, after);
+  if (name === 'coverage') {
+    const found = coverageExclusions(before, after);
     const notes = compareScope(`tool.${name}.`, tool, found.before, found.after, options);
     return notes === null ? null : [...found.notes, ...notes];
   }
+  if (name === 'ruff') return ruffTable('tool.ruff.', before, after, options, context.why);
   return tool === undefined ? null : compareScope(`tool.${name}.`, tool, before, after, options);
 }
+
+// The settings of a plugin selected only now (NB-144), then the rule set and the line limit read as what
+// they enforce (NB-266, NB-275), then each other key by the table.
+function ruffTable(prefix, before, after, options, why = null) {
+  const plugins = ruffPlugins(before, after);
+  const rules = ruffRules(plugins.before, plugins.after, why);
+  if (rules === null) return null;
+  const [was, now] = [unsafeFixes(rules.before, rules.after), unsafeFixes(rules.after, rules.before)];
+  const notes = compareScope(prefix, TOOLS.ruff, was, now, options);
+  return notes === null ? null : [...plugins.notes, ...rules.notes.map((note) => (prefix === '' ? note : `${prefix.slice(0, -1)}: ${note}`)), ...notes];
+}
+// NB-274: `unsafe-fixes` decides what a run fixes, which counts only where `fix` is on.
+const unsafeFixes = (table, other) => (table.fix === true || other.fix === true ? table : Object.fromEntries(Object.entries(table).filter(([key]) => key !== 'unsafe-fixes')));
 
 // ruff.toml and .ruff.toml: the table of ruff at the top of the file.
 function tomlRuff(before, after, context = {}) {
   const { value, moves } = mapTable(before, context.renames ?? NO_RENAMES);
   if (deepEqual(value, after)) return moves.map((move) => `follows the rename ${move}`);
-  const found = ruffPlugins(value, after);
-  const notes = compareScope('', TOOLS.ruff, found.before, found.after, { floor: context.floor ?? null });
-  return notes === null ? null : [...moves.map((move) => `follows the rename ${move}`), ...found.notes, ...notes];
+  const notes = ruffTable('', value, after, { floor: context.floor ?? null }, context.why);
+  return notes === null ? null : [...moves.map((move) => `follows the rename ${move}`), ...notes];
 }
 
 function pyproject(before, after, context = {}) {
@@ -618,8 +651,27 @@ function ini(before, after, context = {}) {
     const [was, now] = [before[name] ?? {}, after[name] ?? {}];
     if (found.tool === 'coverage') return compareScope(`[${name}] `, TOOLS.coverage, { [found.scope]: was }, { [found.scope]: now });
     if (found.scope === 'override') return compareScope(`[${name}] `, TOOLS.mypy, was, now, { inherits: true, floor: context.floor ?? null });
+    if (found.tool === 'flake8') return flake8Section(name, was, now, context);
     return compareScope(`[${name}] `, TOOLS[found.tool], was, now, { strict: found.tool === 'mypy' || found.tool === 'pytest' ? 'strict' : null, floor: context.floor ?? null });
   })]);
+}
+
+// NB-266: the rule set of flake8 read as what it enforces, then each other key by the table.
+function flake8Section(name, was, now, context = {}) {
+  let notes = [];
+  let [left, right] = [was, now];
+  if (SELECTION_KEYS.some((key) => !deepEqual(was[key], now[key]))) {
+    const found = selectionChange('flake8', was, now);
+    if (found.notes === null) {
+      context.why?.push(`flake8 no longer enforces ${found.lost.slice(0, 5).join(', ')}`);
+      return null;
+    }
+    notes = found.notes.map((note) => `[${name}] ${note}`);
+    const strip = (value) => Object.fromEntries(Object.entries(value).filter(([key]) => !SELECTION_KEYS.includes(key)));
+    [left, right] = [strip(was), strip(now)];
+  }
+  const rest = compareScope(`[${name}] `, TOOLS.flake8, left, right, { floor: context.floor ?? null });
+  return rest === null ? null : [...notes, ...rest];
 }
 
 // NB-119: 16 Dec 2026, round 10, a new evaluator: a linter enabled in .golangci.yml, and an eslint rule

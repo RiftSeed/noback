@@ -81,7 +81,8 @@ test('NB-75 judge: the tool sections of pyproject.toml, ruff, mypy, pytest and c
     assert.match(run.stdout, /made stricter, no record needed: pyproject\.toml: tool\./);
   }
   const looser = [
-    PYPROJECT.replace('ignore = ["UP038", "E501"]', 'ignore = ["UP038", "E501", "B"]'),
+    // NB-266, round 15: an ignore of a code the base did not select passes now; one the base enforced does not.
+    PYPROJECT.replace('ignore = ["UP038", "E501"]', 'ignore = ["UP038", "E501", "F401"]'),
     PYPROJECT.replace('select = ["E", "F"]', 'select = ["E", "UP"]'),
     PYPROJECT.replace('"tests/*" = ["S101", "E402"]', '"tests/*" = ["S101", "E402"]\n"src/*" = ["ALL"]'),
     PYPROJECT.replace('warn_unused_ignores = false', 'warn_unused_ignores = false\nignore_errors = true'),
