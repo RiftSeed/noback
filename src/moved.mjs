@@ -209,7 +209,21 @@ function generatedFiles(root, def, commit, value, lock) {
 // whose originals stay, with the same suppressions and a skipped test. On a `counts` ratchet that may
 // only fall, a file the change adds that git finds copied from a file of the base (`--find-copies-harder`)
 // is excused the findings it repeats from that file, by their lines; a finding on a line the source
-// does not hold counts.
+// does not hold counts. The source is read as it stands after the change (lines it gave up moved, they
+// were not copied), and a copy shares at least COPY_LINES lines with it: a short file copied with its
+// suppression is a new suppression (NB-50).
+const COPY_LINES = 20;
+function sharedLines(now, was) {
+  const left = new Map();
+  for (const line of was.toString('utf8').split('\n')) if (line.trim() !== '') left.set(line, (left.get(line) ?? 0) + 1);
+  let shared = 0;
+  for (const line of now.toString('utf8').split('\n')) {
+    if ((left.get(line) ?? 0) === 0) continue;
+    left.set(line, left.get(line) - 1);
+    shared += 1;
+  }
+  return shared;
+}
 const copiesByRoot = new Map();
 function copySources(root, commit) {
   const key = `${root}\0${commit}`;
@@ -228,8 +242,8 @@ function copiedFiles(root, name, def, commit, value, lock) {
   const added = Object.keys(value).filter((key) => own(value, key) > own(lock, key) && own(lock, key) === 0 && showAt(root, commit, key) === null);
   if (added.length === 0) return [];
   const sources = copySources(root, commit);
-  const copies = added.filter((key) => sources.has(key)).map((key) => ({ file: key, from: sources.get(key), now: readNow(root, key), was: showAt(root, commit, sources.get(key)) }))
-    .filter(({ now, was }) => now !== null && was !== null);
+  const copies = added.filter((key) => sources.has(key)).map((key) => ({ file: key, from: sources.get(key), now: readNow(root, key), was: readNow(root, sources.get(key)) }))
+    .filter(({ now, was }) => now !== null && was !== null && sharedLines(now, was) >= COPY_LINES);
   if (copies.length === 0) return [];
   const gained = gainedLines(name, def, root, copies.map(({ now, was }) => [now, was]));
   return copies.map(({ file, from }, index) => {

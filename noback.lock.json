@@ -483,6 +483,7 @@
       "NB-17 submodule: a judge glob that reaches only a submodule is accepted with a base as without one",
       "NB-17 submodule: a submodule under a judge glob that moves to another commit is a loosening a record can cover",
       "NB-170 attack: a line a copy adds beyond its source counts, and a new file that is no copy counts whole",
+      "NB-170 attack: a short file copied with its suppression counts, and so does a copy of lines its source gave up",
       "NB-170 check: a file added as a copy of a file that stays brings the suppressions and skips of its source with a note",
       "NB-171 attack: a bare ignore, an ignore on a line whose code changed, one of another checker, or with no version raised stays counted",
       "NB-171 check: a coded ignore of the checker the change raises, appended to a line otherwise unchanged, passes with a note",

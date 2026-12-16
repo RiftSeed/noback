@@ -50,3 +50,17 @@ test('NB-170 attack: a line a copy adds beyond its source counts, and a new file
   const skipped = changed(repo, { 'adapters/bun/src/adapter.test.ts': SPEC.replace("it('step 0'", "it.skip('step 0'") });
   assert.equal(skipped.status, 1, skipped.stdout);
 });
+
+test('NB-170 attack: a short file copied with its suppression counts, and so does a copy of lines its source gave up', () => {
+  const repo = makeRepo({ ...PROJECT, 'src/flag.ts': '// @ts-ignore\nexport const flag = load();\n' });
+  assert.equal(cli(repo, ['init', '--approver', 'owner']).status, 0);
+  commitAll(repo, 'noback');
+  const short = changed(repo, { 'src/flag2.ts': '// @ts-ignore\nexport const flag = load();\n' });
+  assert.equal(short.status, 1, short.stdout);
+  assert.doesNotMatch(short.stdout, /copied from/);
+  const moved = changed(repo, {
+    'src/adapter/node/adapter.ts': ADAPTER.replace('// @ts-ignore\n', ''),
+    'adapters/bun/src/adapter.ts': `${ADAPTER}// @ts-ignore\nexport const extra = 1\n`,
+  });
+  assert.equal(moved.status, 1, moved.stdout);
+});
