@@ -158,55 +158,161 @@ function matrixRows(strategy) {
 
 // NB-117: a version of a runtime, as numbers, or null. 16 Dec 2026, round 10, the engineering lead:
 // node 20 bumped to 22 in a matrix was a loosening, and so was an old row dropped beside a newer one.
+// NB-145: Round 11, track K. A free-threaded Python (`3.14t`) and PyPy (`pypy-3.11`, `pypy3.11`) are
+// versions too, each of its own flavour: a value only stands in for another of the same flavour.
+const VERSION = /^(pypy-?)?v?(\d+(?:\.\d+)*)(?:\.x)?(t)?$/;
 const versionOf = (value) => {
-  const found = /^v?(\d+(?:\.\d+)*)(?:\.x)?$/.exec(String(value));
-  return found === null ? null : found[1].split('.').map(Number);
+  const found = VERSION.exec(String(value));
+  return found === null ? null : found[2].split('.').map(Number);
+};
+const flavourOf = (value) => {
+  const found = VERSION.exec(String(value));
+  return found === null ? null : found[1] ? 'pypy' : found[3] ? 'free-threaded' : 'plain';
 };
 const compareVersions = (a, b) => {
   for (let at = 0; at < Math.max(a.length, b.length); at += 1) if ((a[at] ?? 0) !== (b[at] ?? 0)) return (a[at] ?? 0) - (b[at] ?? 0);
   return 0;
 };
-const newest = (values) => values.map(versionOf).sort(compareVersions).at(-1);
-// A row of `include` without its versions: the runtime it stands for.
-const runtimeOf = (entry) => (isMap(entry) ? canon(Object.fromEntries(Object.entries(entry).filter(([, value]) => versionOf(value) === null))) : canon(entry));
+const newestOf = (versions) => [...versions].sort(compareVersions).at(-1) ?? null;
+// A version written inside a longer value (`Stress 3.14t`, `stress-py3.14t`).
+const EMBEDDED = /(?<![\d.])(\d+)\.(\d+)(t?)(?![\d.])/g;
+// A row of `include`, or a value of an axis that is a map, without its versions: the runtime it stands
+// for, and the newest version it names.
+function shapeOf(entry) {
+  if (!isMap(entry)) return { shape: canon(entry), newest: versionOf(entry) };
+  const versions = [];
+  const shape = Object.fromEntries(Object.entries(entry).map(([key, value]) => {
+    if (versionOf(value) !== null) {
+      if (flavourOf(value) !== 'pypy') versions.push(versionOf(value));
+      return [key, `version ${flavourOf(value)}`];
+    }
+    if (typeof value !== 'string') return [key, value];
+    return [key, value.replace(EMBEDDED, (_, major, minor, free) => {
+      versions.push([Number(major), Number(minor)]);
+      return `version${free}`;
+    })];
+  }));
+  return { shape: canon(shape), newest: newestOf(versions) };
+}
+const atLeast = (a, b) => b === null || (a !== null && compareVersions(a, b) >= 0);
+// NB-145: versions below the support floor the change raises (requires-python, python_requires).
+const belowFloor = (version, floor) => version !== null && floor?.after != null && floor.before != null
+  && compareVersions(floor.after, floor.before) > 0 && compareVersions(version, floor.after) < 0;
 
-// A row that may go: a version of an axis that keeps a version at least as new, or an include row
-// whose runtime keeps another row.
-function mayGo(row, before, after) {
-  const axis = /^axis (\S+) /.exec(row);
+// A value of an axis of versions that may go: the axis keeps a value of the same flavour at least as new
+// as the newest of that flavour it held, or the value is below the floor the change raises.
+function versionMayGo(value, was, now, floor) {
+  if (now.length === 0 || ![...was, ...now].every((item) => versionOf(item) !== null)) return false;
+  if (flavourOf(value) !== 'pypy' && belowFloor(versionOf(value), floor)) return true;
+  const same = (items) => items.filter((item) => flavourOf(item) === flavourOf(value)).map(versionOf);
+  const kept = newestOf(same(now));
+  return kept !== null && compareVersions(kept, newestOf(same(was))) >= 0;
+}
+
+// A row that is a map (an include row, or a value of an axis of maps) may go when a row of the same
+// runtime stays with a version at least as new, or when every version it names is below the floor the
+// change raises.
+function rowMayGo(entry, candidates, floor) {
+  const { shape, newest } = shapeOf(entry);
+  if (newest !== null && belowFloor(newest, floor)) return true;
+  return candidates.some((item) => {
+    const other = shapeOf(item);
+    return other.shape === shape && atLeast(other.newest, newest);
+  });
+}
+
+// NB-145: include rows moved whole into an axis of maps (the matrix split into that axis and others):
+// the axis that holds every include row of the base, or null.
+function movedInto(before, after) {
+  if (before.include.length === 0 || after.include.length > 0) return null;
+  return Object.keys(after.axes).find((axis) => !Object.hasOwn(before.axes, axis)
+    && before.include.every((entry) => after.axes[axis].some((value) => canon(value) === canon(entry)))) ?? null;
+}
+
+function mayGo(row, before, after, floor) {
+  const axis = /^axis (\S+) (.*)$/.exec(row);
   if (axis !== null) {
     const [was, now] = [before.axes[axis[1]] ?? [], after.axes[axis[1]] ?? []];
-    if (now.length === 0 || ![...was, ...now].every((value) => versionOf(value) !== null)) return false;
-    return compareVersions(newest(now), newest(was)) >= 0;
+    const value = JSON.parse(axis[2]);
+    if (isMap(value)) return rowMayGo(value, now, floor);
+    return versionMayGo(value, was, now, floor);
   }
   if (row.startsWith('include ')) {
     const entry = before.include.find((item) => `include ${canon(item)}` === row);
-    return after.include.some((item) => runtimeOf(item) === runtimeOf(entry));
+    const into = movedInto(before, after);
+    if (into !== null) return true;
+    return rowMayGo(entry, after.include, floor);
   }
   return false;
 }
 
-function matrixChange(was, now, where, out) {
+function matrixChange(was, now, where, out, floor = null) {
   const [before, after] = [matrixRows(was), matrixRows(now)];
   if (before.rows === null || after.rows === null) {
     if (canon(was) !== canon(now)) out.loosened.push(`${where}: the strategy changed`);
-    return;
+    return null;
   }
   const gone = before.rows.filter((row) => !row.startsWith('exclude ') && !after.rows.includes(row));
-  const lost = gone.filter((row) => !mayGo(row, before, after));
+  const lost = gone.filter((row) => !mayGo(row, before, after, floor));
   const excluded = after.rows.filter((row) => row.startsWith('exclude ') && !before.rows.includes(row));
+  const into = movedInto(before, after);
   if (lost.length > 0 || excluded.length > 0) out.loosened.push(`${where}: matrix entries removed (${[...lost, ...excluded].map((row) => row.replace(/^axis /, '')).join('; ')})`);
-  else if (gone.length > 0) out.stricter.push(`${where}: matrix rows replaced by newer versions of the same runtime`);
+  else if (into !== null) out.stricter.push(`${where}: the include rows moved into the axis ${into}, every one of them kept`);
+  else if (gone.length > 0) out.stricter.push(`${where}: matrix rows replaced by newer versions of the same runtime, or below the support floor the change raises`);
   const added = after.rows.filter((row) => !row.startsWith('exclude ') && !before.rows.includes(row));
   if (added.length > 0) out.stricter.push(`${where}: matrix entries added`);
+  return { into, before: before.axes, after: after.axes };
+}
+
+// NB-145: a job whose include rows moved into the axis `into` reads `matrix.<into>.<key>` where it read
+// `matrix.<key>`: its strings are read back the old way before they are compared.
+function readBack(value, into) {
+  if (typeof value === 'string') return value.replace(new RegExp(`\\bmatrix\\.${into.replace(/[.*+?^${}()|[\]\\-]/g, '\\$&')}\\.`, 'g'), 'matrix.');
+  if (Array.isArray(value)) return value.map((item) => readBack(item, into));
+  if (isMap(value)) return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, readBack(item, into)]));
+  return value;
+}
+// The other axes the split added may not be read by a test step of the job.
+function readsAxes(job, axes) {
+  const text = JSON.stringify(job.steps.filter((step) => step.command !== null));
+  return axes.some((axis) => new RegExp(`\\bmatrix\\.${axis.replace(/[.*+?^${}()|[\]\\-]/g, '\\$&')}\\b`).test(text));
 }
 
 // NB-111: the settings of the environment that the test runners read.
-const RUNNER_ENV = /^(?:CI|NODE_OPTIONS|NODE_ENV|NODE_V8_COVERAGE|PYTEST_\w*|PYTHON\w*|PY_\w*|JEST_\w*|VITEST\w*|VITE_\w*|COVERAGE_\w*|MYPY\w*|RUFF_\w*|ESLINT\w*|TS_NODE_\w*|TSC_\w*|GO\w*|CGO_\w*|CARGO_\w*|RUST\w*|TOX_\w*|NOX_\w*|SKIP\w*|NPM_CONFIG_\w*|PNPM_\w*|YARN_\w*|GOLANGCI_\w*|BIOME_\w*|OXLINT\w*)$/i;
-function envChange(was, now, where, out, every) {
+// NB-146: a variable named for a version, set to an axis of the matrix that the base holds unchanged, is
+// the value the matrix already gives; the matrix is judged on its own (NB-117, NB-145).
+const VERSION_ENV = /^(?:PYTHON|PYTHON_VERSION|PY_VERSION|NODE_VERSION|GO_VERSION|RUST_VERSION)$/;
+const MATRIX_VALUE = /^\$\{\{\s*matrix\.([\w-]+)\s*\}\}$/;
+function fromMatrix(key, value, matrix) {
+  const found = VERSION_ENV.test(key) && typeof value === 'string' ? MATRIX_VALUE.exec(value.trim()) : null;
+  if (found === null || matrix === null) return false;
+  const [was, now] = [matrix.before?.[found[1]], matrix.after?.[found[1]]];
+  return was !== undefined && now !== undefined && canon(was) === canon(now);
+}
+export const RUNNER_ENV = /^(?:CI|NODE_OPTIONS|NODE_ENV|NODE_V8_COVERAGE|PYTEST_\w*|PYTHON\w*|PY_\w*|JEST_\w*|VITEST\w*|VITE_\w*|COVERAGE_\w*|MYPY\w*|RUFF_\w*|ESLINT\w*|TS_NODE_\w*|TSC_\w*|GO\w*|CGO_\w*|CARGO_\w*|RUST\w*|TOX_\w*|NOX_\w*|SKIP\w*|NPM_CONFIG_\w*|PNPM_\w*|YARN_\w*|GOLANGCI_\w*|BIOME_\w*|OXLINT\w*)$/i;
+// NB-146: a key renamed with its value kept, where the script now reads the new name and no longer the
+// old one, is the same setting.
+const readsVariable = (run, name) => typeof run === 'string' && new RegExp(`\\$(?:\\{${name}\\}|${name}(?![\\w]))`).test(run);
+function envRenames(was, now, keys, runs) {
+  if (runs === null) return [];
+  const gone = keys.filter((key) => Object.hasOwn(was, key) && !Object.hasOwn(now, key));
+  const fresh = keys.filter((key) => Object.hasOwn(now, key) && !Object.hasOwn(was, key));
+  const pairs = [];
+  for (const old of gone) {
+    const next = fresh.find((key) => canon(now[key]) === canon(was[old]) && !pairs.some(([, taken]) => taken === key));
+    if (next !== undefined && readsVariable(runs.after, next) && !readsVariable(runs.after, old) && readsVariable(runs.before, old)) pairs.push([old, next]);
+  }
+  return pairs;
+}
+function envChange(was, now, where, out, every, matrix = null, runs = null) {
   const keys = [...new Set([...Object.keys(was), ...Object.keys(now)])].filter((key) => canon(was[key] ?? null) !== canon(now[key] ?? null));
-  const judged = every ? keys : keys.filter((key) => RUNNER_ENV.test(key));
+  const renamed = envRenames(was, now, keys, runs);
+  const settled = new Set(renamed.flat());
+  for (const key of keys) if (!settled.has(key) && Object.hasOwn(now, key) && fromMatrix(key, now[key], matrix)) settled.add(key);
+  const judged = (every ? keys : keys.filter((key) => RUNNER_ENV.test(key))).filter((key) => !settled.has(key));
   if (judged.length > 0) out.loosened.push(`${where} changed (${judged.sort().join(', ')})`);
+  for (const [old, next] of renamed) out.stricter.push(`${where}: ${old} renamed ${next}, its value kept`);
+  for (const key of keys.filter((name) => settled.has(name) && !renamed.flat().includes(name))) out.stricter.push(`${where}: ${key} set to an axis of the matrix the base holds unchanged`);
 }
 
 // NB-118: golangci-lint-action told to pass whatever it finds, or to look at new issues only.
@@ -238,7 +344,7 @@ function fieldsChange(was, now, where, out, fields) {
 // The steps of the base job that the judge reads, each matched to a step of the change with the same
 // script; what is left over was removed or changed. NB-110: a script rewritten is read around its
 // command; NB-111: the env of a test step is judged whole.
-function stepsChange(id, was, now, out, context) {
+function stepsChange(id, was, now, out, context, matrix = null) {
   const left = [...now.steps];
   const before = out.loosened.length;
   const rewritten = [];
@@ -260,7 +366,7 @@ function stepsChange(id, was, now, out, context) {
       for (const text of found.stricter) out.stricter.push(`${where}: ${text}`);
       rewritten.push(step.command);
     }
-    envChange(step.env, next.env, `${where}: its env`, out, true);
+    envChange(step.env, next.env, `${where}: its env`, out, true, matrix, { before: step.run, after: next.run });
     fieldsChange(step, next, where, out, ['shell', 'working-directory']);
     left.splice(at, 1);
   }
@@ -298,7 +404,7 @@ export function testStepsChange(before, after, context = null) {
   for (const id of before.judged) {
     const was = before.jobs[id];
     const renamed = after.jobs[id] === undefined ? renamedJob(was, before, after) : null;
-    const now = after.jobs[id] ?? (renamed === null ? undefined : after.jobs[renamed]);
+    let now = after.jobs[id] ?? (renamed === null ? undefined : after.jobs[renamed]);
     if (renamed !== null) {
       out.stricter.push(`job ${id} renamed ${renamed}`);
       taken.add(renamed);
@@ -308,12 +414,17 @@ export function testStepsChange(before, after, context = null) {
       continue;
     }
     const where = `job ${id}`;
+    const matrix = matrixChange(was.strategy, now.strategy, where, out, context?.floor?.() ?? null);
+    if (matrix?.into) {
+      const others = Object.keys(matrix.after).filter((axis) => axis !== matrix.into && !Object.hasOwn(matrix.before, axis));
+      if (readsAxes(now, others)) out.loosened.push(`${where}: a test step reads an axis the split added (${others.join(', ')})`);
+      now = { ...readBack(now, matrix.into), strategy: now.strategy };
+    }
     fieldsChange(was, now, where, out, ['uses', 'shell']);
-    envChange(was.env ?? {}, now.env ?? {}, `${where}: its env`, out, false);
+    envChange(was.env ?? {}, now.env ?? {}, `${where}: its env`, out, false, matrix);
     const needs = asList(now.needs).filter((name) => !asList(was.needs).includes(name));
     if (needs.length > 0) out.loosened.push(`${where}: needs ${needs.join(', ')} added`);
-    matrixChange(was.strategy, now.strategy, where, out);
-    stepsChange(id, was, now, out, context);
+    stepsChange(id, was, now, out, context, matrix);
   }
   if (after.judged.some((id) => !taken.has(id) && before.jobs[id] === undefined)) out.stricter.push('jobs with test steps added');
   return out;

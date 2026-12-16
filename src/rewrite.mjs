@@ -57,33 +57,60 @@ const VALUED = new Set([...CONFIG, '-t', '--testNamePattern', '--testPathPattern
 // Flags whose value is optional: the next word is the value only when it is a number.
 const NUMBERED = new Set(['--bail', '--maxWorkers', '-n']);
 
+// NB-140: a command substitution `$(...)` and an expression `${{ ... }}` are one word: their spaces and
+// operators are masked while the line is cut, and given back in the words.
+const MASKS = new Map([[' ', '\u{F0000}'], ['\t', '\u{F0001}'], ['|', '\u{F0002}'], ['&', '\u{F0003}'], [';', '\u{F0004}'], [')', '\u{F0005}'], ['<', '\u{F0006}'], ['>', '\u{F0007}'], ['`', '\u{F0008}'], ['#', '\u{F0009}']]);
+const UNMASK = new Map([...MASKS].map(([plain, masked]) => [masked, plain]));
+const mask = (text) => text.replace(/\$\([^()]*\)|\$\{\{[^}]*\}\}/g, (found) => `${found.slice(0, 2)}${[...found.slice(2, -1)].map((char) => MASKS.get(char) ?? char).join('')}${found.at(-1)}`);
+const unmask = (text) => [...text].map((char) => UNMASK.get(char) ?? char).join('');
+
 // The words of a command line, quotes taken off.
 function words(text) {
   const out = [];
-  for (const found of text.matchAll(/'([^']*)'|"((?:[^"\\]|\\.)*)"|(\S+)/g)) out.push(found[1] ?? found[2] ?? found[3]);
+  for (const found of text.matchAll(/'([^']*)'|"((?:[^"\\]|\\.)*)"|(\S+)/g)) out.push(unmask(found[1] ?? found[2] ?? found[3]));
   return out;
 }
+
+// NB-140: the flags of a launcher that take a value (`uv run --only-group tox`, `uvx --with=tox-uv`): a
+// command word that is such a value is not the command.
+const LAUNCHER_VALUED = new Set(['--only-group', '--group', '--with', '--from', '--python', '-p', '--extra', '--package', '--project', '--directory', '--env', '-e', '--with-requirements']);
+const LAUNCHER_FLAG = /(?:^|\s)(--?[\w-]+)(?:=|\s+)$/;
+const isLauncherValue = (line, index) => {
+  const found = LAUNCHER_FLAG.exec(line.slice(0, index));
+  return found !== null && LAUNCHER_VALUED.has(found[1]);
+};
+// The flags of a command that take a value, beyond those of every command: tox selects environments by
+// name (-e), factor (-f) and label (-m), and runs them in parallel (-p); nox selects sessions (-s) and tags (-t).
+const COMMAND_VALUED = {
+  tox: new Set(['-e', '--env', '-f', '--factor', '-m', '--labels', '-p', '--parallel', '--installpkg', '-x', '--override']),
+  nox: new Set(['-s', '--session', '--sessions', '-t', '--tags', '-p', '--python']),
+};
+const COMMAND_NEUTRAL = { tox: new Set(['-p', '--parallel', '--parallel-live', '-o', '--parallel-no-spinner']) };
+const TOX_SELECT = new Map([['-e', 'e'], ['--env', 'e'], ['-f', 'f'], ['--factor', 'f'], ['-m', 'm'], ['--labels', 'm']]);
+const commandWord = (command) => command.split(' ').at(-1);
 
 const commandPattern = (command) => new RegExp(`(?<![\\w./-])${command.split(' ').map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s+')}(?![\\w./-])`);
 
 // Where the command stands in the script: its line, and the arguments after it up to an operator.
 function locate(script, command) {
   const lines = script.split('\n');
-  const pattern = commandPattern(command);
+  const pattern = new RegExp(commandPattern(command).source, 'g');
   for (let at = 0; at < lines.length; at += 1) {
-    const found = pattern.exec(lines[at]);
-    if (found === null) continue;
-    const rest = lines[at].slice(found.index + found[0].length);
-    const end = rest.search(/\s#|[|&;)<>`]/);
-    return { line: at, args: words(end < 0 ? rest : rest.slice(0, end)) };
+    for (const found of lines[at].matchAll(pattern)) {
+      if (isLauncherValue(lines[at], found.index)) continue;
+      const rest = mask(lines[at].slice(found.index + found[0].length));
+      const end = rest.search(/\s#|[|&;)<>`]/);
+      return { line: at, args: words(end < 0 ? rest : rest.slice(0, end)) };
+    }
   }
   return null;
 }
 
 // The arguments as flags (each `name` or `name=value`) and positional words.
-function parse(args) {
+function parse(args, command = '') {
   const flags = [];
   const positional = [];
+  const valued = COMMAND_VALUED[commandWord(command)] ?? new Set();
   for (let at = 0; at < args.length; at += 1) {
     const word = args[at];
     if (word === '--') continue;
@@ -98,7 +125,7 @@ function parse(args) {
       continue;
     }
     const next = args[at + 1];
-    const takes = NUMBERED.has(word) ? next !== undefined && /^\d+$/.test(next) : VALUED.has(word) && next !== undefined && !next.startsWith('-');
+    const takes = NUMBERED.has(word) && !valued.has(word) ? next !== undefined && /^\d+$/.test(next) : (VALUED.has(word) || valued.has(word)) && next !== undefined && !next.startsWith('-');
     flags.push({ name: word, value: takes ? next : '' });
     if (takes) at += 1;
   }
@@ -150,11 +177,12 @@ function configChange(added, removed, context, dir, out) {
   for (const flag of removed) out.stricter.push(`${shown(flag)} removed, back to the configuration found by default`);
 }
 
-function flagsChange(was, now, context, dir, out) {
+function flagsChange(was, now, context, dir, out, command = '') {
   const [before, after] = [was.map(keyOf), now.map(keyOf)];
   const added = minus(after, before).map((key) => now.find((flag) => keyOf(flag) === key));
   const removed = minus(before, after).map((key) => was.find((flag) => keyOf(flag) === key));
-  const neutral = (flag) => NEUTRAL.has(flag.name);
+  const own = COMMAND_NEUTRAL[commandWord(command)];
+  const neutral = (flag) => NEUTRAL.has(flag.name) || Boolean(own?.has(flag.name));
   configChange(added.filter(isConfig), removed.filter(isConfig), context, dir, out);
   for (const flag of added.filter((item) => !isConfig(item) && !neutral(item))) {
     if (strict(flag)) out.stricter.push(`${flag.name} added, which only makes the run stricter`);
@@ -183,10 +211,63 @@ export function rewriteChange(was, now, command, context = null, dir = null) {
     return out;
   }
   operatorsChange(String(was), String(now), before.line, after.line, out);
-  const [old, fresh] = [parse(before.args), parse(after.args)];
-  flagsChange(old.flags, fresh.flags, context, dir, out);
+  const [old, fresh] = [parse(before.args, command), parse(after.args, command)];
+  if (commandWord(command) === 'tox') {
+    const [left, right] = [selection(old.flags), selection(fresh.flags)];
+    toxSelectionChange(left.select, right.select, context?.tox?.(dir) ?? null, out);
+    flagsChange(left.rest, right.rest, context, dir, out, command);
+  } else {
+    flagsChange(old.flags, fresh.flags, context, dir, out, command);
+  }
   pathsChange(old.positional, fresh.positional, out);
   return out;
+}
+
+// NB-140: what a tox step selects: environments by name, factors and labels, each a list.
+function selection(flags) {
+  const select = { e: [], f: [], m: [] };
+  const rest = [];
+  for (const flag of flags) {
+    const kind = TOX_SELECT.get(flag.name);
+    if (kind === undefined) rest.push(flag);
+    else select[kind].push(...flag.value.split(',').map((item) => item.trim()).filter(Boolean));
+  }
+  return { select, rest };
+}
+
+// A shell variable in an environment name stands for a value set elsewhere: two names that differ only
+// in the variable they read select by the same factors.
+const VARIABLE = /\$(?:\{\w+\}|\w+)/g;
+const withoutVariables = (name) => name.replace(VARIABLE, '$V');
+const hasVariable = (name) => /\$/.test(name);
+
+// NB-140: a selection changed. Each environment the base named must still be selected: by the same
+// name, by a name that reads another variable in its place, by a factor every one of its factors
+// includes (tox -f), or by a label that tox.ini gives it (tox -m); a factor or a label filter of the
+// base must stay. A filter that tox.ini cannot confirm to select something stays a loosening.
+function toxSelectionChange(was, now, tox, out) {
+  if (JSON.stringify(was) === JSON.stringify(now)) return;
+  const selectedBy = (factor) => (tox === null ? [] : [...tox.envs].filter((env) => env.split('-').includes(factor)));
+  const covered = (name) => {
+    if (now.e.includes(name)) return 'kept';
+    if (hasVariable(name) && now.e.some((other) => hasVariable(other) && withoutVariables(other) === withoutVariables(name))) return `${name} reads another variable in its place`;
+    const factor = now.f.find((value) => name.split('-').includes(value) && selectedBy(value).length > 0);
+    if (factor !== undefined) return `-e ${name} → -f ${factor}, which selects ${selectedBy(factor).join(', ')}`;
+    const label = now.m.find((value) => tox?.labels.get(value)?.has(name));
+    if (label !== undefined) return `-e ${name} → -m ${label}, which selects ${[...tox.labels.get(label)].join(', ')}`;
+    return null;
+  };
+  const nothingBefore = was.e.length + was.f.length + was.m.length === 0;
+  if (nothingBefore) {
+    out.loosened.push('tox environments selected where the step ran the default list');
+    return;
+  }
+  for (const name of was.e) {
+    const how = covered(name);
+    if (how === null) out.loosened.push(`-e ${name} no longer selected`);
+    else if (how !== 'kept') out.stricter.push(`tox selection: ${how}`);
+  }
+  for (const kind of ['f', 'm']) for (const value of was[kind]) if (!now[kind].includes(value)) out.loosened.push(`-${kind} ${value} removed`);
 }
 
 // The arguments of an action given as text (`with: args:`), compared as the flags of a command.

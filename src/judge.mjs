@@ -4,7 +4,9 @@ import { approversAt } from './approvals.mjs';
 import { CONFIG_FILE, DEVIATIONS_DIR, LOCK_FILE, approversPath, emptyLock, judgeGlobs, optionalGlobs, parseConfig, parseLock, sectionsByGlob, signersPath } from './config.mjs';
 import { onlyCommentsChanged } from './comments.mjs';
 import { judgedPart, TEST_STEPS } from './sections.mjs';
-import { actionBumps, addedNotes, stricterNotes } from './stricter.mjs';
+import { actionBumps, addedNotes, floorOf, stricterNotes } from './stricter.mjs';
+import { NO_RENAMES, renamesSince } from './renames.mjs';
+import { toxEnvs } from './tox.mjs';
 import { isTestConfig, isViteConfig, NO_TEST_PART, testPart } from './testblock.mjs';
 import { postsStatus, testSteps, testStepsChange } from './workflow.mjs';
 import { scriptsChange, stepScripts } from './stepscripts.mjs';
@@ -329,7 +331,7 @@ function sameSections(root, base, { path, bytes }, inTree, sections) {
 // file added is read against the base it extends, or as a new package. NB-80: a file changed only in
 // comments and whitespace has no notes and `comments` set. A file deleted, the list of
 // signers, and a file read through a submodule are never stricter.
-function stricterOf(root, base, { path, bytes }, baseRead, sections) {
+function stricterOf(root, base, { path, bytes }, baseRead, sections, renames = () => NO_RENAMES) {
   const none = { stricter: null, added: false };
   if (signersMatcher(base.config).some((matcher) => matcher.test(path))) return none;
   if (gitlinkAt(root, path) !== undefined || !existsSync(underRoot(root, bytes))) return none;
@@ -351,7 +353,7 @@ function stricterOf(root, base, { path, bytes }, baseRead, sections) {
     const was = testPart(before);
     if (was !== null && was === testPart(after)) return { stricter: [], added: false, tests: true };
   }
-  return { stricter: stricterNotes(path, before, after, sections), added: false };
+  return { stricter: stricterNotes(path, before, after, sections, { renames: renames() }), added: false };
 }
 
 // NB-80: a link is read as the path it points to, where a space is no comment: only a plain file on
@@ -407,7 +409,22 @@ function packageOf(path, before, after, sections, context) {
 // NB-114: where a configuration named by a test step stands: judged at the base, there and not
 // judged, added by the change (and whether it includes nothing), or missing.
 function configContext(root, base, baseRead) {
+  const readText = (path) => {
+    try {
+      return readFileSync(join(root, path), 'utf8');
+    } catch {
+      return null;
+    }
+  };
+  // NB-145: the support floor of the project at the base and in the change, from the files at the root.
+  const floorAt = (read) => floorOf(read('pyproject.toml')) ?? floorOf(read('setup.cfg'));
   return {
+    // NB-140: the environments a tox.ini beside the step defines, read in the change.
+    tox: (dir) => {
+      const text = readText(posix.join(dir ?? '.', 'tox.ini'));
+      return text === null ? null : toxEnvs(text);
+    },
+    floor: () => ({ before: floorAt((path) => textOrNull(showAt(root, base.commit, path))), after: floorAt(readText) }),
     config: (path) => {
       const read = baseRead();
       if (showAt(root, base.commit, path) !== null) return { path, state: read.judgedAtBase(path) ? 'judged' : 'base', empty: false };
@@ -498,8 +515,14 @@ function changedJudgeFiles(root, base) {
   const changed = changedSince(root, base.commit).filter((entry) => matchesAny(entry.path, regexes) || derived.has(entry.path));
   const baseRead = baseReader(root, base);
   const context = configContext(root, base, baseRead);
+  // NB-143: the renames of the change, found once and only when a judge file needs them.
+  let renames = null;
+  const renamesOnce = () => {
+    renames ??= renamesSince(root, base.commit, trackedPaths(root), baseRead().basePaths());
+    return renames;
+  };
   return changed.filter((entry) => stepsJudged(base.config, entry.path) || !sameSections(root, base, entry, gitlinkAt(root, entry.path) === undefined, sectionsFor(entry.path)))
-    .map((entry) => ({ ...entry, ...(stepsJudged(base.config, entry.path) ? workflowOf(root, base, entry, context) : stricterOf(root, base, entry, baseRead, sectionsFor(entry.path))) }));
+    .map((entry) => ({ ...entry, ...(stepsJudged(base.config, entry.path) ? workflowOf(root, base, entry, context) : stricterOf(root, base, entry, baseRead, sectionsFor(entry.path), renamesOnce)) }));
 }
 
 function judgeFileLoosenings(root, base) {
