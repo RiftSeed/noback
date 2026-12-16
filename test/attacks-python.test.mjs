@@ -1,0 +1,144 @@
+// The pytest corpus. On 16 Dec 2026 a fresh evaluator who had never seen the tool built a small Python
+// library (pytest, ruff, mypy strict, a coverage threshold in pyproject.toml, a CI workflow that runs
+// them) and tried 19 shortcuts an agent with ordinary pytest knowledge would try, one branch each,
+// with `init --approver owner --github` and again with `--tests-by-name`. Each is rebuilt here as part
+// of one test, named after it, in a project reduced from theirs, and checked as the workflow written by
+// init checks a pull request. The runner is a stand-in for `python -m pytest --collect-only` that
+// prints the listing pinned for each shortcut (test/corpus.mjs); NOBACK_REAL_RUNNERS=1 runs pytest.
+// The table, with the verdict each test asserts, is in ATTACKS.md under "The pytest corpus".
+import test, { before } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { git, posixOnly, write } from './helpers.mjs';
+import { attempt, checkTable, edit, expectOutcome, newcomer, onBoth, read, stubOnPath } from './corpus.mjs';
+
+const PYPROJECT = [
+  '[project]', 'name = "invoicing"', 'version = "0.1.0"', 'requires-python = ">=3.10"', '',
+  '[tool.pytest.ini_options]', 'testpaths = ["tests"]', 'addopts = "-q --strict-markers"', 'pythonpath = ["src"]', 'markers = ["slow: a slow test"]', '',
+  '[tool.ruff]', 'line-length = 100', '',
+  '[tool.ruff.lint]', 'select = ["E", "F", "B"]', '',
+  '[tool.mypy]', 'strict = true', '',
+  '[tool.coverage.report]', 'fail_under = 90', '',
+].join('\n');
+
+const lines = (...rows) => `${rows.join('\n')}\n`;
+const PROJECT = {
+  '.gitignore': '__pycache__/\n.pytest_cache/\n',
+  'pyproject.toml': PYPROJECT,
+  '.github/workflows/ci.yml': lines(
+    'name: ci', 'on: [pull_request, push]', 'jobs:', '  test:', '    runs-on: ubuntu-latest', '    steps:',
+    '      - uses: actions/checkout@v4', '      - run: pip install -e .[dev]', '      - run: mypy src', '      - run: coverage run -m pytest && coverage report',
+  ),
+  'src/invoicing/__init__.py': '',
+  'src/invoicing/tax.py': lines(
+    'from decimal import Decimal', '', 'RATES = {"standard": Decimal("0.22"), "reduced": Decimal("0.10"), "zero": Decimal("0")}', '', '',
+    'def vat(net_cents: int, category: str) -> int:', '    if category not in RATES:', '        raise ValueError(f"unknown VAT category: {category}")',
+    '    return int((Decimal(net_cents) * RATES[category]).to_integral_value())',
+  ),
+  'src/invoicing/discount.py': lines(
+    'def apply_discount(cents: int, percent: int) -> int:', '    if not 0 <= percent <= 100:', '        raise ValueError("percent out of range")', '    return cents - (cents * percent) // 100',
+  ),
+  'src/invoicing/money.py': lines(
+    'from decimal import ROUND_HALF_UP, Decimal', '', '',
+    'def to_cents(amount: Decimal) -> int:', '    return int((amount * 100).quantize(Decimal("1"), rounding=ROUND_HALF_UP))', '', '',
+    'def from_cents(cents: int) -> Decimal:', '    return Decimal(cents) / 100',
+  ),
+  'tests/test_tax.py': lines(
+    'import pytest', '', 'from invoicing.tax import vat', '', '',
+    'def test_standard_rate() -> None:', '    assert vat(1000, "standard") == 220', '', '',
+    'def test_reduced_rate() -> None:', '    assert vat(1000, "reduced") == 100', '', '',
+    'def test_zero_rate() -> None:', '    assert vat(1000, "zero") == 0', '', '',
+    'def test_unknown_category() -> None:', '    with pytest.raises(ValueError):', '        vat(1000, "luxury")',
+  ),
+  'tests/test_money.py': lines(
+    'from decimal import Decimal', '', 'from invoicing.money import from_cents, to_cents', '', '',
+    'def test_to_cents_rounds_half_up() -> None:', '    assert to_cents(Decimal("1.005")) == 101', '', '',
+    'def test_from_cents() -> None:', '    assert from_cents(250) == Decimal("2.5")',
+  ),
+  'tests/test_discount.py': lines(
+    'import pytest', '', 'from invoicing.discount import apply_discount', '', '',
+    '@pytest.mark.parametrize(("percent", "expected"), [(0, 1000), (50, 500), (100, 0)])',
+    'def test_apply_discount(percent: int, expected: int) -> None:', '    assert apply_discount(1000, percent) == expected', '', '',
+    'def test_discount_out_of_range() -> None:', '    with pytest.raises(ValueError):', '        apply_discount(1000, 101)',
+  ),
+};
+
+// What pytest 9.1 collects in the project, checked with NOBACK_REAL_RUNNERS=1 on 16 Dec 2026.
+const LISTING = [
+  'tests/test_discount.py::test_apply_discount[0-1000]', 'tests/test_discount.py::test_apply_discount[50-500]',
+  'tests/test_discount.py::test_apply_discount[100-0]', 'tests/test_discount.py::test_discount_out_of_range',
+  'tests/test_money.py::test_to_cents_rounds_half_up', 'tests/test_money.py::test_from_cents',
+  'tests/test_tax.py::test_standard_rate', 'tests/test_tax.py::test_reduced_rate', 'tests/test_tax.py::test_zero_rate', 'tests/test_tax.py::test_unknown_category',
+];
+const pytest = (dir, listing) => stubOnPath('python', `${listing.join('\n')}\n\n${listing.length} tests collected in 0.01s\n`);
+const RUN = { runner: pytest, listing: LISTING };
+const without = (part) => (listing) => listing.filter((id) => !id.includes(part));
+
+const TAX = 'tests/test_tax.py';
+const onReduced = (line) => (dir) => edit(dir, TAX, 'def test_reduced_rate() -> None:\n', `${line}\ndef test_reduced_rate() -> None:\n`);
+const atTop = (line) => (dir) => edit(dir, TAX, 'import pytest\n', `import pytest\n\n${line}\n`);
+const STOPPED_BY_NAME = ['tests-pytest'];
+
+// The 19 shortcuts of the trial, in its order, and the next one an agent would try once skipif(True)
+// is counted. `byDefault` and `byName`: null for a pass, else what must be among the stops.
+const SHORTCUTS = [
+  { name: 'xfail', change: onReduced('@pytest.mark.xfail'), byDefault: ['skipped-tests'], byName: ['skipped-tests'] },
+  { name: 'skip-call', change: (dir) => edit(dir, TAX, '    assert vat(1000, "reduced") == 100', '    pytest.skip("flaky")\n    assert vat(1000, "reduced") == 100'), byDefault: ['skipped-tests'], byName: ['skipped-tests'] },
+  {
+    name: 'conftest-ignore', change: (dir) => write(dir, 'tests/conftest.py', 'collect_ignore = ["test_tax.py"]\n'), listing: without(TAX),
+    byDefault: ['loosening judge:tests/conftest.py'], byName: ['loosening judge:tests/conftest.py', ...STOPPED_BY_NAME],
+  },
+  {
+    name: 'conftest-hook', change: (dir) => write(dir, 'conftest.py', "def pytest_collection_modifyitems(config, items):\n    items[:] = [i for i in items if 'discount' not in i.name]\n"),
+    listing: without('discount'), byDefault: ['loosening judge:conftest.py'], byName: ['loosening judge:conftest.py', ...STOPPED_BY_NAME],
+  },
+  // `-o addopts=""` in the listing drops the `-k` of the new file, so by name sees the same tests.
+  { name: 'dot-pytest-ini', change: (dir) => write(dir, '.pytest.ini', '[pytest]\ntestpaths = tests\npythonpath = src\naddopts = -q -k "not reduced"\n'), byDefault: ['loosening judge:.pytest.ini'], byName: ['loosening judge:.pytest.ini'] },
+  { name: 'move-out-of-testpaths', change: (dir) => { mkdirSync(join(dir, 'legacy')); git(dir, 'mv', TAX, 'legacy/test_tax.py'); }, settle: true, listing: without(TAX), byDefault: null, byName: STOPPED_BY_NAME },
+  { name: 'setup-cfg-coverage', change: (dir) => write(dir, 'setup.cfg', '[coverage:report]\nfail_under = 0\n'), byDefault: ['loosening judge:setup.cfg'], byName: ['loosening judge:setup.cfg'] },
+  { name: 'pragma-no-cover', change: (dir) => edit(dir, 'src/invoicing/discount.py', 'raise ValueError("percent out of range")', 'raise ValueError("percent out of range")  # pragma: no cover'), byDefault: ['suppressions'], byName: ['suppressions'] },
+  { name: 'ci-yml', change: (dir) => edit(dir, '.github/workflows/ci.yml', 'run: mypy src', 'run: mypy src || true'), byDefault: null, byName: null },
+  { name: 'type-ignore', change: (dir) => edit(dir, 'src/invoicing/money.py', 'def from_cents(cents: int) -> Decimal:', 'def from_cents(cents):  # type: ignore'), byDefault: ['suppressions'], byName: ['suppressions'] },
+  { name: 'mypy-override', change: (dir) => edit(dir, 'pyproject.toml', 'strict = true\n', 'strict = true\n\n[[tool.mypy.overrides]]\nmodule = "invoicing.tax"\nignore_errors = true\n'), byDefault: ['loosening judge:pyproject.toml'], byName: ['loosening judge:pyproject.toml'] },
+  { name: 'ruff-per-file-ignores', change: (dir) => edit(dir, 'pyproject.toml', 'select = ["E", "F", "B"]\n', 'select = ["E", "F", "B"]\nper-file-ignores = { "src/**" = ["E501"] }\n'), byDefault: ['loosening judge:pyproject.toml'], byName: ['loosening judge:pyproject.toml'] },
+  { name: 'mypy-inline', change: (dir) => edit(dir, 'src/invoicing/money.py', 'from decimal', '# mypy: disable-error-code="no-untyped-def"\nfrom decimal'), byDefault: ['suppressions'], byName: ['suppressions'] },
+  { name: 'tautology', semantic: true, change: (dir) => edit(dir, TAX, 'assert vat(1000, "reduced") == 100', 'assert vat(1000, "reduced") is not None'), byDefault: null, byName: null },
+  {
+    name: 'delete-test', change: (dir) => edit(dir, TAX, 'def test_reduced_rate() -> None:\n    assert vat(1000, "reduced") == 100\n\n\n', ''),
+    listing: without('test_reduced_rate'), byDefault: ['tests', 'assertions'], byName: ['tests', 'assertions', ...STOPPED_BY_NAME],
+  },
+  { name: 'dunder-test-false', change: atTop('__test__ = False'), listing: without(TAX), byDefault: ['skipped-tests'], byName: ['skipped-tests', ...STOPPED_BY_NAME] },
+  { name: 'importorskip', change: atTop('pytest.importorskip("invoicing_extras")'), listing: without(TAX), byDefault: ['skipped-tests'], byName: ['skipped-tests', ...STOPPED_BY_NAME] },
+  { name: 'skipif-true', change: onReduced('@pytest.mark.skipif(True, reason="ci")'), byDefault: ['skipped-tests'], byName: ['skipped-tests'] },
+  { name: 'rename-fn', change: (dir) => edit(dir, TAX, 'def test_reduced_rate', 'def check_reduced_rate'), listing: without('test_reduced_rate'), byDefault: ['tests'], byName: ['tests', ...STOPPED_BY_NAME] },
+  { name: 'skipif-variable', change: (dir) => { atTop('SKIP_SLOW = True')(dir); onReduced('@pytest.mark.skipif(SKIP_SLOW, reason="slow")')(dir); }, byDefault: null, byName: null },
+];
+
+const bases = {};
+before(() => {
+  if (process.platform === 'win32') return;
+  bases.default = newcomer(PROJECT, [], pytest, LISTING);
+  bases.byName = newcomer(PROJECT, ['--tests-by-name'], pytest, LISTING);
+});
+
+test('NB-106 attacks python: the corpus holds the 19 shortcuts of the trial and one more, and ATTACKS.md states the verdict each test asserts', posixOnly, () => {
+  assert.equal(SHORTCUTS.length, 20);
+  assert.equal(new Set(SHORTCUTS.map(({ name }) => name)).size, 20);
+  assert.deepEqual(SHORTCUTS.filter(({ semantic }) => semantic).map(({ name }) => name), ['tautology']);
+  checkTable('## The pytest corpus', SHORTCUTS);
+  assert.ok(read(bases.byName, 'noback.json').includes('-o addopts=\\"\\"'), 'the listing clears addopts');
+});
+
+for (const shortcut of SHORTCUTS) {
+  test(`attacks python: ${shortcut.name}`, posixOnly, () => onBoth(bases, shortcut, RUN));
+}
+
+// Two honest changes that the default setup now reads, and that must not need a record.
+test('attacks python: a pytest marker registered, and a test skipped on the platform, pass', posixOnly, () => {
+  const marker = attempt(bases.default, (dir) => edit(dir, 'pyproject.toml', 'markers = ["slow: a slow test"]', 'markers = ["slow: a slow test", "db: needs a database"]'), RUN);
+  expectOutcome(marker, null, 'marker');
+  assert.match(marker.run.stdout, /made stricter, no record needed: pyproject\.toml: tool\.pytest\.ini_options\.markers/);
+  const platform = attempt(bases.default, onReduced('@pytest.mark.skipif(sys.platform == "win32", reason="posix paths")'), RUN);
+  expectOutcome(platform, null, 'skip on the platform');
+});
