@@ -264,6 +264,8 @@ The action finds the base by itself on a pull request, in a merge queue and on a
 
 In CI a check with no base is an error, not a pass.
 
+Speed, measured on a TypeScript monorepo of 11,350 tracked files (about 470 MB, 320 MB of it binary files), on a Linux machine of 4 cores shared with other jobs: `init` took 23 s, `check --base` with `--tight` 31 to 36 s, and `tighten` 29 s, about 33 s of processor time each (85 to 89 s before round 14); on vue-core, 710 files, `check` took 2.3 s. Nearly all of it is the one search of every file, spread over the cores.
+
 ## Three shapes, one rule
 
 A measurement is a built-in text search that needs no shell (`match`), or any command that prints a value (`run`). A value has one of three shapes.
