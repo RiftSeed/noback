@@ -355,7 +355,9 @@ export function renderHuman(result, { color }) {
   // NB-50: a line moved from a file that fell to one that rose is named with both files.
   const moves = result.ratchets.flatMap((ratchet) => ratchet.moves.map((move) => `note  ${esc(ratchet.name)}: ${moveText(move, esc)}`));
   const excused = result.ratchets.flatMap((ratchet) => (ratchet.excused ?? []).map((item) => `note  ${esc(ratchet.name)}: ${excusedText(item, esc)}`));
-  const notes = [...notSearchedNotes(result.ratchets), ...emptiedNotes(result.ratchets), ...idle, ...moves, ...excused];
+  // NB-207: a test file the include of its runner does not reach, named once whatever ratchets left it out.
+  const outside = [...new Set(result.ratchets.flatMap((ratchet) => (ratchet.outside_include ?? []).map(({ file, config }) => `note  ${esc(file)} is outside the include of ${esc(config)}: its runner does not find it, so its tests are not counted`)))];
+  const notes = [...notSearchedNotes(result.ratchets), ...emptiedNotes(result.ratchets), ...idle, ...outside, ...moves, ...excused];
   // NB-41, NB-63: a move whose lock does not follow fails on any event, and says how to settle it.
   const movedBehind = result.behind_moved ?? [];
   const behind = result.behind.map((name) => (movedBehind.includes(name) ? movedBehindBlock(result.ratchets.find((ratchet) => ratchet.name === name), command, color) : [

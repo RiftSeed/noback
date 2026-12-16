@@ -311,3 +311,6 @@ export function neutralAdded(path, text, exists) {
     throw error;
   }
 }
+
+// NB-207: the readers above, for the include of a runner (include.mjs).
+export const tokenReader = { literal, valueEnd, closing, keyName, unsure, isUnsure: (error) => error instanceof Unsure };

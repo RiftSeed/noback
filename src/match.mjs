@@ -1,10 +1,12 @@
 import { spawnSync } from 'node:child_process';
-import { lstatSync, realpathSync, statSync } from 'node:fs';
+import { lstatSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_TIMEOUT_S } from './config.mjs';
 import { NobackError, fail } from './errors.mjs';
 import { compileGlob, matchesAny } from './glob.mjs';
-import { blobsOf, listAt, listTrackedEntries } from './git.mjs';
+import { blobsOf, listAt, listTrackedEntries, showAt } from './git.mjs';
+import { outsideInclude } from './include.mjs';
 import { underRoot } from './paths.mjs';
 import { isDefaultTestGlob } from './starter.mjs';
 import { countsFromEntries } from './values.mjs';
@@ -141,13 +143,35 @@ export function matchFiles(name, ratchet, root, settled = [], { lockRaw, before 
     .map((entry) => ({ rel: entry.path, real: entry.mode === GITLINK_MODE ? null : resolveFile(name, root, realRoot, entry), isSubmodule: entry.mode === GITLINK_MODE }));
   const notSearched = reached.filter((file) => file.isSubmodule || file.real === LINKED_DIRECTORY).map((file) => file.rel);
   const linkedDirectories = reached.filter((file) => file.real === LINKED_DIRECTORY).map((file) => file.rel);
-  const found = reached.filter((file) => Buffer.isBuffer(file.real));
+  // NB-207: a test file that the include of its runner does not reach is no test.
+  const outside = ratchet.match.runner_include === true ? outsideInclude(tracked.map((entry) => entry.path), workingReader(root)) : new Map();
+  const found = reached.filter((file) => Buffer.isBuffer(file.real) && !outside.has(file.rel));
+  const leftByInclude = reached.some((file) => outside.has(file.rel));
   // A glob that reaches nothing is a typo or a moved directory: it must not read as "zero matches".
-  if (found.length === 0 && !isEmptied(ratchet, asked.filter((glob) => !quiet.includes(glob)), idle, settled, { root, lockRaw, before, leftOut })) fail(`ratchet "${name}": ${NOTHING_REACHED}`);
+  if (found.length === 0 && !leftByInclude && !isEmptied(ratchet, asked.filter((glob) => !quiet.includes(glob)), idle, settled, { root, lockRaw, before, leftOut })) fail(`ratchet "${name}": ${NOTHING_REACHED}`);
   const counts = countAll(name, ratchet, root, found.map((file) => file.real));
   const entries = found.map((file, index) => [file.rel, counts[index]]);
   const value = ratchet.type === 'number' ? entries.reduce((sum, [, count]) => sum + count, 0) : countsFromEntries(entries);
-  return { value, notSearched, linkedDirectories, idleGlobs: idle };
+  return { value, notSearched, linkedDirectories, idleGlobs: idle, outside: newlyOutside(root, reached, outside, before) };
+}
+
+// NB-207: the configurations read from the working tree, or from the tree of a commit.
+const workingReader = (root) => (path) => {
+  try {
+    return readFileSync(join(root, path), 'utf8');
+  } catch {
+    return null;
+  }
+};
+const commitReader = (root, commit) => (path) => showAt(root, commit, path)?.toString('utf8') ?? null;
+
+// The test files left out by an include that the commit before the change did not hold at that path:
+// a file moved or added out of the include is named, a file that always stood outside it is not.
+function newlyOutside(root, reached, outside, before) {
+  const left = reached.filter((file) => outside.has(file.rel));
+  if (left.length === 0) return [];
+  const known = before === null ? new Set() : new Set(listAt(root, before).map((entry) => entry.path));
+  return left.filter((file) => !known.has(file.rel)).map((file) => ({ file: file.rel, config: outside.get(file.rel) }));
 }
 
 // NB-95: the paths among `paths` that the globs of a match ratchet reach, Noback's own files left out.
@@ -163,8 +187,10 @@ export function reachedBy(ratchet, paths) {
 export function matchAtCommit(name, ratchet, root, commit) {
   const wanted = ratchet.match.in.filter((glob) => !glob.startsWith('!')).map(compileGlob);
   const leftOut = ratchet.match.in.filter((glob) => glob.startsWith('!')).map((glob) => compileGlob(glob.slice(1)));
-  const reached = listAt(root, commit)
-    .filter((entry) => entry.mode !== LINK_MODE && matchesAny(entry.path, wanted) && !matchesAny(entry.path, leftOut) && !matchesAny(entry.path, OWN_FILES));
+  const tree = listAt(root, commit);
+  const outside = ratchet.match.runner_include === true ? outsideInclude(tree.map((entry) => entry.path), commitReader(root, commit)) : new Map();
+  const reached = tree
+    .filter((entry) => entry.mode !== LINK_MODE && matchesAny(entry.path, wanted) && !matchesAny(entry.path, leftOut) && !matchesAny(entry.path, OWN_FILES) && !outside.has(entry.path));
   const contents = blobsOf(root, reached.map((entry) => entry.sha));
   const counts = contents.length === 0 ? [] : search(name, ratchet, root, { blobs: contents.map((bytes) => bytes.toString('base64')) }, contents.length);
   const entries = reached.map((entry, index) => [entry.path, counts[index]]);

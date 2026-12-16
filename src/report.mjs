@@ -19,6 +19,8 @@ const ratchetEntry = (ratchet) => ({
   expired: ratchet.expired,
   not_searched: ratchet.not_searched,
   idle_globs: ratchet.idle_globs,
+  // NB-207: present only where a test file moved or added out of the include of its runner.
+  ...((ratchet.outside_include ?? []).length > 0 ? { outside_include: ratchet.outside_include } : {}),
   // A `run` that printed nothing while the lock held something: it passes, and may be a broken command.
   emptied: ratchet.emptied,
   // NB-74: present only on a slip made of narrow suppressions, which tighten settles in mode review.

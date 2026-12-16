@@ -255,6 +255,11 @@
         "emptied": { "type": "boolean", "description": "True when a `run` printed nothing while the lock holds something: the ratchet passes, and the command may be broken." },
         "narrow": { "type": "boolean", "description": "Since 0.2. Present, and true, only on a slip made of narrow suppressions (NB-74): in mode review, tighten takes it into the lock and the approval of the pull request settles it." },
         "idle_globs": { "type": "array", "description": "Globs of `match.in` that reach no tracked file now, and did when the rule was last accepted: their last file was deleted.", "items": { "type": "string" } },
+        "outside_include": {
+          "type": "array",
+          "description": "Present only where a match ratchet with runner_include left out a test file that the commit before the change did not hold at that path (NB-207): the file, and the configuration of the runner whose include does not reach it.",
+          "items": { "type": "object", "required": ["file", "config"], "properties": { "file": { "type": "string" }, "config": { "type": "string" } } }
+        },
         "lost": {
           "type": "array",
           "description": "Present only on a slip of a match ratchet that may only grow (NB-186): up to three findings the change lost, at their line in the base. `stands` is true when a line of the same text is still in the file, no longer counted or counted fewer times.",
