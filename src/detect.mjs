@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs';
 import { extname, join } from 'node:path';
 import { compileGlob, matchesAny } from './glob.mjs';
 import { PYTEST_HOOKS } from './sections.mjs';
+import { readYaml } from './yaml.mjs';
 import { runsNoback, WORKFLOW_PATH } from './setup.mjs';
 import { sortedUnique } from './util.mjs';
 
@@ -101,6 +102,80 @@ export function detectRunners(root, tracked) {
   if (atRoot.includes('go.mod') && own.some((path) => path.endsWith('_test.go'))) found.add('go');
   if (atRoot.includes('Cargo.toml')) found.add('cargo');
   return ['vitest', 'jest', 'pytest', 'go', 'cargo'].filter((runner) => found.has(runner));
+}
+
+// NB-137: Round 10, track J. 16 Dec 2026, an evaluator in a Go and pnpm monorepo: "init --tests-by-name
+// fails with 'no test runner found'". The runners of JavaScript are found in each workspace member too
+// (the packages of pnpm-workspace.yaml, the workspaces of package.json) where none is at the root, and
+// go in each folder of a go.mod whose module holds test files. Each runner lists from its folders.
+const JS_RUNNERS = ['vitest', 'jest'];
+const inDir = (dir, path) => (dir === '.' ? path : `${dir}/${path}`);
+const filesIn = (tracked, dir) => tracked.flatMap((path) => {
+  const prefix = dir === '.' ? '' : `${dir}/`;
+  const rest = path.startsWith(prefix) ? path.slice(prefix.length) : null;
+  return rest === null || rest.includes('/') ? [] : [rest];
+});
+
+function jsRunnersAt(root, tracked, dir) {
+  const here = filesIn(tracked, dir);
+  const found = new Set();
+  for (const [runner, name] of FILES_AT_ROOT) if (JS_RUNNERS.includes(runner) && here.some((path) => name.test(path))) found.add(runner);
+  for (const [runner, file, test] of TEXT_AT_ROOT) {
+    if (!JS_RUNNERS.includes(runner) || !here.includes(file)) continue;
+    const text = readText(root, inDir(dir, file));
+    if (text !== null && test.test(text)) found.add(runner);
+  }
+  return found;
+}
+
+const textList = (value) => (Array.isArray(value) && value.every((item) => typeof item === 'string') ? value : []);
+
+function workspaceGlobs(root, tracked) {
+  const globs = [];
+  if (tracked.includes('pnpm-workspace.yaml')) {
+    const doc = readYaml(readText(root, 'pnpm-workspace.yaml') ?? '');
+    if (doc !== null && typeof doc === 'object') globs.push(...textList(doc.packages));
+  }
+  if (tracked.includes('package.json')) {
+    let manifest = null;
+    try {
+      manifest = JSON.parse(readText(root, 'package.json') ?? 'null');
+    } catch {
+      manifest = null;
+    }
+    const workspaces = manifest?.workspaces;
+    globs.push(...textList(Array.isArray(workspaces) ? workspaces : workspaces?.packages));
+  }
+  return globs.map((glob) => glob.replace(/^\.\//, '').replace(/\/+$/, ''));
+}
+
+function workspaceMembers(root, tracked) {
+  const globs = workspaceGlobs(root, tracked);
+  const kept = globs.filter((glob) => !glob.startsWith('!')).map(compileGlob);
+  const dropped = globs.filter((glob) => glob.startsWith('!')).map((glob) => compileGlob(glob.slice(1)));
+  const dirs = tracked.filter((path) => path.endsWith('/package.json')).map((path) => path.slice(0, -'/package.json'.length));
+  return sortedUnique(dirs.filter((dir) => !matchesAny(dir, VENDORED) && matchesAny(dir, kept) && !matchesAny(dir, dropped)));
+}
+
+// The folder of the deepest go.mod above each test file of Go.
+function goModules(tracked) {
+  const modules = tracked.filter((path) => path === 'go.mod' || path.endsWith('/go.mod')).map((path) => (path === 'go.mod' ? '.' : path.slice(0, -'/go.mod'.length)));
+  const owner = (path) => modules.filter((dir) => dir === '.' || path.startsWith(`${dir}/`)).sort((a, b) => b.length - a.length)[0];
+  const tests = tracked.filter((path) => path.endsWith('_test.go') && !matchesAny(path, VENDORED) && !/(?:^|\/)testdata\//.test(path));
+  return sortedUnique(tests.map(owner).filter((dir) => dir !== undefined));
+}
+
+// Each runner found, with the folders it lists from ('.' for the root).
+export function runnerPlaces(root, tracked) {
+  const atRoot = detectRunners(root, tracked);
+  const members = workspaceMembers(root, tracked).map((dir) => [dir, jsRunnersAt(root, tracked, dir)]);
+  const modules = goModules(tracked);
+  const places = (runner) => {
+    if (JS_RUNNERS.includes(runner) && !atRoot.includes(runner)) return members.filter(([, found]) => found.has(runner)).map(([dir]) => dir);
+    if (runner === 'go' && modules.length > 0) return modules;
+    return atRoot.includes(runner) ? ['.'] : [];
+  };
+  return ['vitest', 'jest', 'pytest', 'go', 'cargo'].map((runner) => ({ runner, dirs: places(runner) })).filter(({ dirs }) => dirs.length > 0);
 }
 
 // NB-59: a tool the project names without a file of its own: in the dependencies of the package.json

@@ -198,10 +198,20 @@ export const RUNNERS = {
 // Compiling the tests of Go or Rust takes time on a cold cache.
 const BY_NAME_TIMEOUT_S = 900;
 
-export const byNameRatchet = (runner) => ({
+// NB-137: in a monorepo the command lists each folder of the runner in turn: go with -C, the others
+// from inside the folder, then back to the root.
+const inFolder = (runner, dir) => {
+  const { run } = RUNNERS[runner];
+  if (dir === '.') return run;
+  if (runner === 'go') return run.replace(/^go /, `go -C ${dir} `);
+  return `cd ${dir} && ${run} && cd ${dir.split('/').map(() => '..').join('/')}`;
+};
+export const byNameRun = (runner, dirs = ['.']) => dirs.map((dir) => inFolder(runner, dir)).join(' && ');
+
+export const byNameRatchet = (runner, dirs = ['.']) => ({
   type: 'set',
   better: 'higher',
-  run: RUNNERS[runner].run,
+  run: byNameRun(runner, dirs),
   format: RUNNERS[runner].format,
   timeout: BY_NAME_TIMEOUT_S,
   why: 'A test may be added, never removed or renamed without a decision.',

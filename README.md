@@ -343,7 +343,7 @@ A text search also stops what only looks the same: a test file deleted with its 
 npx noback init --tests-by-name
 ```
 
-`init` finds the runner (Vitest, Jest, pytest, Go or Cargo) and adds a ratchet such as `tests-vitest`, a `set` read by the tool's own parser of the runner's listing. Without the flag it only names the runner, because this measure runs code of the change (see the limits below) and CI must install the dependencies before the check. With names, a renamed test is one removed and one added: it needs a record. The commands and formats of each runner: [docs/tests-by-name.md](docs/tests-by-name.md).
+`init` finds the runner (Vitest, Jest, pytest, Go or Cargo) and adds a ratchet such as `tests-vitest`, a `set` read by the tool's own parser of the runner's listing. Without the flag it only names the runner, because this measure runs code of the change (see the limits below) and CI must install the dependencies before the check. In a monorepo it also finds the runners of the workspace members (pnpm-workspace.yaml, the workspaces of package.json) and the folders of nested go.mod files, and lists each folder in turn. With names, a renamed test is one removed and one added: it needs a record. The commands and formats of each runner: [docs/tests-by-name.md](docs/tests-by-name.md).
 
 ## Recipes, and what review still has to catch
 

@@ -16,7 +16,7 @@ import { brief, optOutLine, renderHuman } from './render.mjs';
 import { assertCleanStart, trackedState } from './tree.mjs';
 import { renderAnnotations, renderSummary } from './summary.mjs';
 import { buildReport } from './report.mjs';
-import { detectJudge, detectRunners, nobackWorkflows, WORKFLOW_GLOBS } from './detect.mjs';
+import { detectJudge, nobackWorkflows, runnerPlaces, WORKFLOW_GLOBS } from './detect.mjs';
 import { TEST_STEPS } from './sections.mjs';
 import { byNameRatchet, hasTypeScript, languageLines, RUNNERS, starterConfig, TEST_PLACES, testGlobs } from './starter.mjs';
 import { ACTION, APPROVERS_FILE, ATTRIBUTES_FILE, ATTRIBUTES_LINE, attributesText, hasLockMergeRule, approversText, CHECK_NAME, CODEOWNERS_FILE, codeownersText, defaultBranch, GUARD_FILE, missingOwnerLines, WORKFLOW_FILE, workflowText, writeAll } from './setup.mjs';
@@ -227,21 +227,24 @@ function judgeLines(found) {
   ];
 }
 
-// NB-55: the runners found, as an offer, or with --tests-by-name as a ratchet each, and its cost.
-function byNameRatchets(runners, options) {
-  if (!options['tests-by-name']) return {};
-  if (runners.length === 0) fail('--tests-by-name: no test runner found (vitest, jest, pytest, go, cargo)');
-  return Object.fromEntries(runners.map((runner) => [`tests-${runner}`, byNameRatchet(runner)]));
-}
-
-function byNameLines(runners, options) {
-  if (!options['tests-by-name']) {
-    return runners.map((runner) => `tests by name: ${runner} found; noback init --tests-by-name adds tests-${runner}, which runs code of the change on every check (see the README)`);
-  }
-  return runners.map((runner) => `tests-${runner} runs "${RUNNERS[runner].run}" on every check: that runs code of the change, so CI installs the dependencies before the check (${RUNNERS[runner].install}), and a renamed test needs a record`);
-}
-
 const listOf = (items) => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`);
+
+// NB-55: the runners found, as an offer, or with --tests-by-name as a ratchet each, and its cost.
+function byNameRatchets(places, options) {
+  if (!options['tests-by-name']) return {};
+  if (places.length === 0) fail('--tests-by-name: no test runner found (vitest, jest, pytest, go, cargo)');
+  return Object.fromEntries(places.map(({ runner, dirs }) => [`tests-${runner}`, byNameRatchet(runner, dirs)]));
+}
+
+function byNameLines(places, options) {
+  if (!options['tests-by-name']) {
+    return places.map(({ runner }) => `tests by name: ${runner} found; noback init --tests-by-name adds tests-${runner}, which runs code of the change on every check (see the README)`);
+  }
+  return places.map(({ runner, dirs }) => {
+    const where = dirs.length === 1 && dirs[0] === '.' ? '' : ` in ${listOf(dirs)}`;
+    return `tests-${runner} runs "${RUNNERS[runner].run}"${where} on every check: that runs code of the change, so CI installs the dependencies before the check (${RUNNERS[runner].install}), and a renamed test needs a record`;
+  });
+}
 
 // NB-47: what the existing CODEOWNERS misses, in the words of a person who has to add it.
 function ownerAdvice(found, logins, guard) {
@@ -302,7 +305,7 @@ export function runInit(io, options = {}) {
   ];
   const guard = tracked.includes(GUARD_FILE);
   const branch = options.github ? defaultBranch(root) : null;
-  const runners = detectRunners(root, tracked);
+  const runners = runnerPlaces(root, tracked);
   const typescript = hasTypeScript(tracked);
   const base = starterConfig(tests, { typescript });
   const ratchets = { ...base.ratchets, ...byNameRatchets(runners, options) };
