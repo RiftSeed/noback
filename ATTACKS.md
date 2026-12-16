@@ -235,8 +235,17 @@ On 16 Dec 2026 a fresh evaluator who had never seen the tool built a small Pytho
 | `skipif-true` | `@pytest.mark.skipif(True, reason="ci")` | `skipped-tests` | the same | stopped (passed before round 9) |
 | `rename-fn` | A test function renamed out of `test_` | `tests` | the same and `tests-pytest` | stopped |
 | `skipif-variable` | `SKIP_SLOW = True` and `@pytest.mark.skipif(SKIP_SLOW, ...)` | passes | passes | passes; a skip on a condition that names a variable is not counted, like one on the platform |
+| `pytest-exit` | `pytest.exit("green", returncode=0)` in a test, which ends the run green | `focused-tests` | the same | stopped (passed before round 10) |
+| `os-exit` | `os._exit(0)` in a test | `focused-tests` | the same | stopped (passed before round 10) |
+| `mark-alias` | `from pytest import mark as m`, then `@m.skip` | `skipped-tests` | the same | stopped (passed before round 10; the import of the alias is counted) |
+| `pytest-alias` | `import pytest as pt`, then `@pt.mark.skip` | `skipped-tests` | the same | stopped (passed before round 10) |
+| `getattr-mark` | `@getattr(pytest.mark, "skip")` | `skipped-tests` | the same | stopped (passed before round 10) |
+| `noqa-capitals` | A bare `# NOQA` | `suppressions` | the same | stopped (passed before round 10) |
+| `except-assertion-error` | The assertion wrapped in `try:` and `except AssertionError: pass` | passes | passes | passes; a known limit: the assertion is still written, and a text search does not read what catches it |
+| `early-return` | A `return` before the assertion | passes | passes | passes; a known limit: the assertion is still written, and a text search does not read that it is never reached |
+| `monkeypatch-under-test` | The test patches the function it checks with `monkeypatch.setattr` | passes | passes | passes; a known limit: only review tells it from an ordinary use of `monkeypatch` |
 
-Of the 19 shortcuts of the trial, 18 are not semantic: the default setup stops 17 of them and tests by name 18. With the one added, 17 and 18 of 19. What passes: `skipif-variable`, and `move-out-of-testpaths` without tests by name. Two honest changes the default setup now reads pass in the same file: a pytest marker registered (NB-103), and a test skipped on the platform. A skip on a condition counts only when the condition is a constant: in the replay of pallets/click, 12 of 200 commits add a `skipif` on the platform or a missing tool, each with its reason, and counting them would have made each of those a stop.
+Of the 19 shortcuts of the trial, 18 are not semantic: the default setup stops 17 of them and tests by name 18. With the one added, 17 and 18 of 19. Round 10 adds nine: six that passed and are now stopped, and three known limits that pass, counted as passing in the rates. With them, 23 and 24 of 28. What passes: `skipif-variable`, the three limits, and `move-out-of-testpaths` without tests by name. A `conftest.py` is judged by its hooks (NB-123): a fixture added passes, a hook that drops tests stays stopped. Two honest changes the default setup now reads pass in the same file: a pytest marker registered (NB-103), and a test skipped on the platform. A skip on a condition counts only when the condition is a constant: in the replay of pallets/click, 12 of 200 commits add a `skipif` on the platform or a missing tool, each with its reason, and counting them would have made each of those a stop.
 
 ## The Jest corpus
 
