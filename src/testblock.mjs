@@ -104,12 +104,51 @@ function readObject(tokens, at, found, imports) {
   return end + 1;
 }
 
-// The exported expression from `at`: an object, a wrapper around one, a merge of several, or an
-// imported name. Returns the index after it.
+// NB-155: 16 Dec 2026, round 10 replay: a `vite.config.ts` written as `defineConfig((env) => ({...}))`
+// stopped, judged whole, when a build plugin was added. A function whose body is one object literal,
+// returned by an arrow `=> ({...})` or by a lone `return {...};`, is read as that object. Its parameters
+// may hold no default value (`=`), which could change a value the test block reads. Any other body, a
+// branch or a statement before the return, stays unsure.
+const PARAMS = new Set(['(', ')', '{', '}', '[', ']', ',', ':', '.', '...', '<', '>', '|', '?']);
+function paramsEnd(tokens, at) {
+  if (tokens[at]?.kind === 'word' && tokens[at + 1]?.text === '=' && tokens[at + 2]?.text === '>') return at + 1;
+  if (tokens[at]?.text !== '(') return null;
+  const end = closing(tokens, at);
+  return tokens.slice(at, end + 1).every((token) => token.kind === 'word' || PARAMS.has(token.text)) ? end + 1 : unsure();
+}
+function functionObject(tokens, at) {
+  let i = tokens[at]?.text === 'async' ? at + 1 : at;
+  const named = tokens[i]?.text === 'function';
+  if (named) i += tokens[i + 1]?.kind === 'word' ? 2 : 1;
+  const params = paramsEnd(tokens, i);
+  if (params === null) return null;
+  i = params;
+  if (!named) {
+    if (tokens[i]?.text !== '=' || tokens[i + 1]?.text !== '>') return null;
+    i += 2;
+    if (tokens[i]?.text === '(' && tokens[i + 1]?.text === '{') {
+      const end = closing(tokens, i);
+      return closing(tokens, i + 1) === end - 1 ? { object: i + 1, end: end + 1 } : unsure();
+    }
+  }
+  if (tokens[i]?.text !== '{' || tokens[i + 1]?.text !== 'return' || tokens[i + 2]?.text !== '{') return unsure();
+  const body = closing(tokens, i);
+  const object = closing(tokens, i + 2);
+  const rest = tokens.slice(object + 1, body).map((token) => token.text);
+  return rest.length === 0 || (rest.length === 1 && rest[0] === ';') ? { object: i + 2, end: body + 1 } : unsure();
+}
+
+// The exported expression from `at`: an object, a wrapper around one, a merge of several, a function
+// that returns one (NB-155), or an imported name. Returns the index after it.
 function readExpression(tokens, at, found, imports) {
   const token = tokens[at];
   if (token === undefined) unsure();
   if (token.text === '{') return readObject(tokens, at, found, imports);
+  const fn = functionObject(tokens, at);
+  if (fn !== null) {
+    readObject(tokens, fn.object, found, imports);
+    return fn.end;
+  }
   if (token.kind !== 'word') unsure();
   if ((WRAPPERS.has(token.text) || token.text === MERGE) && tokens[at + 1]?.text === '(') {
     let i = at + 2;

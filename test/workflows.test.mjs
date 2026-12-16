@@ -251,7 +251,7 @@ test('NB-84 vite: only the test and lint settings of the exported configuration 
   for (const unsure of [
     "const t = { include: [] };\nexport default defineConfig({ test: t });\n",
     'export default defineConfig({ ...shared, plugins: [] });\n',
-    "export default defineConfig(() => ({ test: { include: ['x'] } }));\n",
+    "export default defineConfig(() => (process.env.CI ? { test: { include: ['x'] } } : {}));\n",
     'const config = { test: {} };\nexport default config;\n',
     "export default { ['te' + 'st']: {} };\n",
     'export default { test };\n',

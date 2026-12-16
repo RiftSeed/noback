@@ -5,6 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { stricterNotes } from '../src/stricter.mjs';
+import { testPart } from '../src/testblock.mjs';
 import { cli, commitAll, config, git, lockOf, makeRepo, ratchet, write } from './helpers.mjs';
 
 const n = ratchet({ type: 'number', better: 'lower', run: 'node -e "console.log(1)"' });
@@ -125,4 +126,42 @@ test('NB-151 judge: a changed tsconfig whose include grows while exclude grows, 
   }
   const stub = after(repo, { 'tsconfig.json': tsconfig((c) => ({ ...c, include: ['src', 'stubs'] })) });
   assert.ok(loose(stub).some((item) => /include grows to take in a declaration file \(stubs\/a\.d\.ts\), which can stub a module/.test(item)), loose(stub).join('\n'));
+});
+
+const VITE_FN = "import { defineConfig } from 'vite';\nexport default defineConfig((env) => ({\n  plugins: [a()],\n  ssr: env.command === 'build' ? { noExternal: true } : {},\n  test: { include: ['src/**/*.test.ts'] },\n}));\n";
+
+test('NB-155 vite: a configuration exported as a function that returns an object literal is read by the test block of that object', () => {
+  const forms = [
+    VITE_FN,
+    VITE_FN.replace('(env) =>', 'env =>'),
+    VITE_FN.replace('(env) =>', '({ command }) =>').replace('env.command', 'command'),
+    VITE_FN.replace('(env) =>', 'async (env) =>'),
+    "export default defineConfig(function (env) {\n  return { plugins: [a()], test: { include: ['src/**/*.test.ts'] } };\n});\n",
+    "export default defineConfig((env) => {\n  return { plugins: [a()], test: { include: ['src/**/*.test.ts'] } };\n});\n",
+  ];
+  const want = { refs: [], blocks: ["test: { include : [ 'src/**/*.test.ts' ] }"] };
+  for (const form of forms) assert.deepEqual(JSON.parse(testPart(form)), want, form);
+  assert.equal(testPart(VITE_FN), testPart(VITE_FN.replace('plugins: [a()]', 'plugins: [a(), b({ compiler: true })]')));
+  assert.notEqual(testPart(VITE_FN), testPart(VITE_FN.replace("test: { include: ['src/**/*.test.ts'] }", "test: { include: env.mode === 'ci' ? [] : ['src/**/*.test.ts'] }")));
+  for (const unsure of [
+    "export default defineConfig(({ mode }) => (mode === 'ci' ? { test: { include: [] } } : { test: { include: ['x'] } }));\n",
+    "export default defineConfig(({ mode }) => {\n  if (mode === 'ci') return { test: { include: [] } };\n  return { test: { include: ['x'] } };\n});\n",
+    "export default defineConfig((env) => {\n  const test = { include: [] };\n  return { test };\n});\n",
+    "export default defineConfig((env) => ({ ...(env.mode === 'ci' ? {} : { test: { include: ['x'] } }) }));\n",
+    "export default defineConfig((env) => ({ test: env.mode === 'ci' ? {} : { include: ['x'] } }));\n",
+    "export default defineConfig((env) => base(env));\n",
+    "export default defineConfig((env) => ({ test: { include: ['x'] } }).test);\n",
+  ]) {
+    assert.equal(testPart(unsure), null, unsure);
+  }
+});
+
+test('NB-155 check: a build plugin added to a vite.config written as a function passes with a note; a branch on the mode that turns its tests off stays a loosening', () => {
+  const repo = judged({ 'vite.config.ts': VITE_FN, 'src/a.test.ts': 'export {};\n' }, ['vite.config.ts']);
+  const plugin = after(repo, { 'vite.config.ts': VITE_FN.replace('plugins: [a()]', 'plugins: [\n    a(),\n    b({ compiler: true }),\n  ]') });
+  assert.equal(plugin.run.status, 0, plugin.run.stdout);
+  assert.ok(notes(plugin).includes('test and lint settings unchanged, no record needed: vite.config.ts'), notes(plugin).join('\n'));
+  const branch = after(repo, { 'vite.config.ts': "import { defineConfig } from 'vite';\nexport default defineConfig(({ mode }) => {\n  if (mode === 'test') return { test: { include: [] } };\n  return { plugins: [a()], test: { include: ['src/**/*.test.ts'] } };\n});\n" });
+  assert.equal(branch.run.status, 1, branch.run.stdout);
+  assert.ok(loose(branch).some((item) => item.startsWith('judge:vite.config.ts')), loose(branch).join('\n'));
 });
