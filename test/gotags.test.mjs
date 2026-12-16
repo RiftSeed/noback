@@ -108,3 +108,21 @@ test('NB-167 check: a tag renamed in the source and in the matrix of go test -ta
   const matrixOnly = changed(repo, { '.github/workflows/ci.yml': CI(['', 'shop_finder']) });
   assert.equal(matrixOnly.run.status, 1, matrixOnly.run.stdout);
 });
+
+// Round 13, track N. 16 Dec 2026, replay of round 12: a new test that cannot run on Windows skipped itself
+// there, under `if runtime.GOOS == "windows" {`, and was counted, though it runs on every other system.
+test('NB-184 init: t.Skip alone in an if that names the systems or architectures where the test cannot run is not counted; a skip on any other condition, on the systems where it runs only, or beside other statements is', () => {
+  const skipIn = (name, guard, extra = '') => `package shop\n\nimport (\n\t"runtime"\n\t"testing"\n)\n\nfunc Test${name}(t *testing.T) {\n\tif ${guard} {\n\t\tt.Skip("cannot run here")${extra}\n\t}\n\tif Total(1, 2) != 3 {\n\t\tt.Fatal("sum")\n\t}\n}\n`;
+  const repo = makeRepo({
+    ...PROJECT,
+    'a_test.go': skipIn('A', 'runtime.GOOS == "windows"'),
+    'b_test.go': skipIn('B', 'runtime.GOOS == "windows" || runtime.GOARCH == "wasm"'),
+    'c_test.go': skipIn('C', 'runtime.GOOS != "linux"'),
+    'd_test.go': skipIn('D', 'os.Getenv("CI") != ""'),
+    'e_test.go': skipIn('E', 'runtime.GOOS == "windows" || true'),
+    'f_test.go': skipIn('F', 'runtime.GOOS == "windows"', '\n\t\tt.Log("skipped")'),
+  });
+  assert.equal(cli(repo, ['init', '--record']).status, 0);
+  const lock = JSON.parse(read(repo, 'noback.lock.json'));
+  assert.deepEqual(lock.ratchets['skipped-tests'], { 'c_test.go': 1, 'd_test.go': 1, 'e_test.go': 1, 'f_test.go': 1 });
+});

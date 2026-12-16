@@ -99,10 +99,17 @@ const JS_OPTIONS = '^[ \\t]*(?:it|test|describe|suite)(?:\\.\\w+)*[ \\t]*\\([^\\
 const PY_TRUE = '(?:True|1|not[ \\t]+(?:False|0|None))';
 const JS_TRUE = '(?:true|1|!0|!false)';
 const JS_FALSE = '(?:false|0|!1|!true|null|undefined)';
+// NB-184: Round 13, track N. 16 Dec 2026, replay of round 12: a new Go test that cannot run on Windows
+// skipped itself under `if runtime.GOOS == "windows" {` and was counted, though it runs on every other
+// system. A `t.Skip` alone in an `if` whose condition only names systems or architectures with `==`
+// (joined by `||`) is not counted, as a skip on the platform in Python is not; `!=`, any other
+// condition, or a statement beside the skip is counted.
+const GO_PLATFORM_IS = 'runtime\\.GO(?:OS|ARCH)[ \\t]*==[ \\t]*"\\w+"';
+const GO_PLATFORM_GUARD = `^[ \\t]*if[ \\t]+${GO_PLATFORM_IS}(?:[ \\t]*\\|\\|[ \\t]*${GO_PLATFORM_IS})*[ \\t]*\\{[ \\t]*\\r?\\n[ \\t]*`;
 const SKIPPED = [
   // Not followed by a number: `it.skip(1)` is an iterator, not a test.
   '\\b(?:it|test|describe)\\.(?:skip|todo|fixme)\\b(?!\\s*\\(\\s*\\d)', '\\bx(?:it|test|describe)\\(',
-  '@unittest\\.skip', '\\bt\\.Skip(?:f|Now)?\\(',
+  '@unittest\\.skip', `\\bt\\.Skip(?:f|Now)?\\((?:(?<!${GO_PLATFORM_GUARD}\\bt\\.Skip(?:f|Now)?\\()|(?![^\\n]*\\)[ \\t]*\\r?\\n[ \\t]*\\}))`,
   '#\\[ignore', '@Disabled\\b', '@Ignore\\b',
   // Round 9, track H. 16 Dec 2026, a fresh evaluator: `@pytest.mark.xfail`, `pytest.skip()` in a test,
   // `pytest.importorskip()` at the top of a module and `__test__ = False` passed. A mark of pytest
