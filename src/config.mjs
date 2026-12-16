@@ -2,7 +2,7 @@ import { posix } from 'node:path';
 import { fail } from './errors.mjs';
 import { FORMATS } from './formats.mjs';
 import { isPlainObject, parseJson, sortedUnique } from './util.mjs';
-import { HEADER_FILE, HEADER_NAME, SECTION_FILE, SECTION_FILES_TEXT, SECTION_NAME, TEST_STEPS, YAML_FILE } from './sections.mjs';
+import { CONFTEST_FILE, HEADER_FILE, HEADER_NAME, PYTEST_HOOKS, SECTION_FILE, SECTION_FILES_TEXT, SECTION_NAME, TEST_STEPS, YAML_FILE } from './sections.mjs';
 
 export const CONFIG_FILE = 'noback.json';
 export const LOCK_FILE = 'noback.lock.json';
@@ -158,6 +158,11 @@ function judgeSections(entry, glob) {
   const { sections } = entry;
   if (!Array.isArray(sections) || sections.length === 0 || !sections.every((name) => typeof name === 'string' && SECTION_NAME.test(name))) {
     fail(`judge: "sections" must be a non-empty list of section names (letters, digits, _ . : -, or a header such as [testenv:py*]) for "${glob}"`);
+  }
+  // NB-123: the hooks of a conftest.py.
+  if (sections.includes(PYTEST_HOOKS)) {
+    if (sections.length > 1 || !CONFTEST_FILE.test(glob)) fail(`judge: "${PYTEST_HOOKS}" stands alone, on a glob that names conftest.py files, and "${glob}" does not`);
+    return sections;
   }
   if (!SECTION_FILE.test(glob)) fail(`judge: sections are read only from ${SECTION_FILES_TEXT}, and "${glob}" names none`);
   // NB-82: the test steps of a workflow are one section of their own, in a YAML file only.

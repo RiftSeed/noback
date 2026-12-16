@@ -19,7 +19,7 @@ const sectioned = (glob, sections) => ({ glob, optional: true, sections });
 const CFG = ['coverage:', 'flake8', 'mypy', 'pytest', 'tool:pytest'];
 const PYTHON_RUN = {
   '**/.coveragerc': optional('**/.coveragerc'), '**/.flake8': optional('**/.flake8'), '**/.mypy.ini': optional('**/.mypy.ini'),
-  '**/.pytest.ini': optional('**/.pytest.ini'), '**/.ruff.toml': optional('**/.ruff.toml'), '**/conftest.py': optional('**/conftest.py'),
+  '**/.pytest.ini': optional('**/.pytest.ini'), '**/.ruff.toml': optional('**/.ruff.toml'), '**/conftest.py': sectioned('**/conftest.py', ['pytest-hooks']),
   '**/mypy.ini': optional('**/mypy.ini'), '**/pyproject.toml': sectioned('**/pyproject.toml', ['tool.coverage', 'tool.mypy', 'tool.pylint', 'tool.pyright', 'tool.pytest', 'tool.ruff']),
   '**/pyrightconfig.json': optional('**/pyrightconfig.json'), '**/ruff.toml': optional('**/ruff.toml'), '**/setup.cfg': sectioned('**/setup.cfg', CFG),
   '**/tox.ini': sectioned('**/tox.ini', ['[testenv:*test*]', '[testenv:py2*]', '[testenv:py3*]', '[testenv:pypy*]', '[testenv:unit*]', '[testenv]', ...CFG]),

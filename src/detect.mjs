@@ -7,6 +7,7 @@
 import { readFileSync } from 'node:fs';
 import { extname, join } from 'node:path';
 import { compileGlob, matchesAny } from './glob.mjs';
+import { PYTEST_HOOKS } from './sections.mjs';
 import { runsNoback, WORKFLOW_PATH } from './setup.mjs';
 import { sortedUnique } from './util.mjs';
 
@@ -120,7 +121,8 @@ const DEPENDENCY_TOOLS = {
 // whole and not listed by path; the files of coverage, mypy, ruff, pyright and flake8; and the tool
 // sections of a setup.cfg, tox.ini or pyproject.toml anywhere, added later or not.
 const PYTHON_RUN = ['coverage.py', 'mypy', 'ruff', 'pyright', 'flake8'];
-const OPTIONAL_ONLY = { pytest: ['conftest.py'] };
+// NB-123: Round 10, track J: every conftest.py by its pytest hooks, so that a fixture added passes.
+const CONFTEST = { '**/conftest.py': [PYTEST_HOOKS] };
 const PYTHON_SHARED = ['pyproject.toml', 'setup.cfg', 'tox.ini'];
 const TYPESCRIPT_SOURCE = /\.(?:ts|tsx|mts|cts)$/;
 const DECLARATIONS = /\.d\.(?:ts|mts|cts)$/;
@@ -269,8 +271,8 @@ export function detectJudge(root, tracked) {
   const skipped = [];
   // NB-72: Vitest reads vite.config.* where it has no file of its own, or merges it into its own.
   const extra = dependencies.has('vitest') ? ['**/vite.config.*'] : [];
-  const sectioned = python ? Object.fromEntries(MIXED.filter(({ names }) => PYTHON_SHARED.includes(names[0])).map(({ names, judged }) => [`**/${names[0]}`, sortedUnique(judged)])) : {};
-  const names = (tool) => [...(TOOLS[tool]?.names ?? []), ...(OPTIONAL_ONLY[tool] ?? [])].map((name) => `**/${name}`);
+  const sectioned = python ? { ...CONFTEST, ...Object.fromEntries(MIXED.filter(({ names }) => PYTHON_SHARED.includes(names[0])).map(({ names, judged }) => [`**/${names[0]}`, sortedUnique(judged)])) } : {};
+  const names = (tool) => (TOOLS[tool]?.names ?? []).map((name) => `**/${name}`);
   for (const glob of [...[...tools].flatMap(names), ...extra, ...Object.keys(sectioned)]) {
     const matcher = compileGlob(glob);
     const reaches = vendored.find((path) => matcher.test(path));
