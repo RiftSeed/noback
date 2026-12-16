@@ -3,6 +3,7 @@ import { DEFAULT_TIMEOUT_S } from './config.mjs';
 import { NobackError, fail } from './errors.mjs';
 import { realpathSync } from 'node:fs';
 import { parseFormat } from './formats.mjs';
+import { listedOutput } from './listings.mjs';
 import { matchFiles } from './match.mjs';
 import { parseValue } from './values.mjs';
 
@@ -47,7 +48,8 @@ function realRoots(root) {
 // `held` is the lock entry and the commit before the change, for a match whose files all left (NB-07).
 export function measureDetailed(name, ratchet, root, settled = [], held = {}) {
   if (ratchet.match) return matchFiles(name, ratchet, root, settled, held);
-  const stdout = runCommand(name, ratchet, root);
+  // NB-221: a listing of the tests by name, read from the job that ran it, when the check was given one.
+  const stdout = listedOutput(name, ratchet) ?? runCommand(name, ratchet, root);
   try {
     const value = ratchet.format ? parseFormat(ratchet.format, stdout, root, realRoots(root)) : parseValue(ratchet.type, stdout);
     return { value, notSearched: [], linkedDirectories: [], idleGlobs: [] };

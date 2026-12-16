@@ -21,6 +21,14 @@ inputs:
     description: auto reads the reviews of the pull request with the token, writes them to a file and passes it to the check (noback check --approvals), on pull_request, pull_request_review and push; mode review needs them. off reads nothing. The job needs the permissions contents read and pull-requests read, and the runner needs gh and jq (both are on the GitHub-hosted runners).
     required: false
     default: auto
+  listings:
+    description: With list-tests true, the file the listings of the tests held by name are written to; otherwise the file the check reads them from instead of running their commands (noback check --listings), written by the job that lists the tests.
+    required: false
+    default: ''
+  list-tests:
+    description: Set to true to run the commands that list the tests held by name and write what they printed to listings (noback list-tests), in a job of its own that installs the dependencies, instead of the check.
+    required: false
+    default: 'false'
   token:
     description: The token that reads the pull request, its reviews and its commits. It needs contents read and pull-requests read.
     required: false
@@ -36,6 +44,8 @@ runs:
         NB_TIGHT: ${{ inputs.tight }}
         NB_NO_BASE: ${{ inputs.no-base }}
         NB_APPROVALS: ${{ inputs.approvals }}
+        NB_LISTINGS: ${{ inputs.listings }}
+        NB_LIST_TESTS: ${{ inputs.list-tests }}
         NB_PR: ${{ github.event.pull_request.number }}
         GH_TOKEN: ${{ inputs.token }}
       run: |
@@ -53,6 +63,21 @@ runs:
         elif [ -n "$NB_BASE" ]; then
           args+=(--base "$NB_BASE")
         fi
+        # The tests held by name: listed in a job of their own, which runs code of the change, then read by the check.
+        if [ "$NB_LIST_TESTS" = "true" ]; then
+          if [ -z "$NB_LISTINGS" ]; then
+            echo "::error title=Noback::With list-tests true, the input listings names the file to write."
+            exit 2
+          fi
+          list_args=()
+          if [ "${args[0]:-}" = "--base" ]; then list_args=("${args[@]}"); fi
+          node "$GITHUB_ACTION_PATH/bin/noback.mjs" list-tests "${list_args[@]}" --out "$NB_LISTINGS"
+          exit $?
+        elif [ "$NB_LIST_TESTS" != "false" ]; then
+          echo "::error title=Noback::The input list-tests must be true or false, not \"$NB_LIST_TESTS\"."
+          exit 2
+        fi
+        if [ -n "$NB_LISTINGS" ]; then args+=(--listings "$NB_LISTINGS"); fi
         if [ -n "$NB_REPORT" ]; then args+=(--report "$NB_REPORT"); fi
         if [ "$NB_TIGHT" = "true" ]; then
           args+=(--tight)
