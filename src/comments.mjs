@@ -287,7 +287,7 @@ function slashStarts(previous) {
   return 'regex';
 }
 
-function normaliseScript(text) {
+function normaliseScript(text, tokens = null) {
   let out = '';
   let space = '';
   let previous = null;
@@ -299,6 +299,7 @@ function normaliseScript(text) {
     space = '';
     out += token;
     previous = { kind, text: token };
+    tokens?.push(previous);
   };
   const gap = (hasBreak) => {
     space = hasBreak || space === '\n' ? '\n' : ' ';
@@ -368,6 +369,14 @@ function normaliseScript(text) {
     }
   }
   return templates.length === 0 ? out : null;
+}
+
+// NB-84: the tokens of a JavaScript or TypeScript file, comments left out, or null where the reader is
+// unsure. A template with an expression comes as its pieces: the text up to `${` as one token, the
+// tokens of the expression, then the rest from `}`.
+export function scriptTokens(text) {
+  const tokens = [];
+  return normaliseScript(text, tokens) === null ? null : tokens;
 }
 
 const NORMALISE = { toml: normaliseToml, ini: normaliseIni, json: normaliseJson, yaml: normaliseYaml, script: normaliseScript };

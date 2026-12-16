@@ -11,6 +11,10 @@ export const NOT_SOURCE = [
   '!**/*.md', '!**/*.mdx', '!**/*.rst', '!**/*.txt',
 ];
 const SOURCE = ['**', ...NOT_SOURCE];
+// 16 Dec 2026, round 9, second reader of the replay: a comment in pyproject.toml that named
+// `# pyright: ignore` was counted as a suppression. A configuration that is data silences no code:
+// the suppressions are not read there.
+const DATA = ['!**/*.toml', '!**/*.cfg', '!**/*.ini', '!**/*.json', '!**/*.jsonc', '!**/*.yaml', '!**/*.yml', '!**/.flake8', '!**/.pylintrc', '!**/.coveragerc', '!**/.npmrc'];
 
 // How far back a match looks for a comment marker. Bounded, like every repeat that can run along a
 // line: unbounded, a file of one long line took seconds, since each match read the line again.
@@ -157,7 +161,7 @@ export function starterConfig(tests) {
     approval: { mode: 'record' },
     judge: [],
     ratchets: {
-      suppressions: ratchet('counts', 'lower', onTests ? SUPPRESSIONS : ALL_SUPPRESSIONS, SOURCE, 'A suppression hides a problem instead of fixing it.', { narrow: onTests ? NARROW : `${NARROW}|${EXPECT_ERROR}` }),
+      suppressions: ratchet('counts', 'lower', onTests ? SUPPRESSIONS : ALL_SUPPRESSIONS, [...SOURCE, ...DATA], 'A suppression hides a problem instead of fixing it.', { narrow: onTests ? NARROW : `${NARROW}|${EXPECT_ERROR}` }),
       ...(onTests ? { 'expect-error': ratchet('counts', 'lower', EXPECT_ERROR, [...SOURCE, ...tests.map((glob) => `!${glob}`)], 'A @ts-expect-error outside the tests hides a type error; in a test it states one, and is not counted.', { narrow: EXPECT_ERROR }) } : {}),
       'skipped-tests': ratchet('counts', 'lower', SKIPPED, SOURCE, 'A skipped test checks nothing.'),
       ...(onTests ? { 'focused-tests': ratchet('counts', 'lower', FOCUSED, inTests, 'A test marked only leaves the other tests out of the run.') } : {}),

@@ -27,6 +27,7 @@ const OPTIONS = {
   github: { type: 'boolean' },
   'tests-by-name': { type: 'boolean' },
   resolve: { type: 'boolean' },
+  'no-package-json-owner': { type: 'boolean' },
   help: { type: 'boolean', short: 'h' },
   version: { type: 'boolean', short: 'v' },
 };
@@ -34,7 +35,7 @@ const OPTIONS = {
 const ALLOWED = {
   check: ['base', 'no-base', 'report', 'json', 'tight', 'approvals', 'event'],
   tighten: ['base'],
-  init: ['approver', 'record', 'github', 'tests-by-name'],
+  init: ['approver', 'record', 'github', 'tests-by-name', 'no-package-json-owner'],
   deviate: ['base', 'why', 'until', 'refs', 'sign', 'key', 'judge'],
   'merge-lock': ['resolve'],
 };
@@ -53,7 +54,8 @@ The rules are in noback.json, the values they are held to in noback.lock.json.
       through the test runner found (it runs code of the change);
       a step back then needs the approval of a listed login (mode review),
       or with --record only a record anyone can write;
-      writes .github/CODEOWNERS when there is none, and with --github the workflow
+      writes .github/CODEOWNERS when there is none, and with --github the workflow;
+      --no-package-json-owner leaves /package.json out of that CODEOWNERS file
   noback check [--base <ref> | --no-base] [--tight] [--report <file>] [--json]
                [--approvals <file>] [--event <name>]
       measure every ratchet and compare it with the lock;

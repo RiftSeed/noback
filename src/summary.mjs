@@ -181,6 +181,9 @@ export function renderAnnotations(result) {
   // Who may sign or approve from now on is a decision too, taken by whoever wrote the list.
   const judge = result.judge_changes.filter((item) => item.key === 'approval')
     .map((item) => `::warning file=noback.json,line=1,title=noback judge change to review::${escapeAnnotation(item.message)}\n`);
+  // NB-82: a workflow changed outside its test steps, on its file, for the code owner.
+  const workflows = result.judge_changes.filter((item) => item.key === 'workflow')
+    .map((item) => `::warning ${PLAIN_FILE.test(item.file ?? '') ? `file=${item.file},line=1,` : ''}title=noback workflow change to review::${escapeAnnotation(item.message)}\n`);
   const invalid = result.invalid.map((entry) => {
     const where = PLAIN_PATH.test(entry.path) ? `file=${entry.path},line=1,` : '';
     return `::error ${where}title=noback::${escapeAnnotation(`deviation record ${entry.path} is not valid: ${entry.reason}`)}\n`;
@@ -211,5 +214,5 @@ export function renderAnnotations(result) {
   const unlinked = hasUnlinked(result.approval) ? [`::warning title=noback commit without login::${escapeAnnotation(unlinkedText(result.approval.unlinked_commits))}\n`] : [];
   // NB-52
   const warned = result.behind_warned.map((name) => `::warning title=noback lock behind::${escapeAnnotation(`the lock of "${name}" is behind what is measured: run noback tighten in the next change`)}\n`);
-  return [...errors, ...loose, ...movedBehind, ...invalid, ...idle, ...pending, ...unowned, ...decisions, ...settled, ...deferred, ...unlinked, ...warned, ...judge].join("");
+  return [...errors, ...loose, ...movedBehind, ...invalid, ...idle, ...pending, ...unowned, ...decisions, ...settled, ...deferred, ...unlinked, ...warned, ...judge, ...workflows].join("");
 }

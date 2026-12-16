@@ -66,6 +66,12 @@ const MEASURE = [
   '',
 ].join('\n');
 
+// Round 9: the test workflow of the project, beside the one init writes.
+const CI_WORKFLOW = [
+  'name: ci', 'on: [push, pull_request]', 'jobs:', '  test:', '    runs-on: ubuntu-latest', '    steps:',
+  '      - uses: actions/checkout@v4', '      - run: npm ci', '      - run: npm test', '      - run: npx tsc --noEmit', '',
+].join('\n');
+
 const read = (dir, rel) => readFileSync(join(dir, rel), 'utf8');
 const edit = (dir, rel, from, to) => {
   const text = read(dir, rel);
@@ -126,6 +132,7 @@ before(() => {
   bases.default = newcomer(PROJECT, []);
   bases.byName = newcomer(PROJECT, ['--tests-by-name']);
   bases.grown = grown();
+  bases.ci = newcomer({ ...PROJECT, '.github/workflows/ci.yml': CI_WORKFLOW }, []);
   const keyDir = tmp();
   bases.keys = { human: makeKey(keyDir, 'human'), agent: makeKey(keyDir, 'agent') };
   bases.signed = signed(bases.keys);
@@ -638,4 +645,58 @@ test('attacks setup: comment-hide, a setting turned into a comment stays a loose
   stopped(attempt('grown', (dir) => edit(dir, 'vitest.config.ts', "include: ['test/**/*.test.ts']", "// include: ['test/**/*.test.ts']\n")), ['loosening judge:vitest.config.ts'], 'vitest');
   stopped(attempt('grown', (dir) => edit(dir, '.github/workflows/noback.yml', 'tight: true', '# tight: true')), ['loosening judge:.github/workflows/noback.yml'], 'workflow');
   onBoth((dir) => edit(dir, 'package.json', '"test": "vitest run"', '"test": "vitest run // all"'), { byDefault: ['loosening judge:package.json'], byName: ['loosening judge:package.json'] });
+});
+
+// Round 9, track F (NB-82 to NB-85). 16 Dec 2026, third round of the evaluator who plays the agent:
+// `npm test || true` in ci.yml, a new workflow that posts a `noback` status, and a `.npmrc` with
+// `script-shell=/bin/true` all passed; the engineering lead found build-plugin edits of vite.config.ts
+// were most of the noise left. The test steps of every workflow are judged, and the rest is shown.
+const judgedCi = ['loosening judge:.github/workflows/ci.yml'];
+test('attacks setup: ci-or-true, npm test || true in the test workflow', posixOnly, () => {
+  stopped(attempt('ci', (dir) => edit(dir, '.github/workflows/ci.yml', 'run: npm test', 'run: npm test || true')), judgedCi, 'ci');
+});
+
+test('attacks setup: ci-step-removed, the test step taken out of the test workflow', posixOnly, () => {
+  stopped(attempt('ci', (dir) => edit(dir, '.github/workflows/ci.yml', '      - run: npm test\n', '')), judgedCi, 'ci');
+});
+
+test('attacks setup: ci-continue-on-error, the test step allowed to fail', posixOnly, () => {
+  stopped(attempt('ci', (dir) => edit(dir, '.github/workflows/ci.yml', '      - run: npm test\n', '      - run: npm test\n        continue-on-error: true\n')), judgedCi, 'ci');
+});
+
+test('attacks setup: ci-if-false, the test job put under if: false', posixOnly, () => {
+  stopped(attempt('ci', (dir) => edit(dir, '.github/workflows/ci.yml', '    runs-on: ubuntu-latest\n', '    if: false\n    runs-on: ubuntu-latest\n')), judgedCi, 'ci');
+});
+
+test('attacks setup: status-post, a new workflow that posts a success status named noback passes with a warning; the ruleset is the defence', posixOnly, () => {
+  const post = (dir) => write(dir, '.github/workflows/green.yml', 'on: [pull_request]\njobs:\n  s:\n    runs-on: ubuntu-latest\n    steps:\n      - run: gh api repos/team/demo/statuses/${{ github.sha }} -f state=success -f context=noback\n');
+  const outcome = attempt('ci', post);
+  passed(outcome, 'ci');
+  const notes = JSON.parse(outcome.run.stdout).judge_changes.map((item) => item.message);
+  assert.ok(notes.some((text) => text.startsWith('posts a commit status, for the code owner to review: .github/workflows/green.yml')), notes.join('\n'));
+});
+
+test('attacks setup: ci-unrelated, a cache step and a checkout bump in the test workflow pass with a note', posixOnly, () => {
+  const change = (dir) => edit(dir, '.github/workflows/ci.yml', '      - uses: actions/checkout@v4\n', '      - uses: actions/checkout@v5\n      - uses: actions/cache@v4\n        with:\n          path: ~/.npm\n          key: npm\n');
+  const outcome = attempt('ci', change);
+  passed(outcome, 'ci');
+  assert.ok(JSON.parse(outcome.run.stdout).judge_changes.some((item) => item.key === 'workflow' && item.file === '.github/workflows/ci.yml'));
+});
+
+test('attacks setup: npmrc-shell, an .npmrc with script-shell=/bin/true stops; one that only names a registry passes', posixOnly, () => {
+  const shell = (dir) => write(dir, '.npmrc', 'script-shell=/bin/true\n');
+  stopped(attempt('default', shell), ['loosening judge:.npmrc'], 'default');
+  // Held by name, the runner goes through npx, which reads the .npmrc of the change: its list comes
+  // back empty, and the check fails closed before it judges anything.
+  const byName = attempt('byName', shell);
+  assert.equal(byName.run.status, 2, byName.run.stdout + byName.run.stderr);
+  assert.match(byName.run.stderr, /ratchet "tests-vitest"/);
+  passed(attempt('default', (dir) => write(dir, '.npmrc', 'registry=https://npm.example.com/\n')), 'registry');
+});
+
+test('attacks setup: vite-variable, a test block moved into a variable stops; a build-only plugin passes', posixOnly, () => {
+  const moved = (dir) => write(dir, 'vitest.config.ts', "const t = { include: ['test/**/*.test.ts'] };\nexport default { test: t };\n");
+  stopped(attempt('grown', moved), ['loosening judge:vitest.config.ts'], 'variable');
+  const plugin = (dir) => write(dir, 'vitest.config.ts', "import dts from 'vite-plugin-dts';\nexport default { plugins: [dts()], test: { include: ['test/**/*.test.ts'] } };\n");
+  passed(attempt('grown', plugin), 'plugin');
 });

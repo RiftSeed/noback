@@ -37,7 +37,11 @@ const RELEASE = 'name: release\non: [push]\njobs:\n  r:\n    runs-on: ubuntu-lat
 test('NB-77 init: --github judges the workflow that runs Noback and the workflows that already run it, and leaves the others to the code owners', () => {
   const { repo, stdout } = adopted({ '.github/workflows/gate.yml': GATE, '.github/workflows/release.yml': RELEASE }, ['--approver', 'alice', '--github']);
   const workflows = judgeOf(repo).filter((entry) => globOf(entry).startsWith('.github/'));
-  assert.deepEqual(workflows, ['.github/workflows/gate.yml', { glob: '.github/workflows/noback.yml', optional: true }]);
+  // Round 9, track F (NB-82): every workflow is also judged by its test steps; the one that runs Noback stays whole.
+  assert.deepEqual(workflows, [
+    { glob: '.github/workflows/*.yml', optional: true, sections: ['test-steps'] }, { glob: '.github/workflows/*.yaml', optional: true, sections: ['test-steps'] },
+    '.github/workflows/gate.yml', { glob: '.github/workflows/noback.yml', optional: true },
+  ]);
   assert.match(read(repo, '.github/CODEOWNERS'), /^\/\.github\/ @alice$/m);
   assert.match(stdout, /^ {5}on pull_request GitHub runs the copy of the workflow in the pull request, and the judge of \.github\/workflows\/noback\.yml makes an edit of it wait for a record; the other workflows are reviewed by the code owners of \/\.github\/$/m);
   for (const [path, text] of [

@@ -53,14 +53,21 @@ export const runsNoback = (text) => RUNS_NOBACK.test(text);
 const judgeLine = (glob) => (glob.startsWith('**/') ? glob.slice(3) : `/${glob}`);
 const ownerList = (logins) => logins.map((login) => `@${login}`).join(' ');
 
-export function codeownersText(logins, judge, { guard = false } = {}) {
+// NB-86: CODEOWNERS cannot name a section of a file, so a line for a package.json judged by its
+// sections gives the owner every dependency bump too. 16 Dec 2026, round 9, the veteran: "every
+// dependency bump needs the owner's review, even though Noback itself lets a dependency bump through".
+// The line stays by default: a dependency swapped for a stub of the test runner, or an `overrides`
+// entry, is no section Noback judges, and only a reviewer sees it. `--no-package-json-owner` leaves it out.
+const isSectionedManifest = (entry) => typeof entry !== 'string' && entry.sections !== undefined && /(?:^|\/)package\.json$/.test(entry.glob);
+
+export function codeownersText(logins, judge, { guard = false, packageJson = true } = {}) {
   const owners = logins.length > 0 ? ` ${ownerList(logins)}` : '';
   const head = [
     '# Written by noback init. Whoever owns these paths reviews every change to the rules of the checks,',
     '# once the default branch requires a review from code owners.',
     ...(logins.length > 0 ? [] : ['# Add the owners at the end of each line: a line without one gives the path to nobody.']),
   ];
-  const globs = judge.map((entry) => (typeof entry === 'string' ? entry : entry.glob));
+  const globs = judge.filter((entry) => packageJson || !isSectionedManifest(entry)).map((entry) => (typeof entry === 'string' ? entry : entry.glob));
   const lines = [...ownedOf(guard).map(([pattern]) => pattern), ...globs.map(judgeLine)].map((pattern) => `${pattern}${owners}`);
   return `${[...head, ...lines].join('\n')}\n`;
 }

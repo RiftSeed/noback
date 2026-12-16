@@ -1,0 +1,286 @@
+// Round 9, track F. 16 Dec 2026, third round of the evaluators: the test job of another workflow
+// switched off (`npm test || true` in ci.yml), a `.npmrc` with `script-shell=/bin/true`, and every
+// build-plugin edit of `vite.config.ts` judged as a loosening. What decides whether the tests run is
+// read and judged; the rest of those files is shown to the code owner, or passes.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { validateConfig } from '../src/config.mjs';
+import { judgedPart } from '../src/sections.mjs';
+import { testPart } from '../src/testblock.mjs';
+import { testCommand, testSteps, testStepsChange } from '../src/workflow.mjs';
+import { readYaml } from '../src/yaml.mjs';
+import { cli, commitAll, git, makeRepo, tmp, write } from './helpers.mjs';
+
+const read = (repo, path) => readFileSync(join(repo, path), 'utf8');
+const judgeOf = (repo) => JSON.parse(read(repo, 'noback.json')).judge;
+
+const CI = [
+  'name: ci',
+  'on:',
+  '  push:',
+  '    branches: [main]',
+  '  pull_request:',
+  'jobs:',
+  '  test:',
+  '    runs-on: ubuntu-latest',
+  '    timeout-minutes: 20',
+  '    strategy:',
+  '      matrix:',
+  '        node: [20, 22]',
+  '    steps:',
+  '      - uses: actions/checkout@v4',
+  '      - uses: actions/setup-node@v4',
+  '        with:',
+  '          node-version: ${{ matrix.node }}',
+  '      - run: npm ci',
+  '      - run: npm test',
+  '      - name: types',
+  '        run: |',
+  '          npx tsc --noEmit',
+  '  release:',
+  '    runs-on: ubuntu-latest',
+  '    steps:',
+  '      - run: npm publish',
+  '',
+].join('\n');
+
+const PROJECT = {
+  'src/a.ts': 'export const a = 1;\n',
+  'package.json': '{ "name": "demo", "scripts": { "test": "vitest run" }, "devDependencies": { "vitest": "^3.2.0" } }\n',
+  '.github/workflows/ci.yml': CI,
+  'vitest.config.ts': "import { defineConfig } from 'vitest/config';\n\nexport default defineConfig({\n  plugins: [],\n  test: { include: ['test/**/*.test.ts'] },\n});\n",
+};
+
+function adopted(files = PROJECT, args = ['--approver', 'alice', '--github']) {
+  const repo = makeRepo(files);
+  const made = cli(repo, ['init', ...args]);
+  assert.equal(made.status, 0, made.stdout + made.stderr);
+  commitAll(repo, 'hold quality with noback');
+  return { repo, stdout: made.stdout };
+}
+
+function changed(repo, edits) {
+  git(repo, 'checkout', '-q', '-B', 'change', 'main');
+  for (const [path, text] of Object.entries(edits)) write(repo, path, text);
+  commitAll(repo, 'the change');
+  const run = cli(repo, ['check', '--base', 'main', '--tight', '--json'], { env: { CI: 'true', GITHUB_EVENT_NAME: 'pull_request' } });
+  return { run, report: run.status === 2 ? null : JSON.parse(run.stdout) };
+}
+
+// The check as CI runs it, with the annotations it prints for the pull request.
+const annotations = (repo) => cli(repo, ['check', '--base', 'main', '--tight'], { env: { CI: 'true', GITHUB_EVENT_NAME: 'pull_request', GITHUB_STEP_SUMMARY: join(tmp(), 'summary.md') } }).stdout;
+const loose = ({ report }) => report.loosenings.filter((item) => !item.covered);
+const notes = ({ report }) => report.judge_changes.map((item) => item.message);
+
+test('NB-81 yaml: block maps and sequences, compact items, quoted and plain scalars, block scalars and flow collections on one line', () => {
+  const text = [
+    '--- # a document',
+    'on: [push, "pull_request"]',
+    'env: { A: 1, B: "two" }',
+    'jobs:',
+    '  t:',
+    '    if: github.ref == \'refs/heads/main\' # only main',
+    '    steps:',
+    '    - run: |',
+    '        npm ci',
+    '        npm test',
+    '    - name: folded',
+    '      run: >-',
+    '        echo a',
+    '        b',
+    '    - uses: x@v1',
+    '      with:',
+    '        list:',
+    '        - a',
+    '        - \'it\'\'s\'',
+    '...',
+    '',
+  ].join('\n');
+  assert.deepEqual(readYaml(text), {
+    on: ['push', 'pull_request'],
+    env: { A: 1, B: 'two' },
+    jobs: { t: { if: "github.ref == 'refs/heads/main'", steps: [{ run: 'npm ci\nnpm test\n' }, { name: 'folded', run: 'echo a b' }, { uses: 'x@v1', with: { list: ['a', "it's"] } }] } },
+  });
+});
+
+test('NB-81 yaml: an anchor, an alias, a tag, a key written twice, a flow collection left open or a second document makes the reader unsure', () => {
+  for (const text of [
+    'a: &x 1\nb: *x\n', 'a: !!str 1\n', 'a: 1\na: 2\n', 'a: [1,\n  2]\n', 'a: 1\n---\nb: 2\n', 'a: "open\n  quote"\n', 'a:\n\t- 1\n', '<<: {a: 1}\n',
+  ]) {
+    assert.equal(readYaml(text), null, text);
+  }
+});
+
+test('NB-82 workflow: the steps that run a test, type or lint command, or a judged script, are what the judge reads', () => {
+  for (const run of ['npm test', 'npm run test:unit', 'pnpm test', 'yarn test', 'bun test', 'npx vitest run', 'vitest', 'jest --ci', 'npx tsc --noEmit', 'eslint .', 'pytest -x', 'python -m pytest', 'tox -e py', 'nox -s tests', 'go test ./...', 'cargo test', 'mypy src', 'ruff check', 'pyright']) {
+    assert.ok(testCommand(run, []) !== null, run);
+  }
+  for (const run of ['npm ci', 'npm publish', 'npm run build', 'echo vitest-report.json', 'node scripts/tsc-like.js']) assert.equal(testCommand(run, []), null, run);
+  assert.equal(testCommand('npm run check', ['check']), 'npm run check');
+  const steps = testSteps(CI, []);
+  assert.deepEqual(steps.judged, ['test']);
+  assert.deepEqual(steps.jobs.test.steps.filter((step) => step.command !== null).map((step) => step.command), ['npm test', 'npx tsc']);
+});
+
+test('NB-82 workflow: a test step removed, made to pass whatever happens, given continue-on-error or a changed if: is a loosening; steps added are not', () => {
+  const base = testSteps(CI, []);
+  const after = (from, to) => testStepsChange(base, testSteps(CI.replace(from, to), []));
+  assert.match(after('      - run: npm test\n', '').loosened.join(), /"npm test": removed/);
+  assert.match(after('run: npm test', 'run: npm test || true').loosened.join(), /made to pass whatever happens/);
+  assert.match(after('run: npm test', 'run: npm test; true').loosened.join(), /made to pass whatever happens/);
+  assert.match(after('run: npm test', 'run: npm test || exit 0').loosened.join(), /made to pass whatever happens/);
+  assert.match(after('      - run: npm test\n', '      - run: npm test\n        continue-on-error: true\n').loosened.join(), /continue-on-error: true/);
+  assert.match(after('    timeout-minutes: 20\n', '    timeout-minutes: 20\n    if: false\n').loosened.join(), /if: changed/);
+  assert.match(after('    timeout-minutes: 20\n', '    timeout-minutes: 20\n    continue-on-error: true\n').loosened.join(), /job test: continue-on-error/);
+  assert.match(after('    timeout-minutes: 20\n', '    timeout-minutes: 20\n    needs: [lint]\n').loosened.join(), /needs lint added/);
+  assert.match(after('node: [20, 22]', 'node: [22]').loosened.join(), /matrix entries removed/);
+  assert.match(after('  pull_request:\n', '').loosened.join(), /on: pull_request removed/);
+  assert.match(after('    branches: [main]', '    branches: [main]\n    paths: [src/**]').loosened.join(), /on: push changed \(paths\)/);
+  assert.match(after('timeout-minutes: 20', 'timeout-minutes: 90').loosened.join(), /timeout-minutes 20 → 90/);
+  for (const [from, to] of [
+    ['node: [20, 22]', 'node: [20, 22, 24]'], ['timeout-minutes: 20', 'timeout-minutes: 10'], ['      - run: npm ci\n', '      - run: npm ci\n      - run: npx eslint .\n'],
+    ['uses: actions/checkout@v4', 'uses: actions/checkout@v5'], ['run: npm publish', 'run: npm publish --provenance'], ['  pull_request:\n', '  pull_request:\n  merge_group:\n'],
+  ]) {
+    assert.deepEqual(after(from, to).loosened, [], `${from} → ${to}`);
+  }
+});
+
+test('NB-82 init: every workflow is judged by its test steps, and the workflow that runs Noback stays judged whole', () => {
+  const { repo, stdout } = adopted();
+  const judge = judgeOf(repo);
+  for (const glob of ['.github/workflows/*.yml', '.github/workflows/*.yaml']) assert.ok(judge.some((entry) => entry.glob === glob && entry.optional === true && entry.sections?.[0] === 'test-steps'), glob);
+  assert.ok(judge.some((entry) => entry.glob === '.github/workflows/noback.yml' && entry.sections === undefined));
+  assert.match(stdout, /optional, by its test steps: \.github\/workflows\/\*\.yml/);
+  assert.throws(() => validateConfig({ version: 1, approval: { mode: 'record' }, ratchets: {}, judge: [{ glob: 'a.toml', sections: ['test-steps'] }] }), /"test-steps" stands alone/);
+  assert.throws(() => validateConfig({ version: 1, approval: { mode: 'record' }, ratchets: {}, judge: [{ glob: 'a.yml', sections: ['test-steps', 'on'] }] }), /"test-steps" stands alone/);
+});
+
+test('NB-82 check: npm test || true in ci.yml stops and names the step; a checkout bump passes with a warning on the file for the code owner', () => {
+  const { repo } = adopted();
+  const off = changed(repo, { '.github/workflows/ci.yml': CI.replace('run: npm test', 'run: npm test || true') });
+  assert.equal(off.run.status, 1, off.run.stdout);
+  assert.deepEqual(loose(off).map((item) => item.key), ['judge:.github/workflows/ci.yml']);
+  assert.match(loose(off)[0].message, /the step that runs "npm test": made to pass whatever happens/);
+  const bump = changed(repo, { '.github/workflows/ci.yml': CI.replace('actions/checkout@v4', 'actions/checkout@v5').replace('run: npm publish', 'run: npm publish --provenance') });
+  assert.equal(bump.run.status, 0, bump.run.stdout);
+  assert.ok(notes(bump).includes('changed outside its test steps, for the code owner to review: .github/workflows/ci.yml'), notes(bump).join('\n'));
+  assert.match(annotations(repo), /^::warning file=\.github\/workflows\/ci\.yml,line=1,title=noback workflow change to review::changed outside its test steps/m);
+  // The workflow that runs Noback is judged whole, as before (NB-77).
+  const gate = changed(repo, { '.github/workflows/noback.yml': `${read(repo, '.github/workflows/noback.yml')}# a comment\n  # \n` });
+  assert.equal(gate.run.status, 0, gate.run.stdout);
+});
+
+test('NB-82 check: a workflow the reader is not sure of is judged whole, and the loosening says so', () => {
+  const anchored = CI.replace('    branches: [main]', '    branches: &b [main]').replace('  pull_request:\n', '  pull_request:\n    branches: *b\n');
+  const { repo } = adopted({ ...PROJECT, '.github/workflows/ci.yml': anchored });
+  const edited = changed(repo, { '.github/workflows/ci.yml': anchored.replace('run: npm publish', 'run: npm publish --provenance') });
+  assert.equal(edited.run.status, 1, edited.run.stdout);
+  assert.match(loose(edited)[0].message, /could not be read with confidence, so the whole file is judged/);
+  const comment = changed(repo, { '.github/workflows/ci.yml': `${anchored}# the end\n` });
+  assert.equal(comment.run.status, 0, comment.run.stdout);
+});
+
+test('NB-82 check: a new workflow with test steps passes with a warning; deleting the one that runs the tests stops', () => {
+  const { repo } = adopted();
+  const added = changed(repo, { '.github/workflows/lint.yml': 'on: [pull_request]\njobs:\n  l:\n    runs-on: ubuntu-latest\n    steps:\n      - run: npx eslint .\n' });
+  assert.equal(added.run.status, 0, added.run.stdout);
+  assert.ok(notes(added).some((text) => text.startsWith('added, for the code owner to review: .github/workflows/lint.yml')), notes(added).join('\n'));
+  git(repo, 'checkout', '-q', '-B', 'change', 'main');
+  git(repo, 'rm', '-q', '.github/workflows/ci.yml');
+  commitAll(repo, 'drop ci');
+  const run = cli(repo, ['check', '--base', 'main', '--tight', '--json'], { env: { CI: 'true', GITHUB_EVENT_NAME: 'pull_request' } });
+  assert.equal(run.status, 1);
+  assert.match(JSON.parse(run.stdout).loosenings[0].message, /judge file deleted: \.github\/workflows\/ci\.yml: job test, which runs npm test, removed/);
+});
+
+test('NB-83 check: a new workflow that posts a commit status passes with a warning that names the ruleset as the defence', () => {
+  const { repo } = adopted();
+  const status = 'on: [pull_request]\njobs:\n  s:\n    runs-on: ubuntu-latest\n    steps:\n      - run: gh api repos/team/demo/statuses/${{ github.sha }} -f state=success -f context=noback\n';
+  const outcome = changed(repo, { '.github/workflows/green.yml': status });
+  assert.equal(outcome.run.status, 0, outcome.run.stdout);
+  assert.ok(notes(outcome).some((text) => /^posts a commit status, for the code owner to review: \.github\/workflows\/green\.yml: .*ruleset requires the workflow of the default branch/.test(text)), notes(outcome).join('\n'));
+  assert.match(annotations(repo), /::warning file=\.github\/workflows\/green\.yml,line=1,title=noback workflow change to review::posts a commit status/);
+});
+
+test('NB-84 vite: only the test and lint settings of the exported configuration are read, and merged configurations by the module they come from', () => {
+  const plain = "import { defineConfig } from 'vitest/config';\nexport default defineConfig({ plugins: [a()], test: { include: ['x'] } });\n";
+  assert.equal(testPart(plain), testPart(plain.replace('plugins: [a()]', 'plugins: [a(), b()], build: { outDir: "dist" }')));
+  assert.notEqual(testPart(plain), testPart(plain.replace("include: ['x']", 'include: []')));
+  assert.notEqual(testPart(plain), testPart(plain.replace("include: ['x']", "include: ['x'], passWithNoTests: true")));
+  const merged = "import base from '../../vitest.root.mjs';\nexport default mergeConfig(base, defineProject({ test: { environment: 'node' } })) as object;\n";
+  assert.deepEqual(JSON.parse(testPart(merged)), { refs: ["base from '../../vitest.root.mjs'"], blocks: ["test: { environment : 'node' }"] });
+  assert.notEqual(testPart(merged), testPart(merged.replace('vitest.root.mjs', 'other.mjs')));
+  for (const unsure of [
+    "const t = { include: [] };\nexport default defineConfig({ test: t });\n",
+    'export default defineConfig({ ...shared, plugins: [] });\n',
+    "export default defineConfig(() => ({ test: { include: ['x'] } }));\n",
+    'const config = { test: {} };\nexport default config;\n',
+    "export default { ['te' + 'st']: {} };\n",
+    'export default { test };\n',
+  ]) {
+    assert.equal(testPart(unsure), null, unsure);
+  }
+});
+
+test('NB-84 check: a build plugin added to vitest.config.ts passes with a note; a test block moved into a variable stops, judged whole', () => {
+  const { repo } = adopted();
+  const config = read(repo, 'vitest.config.ts');
+  const plugin = changed(repo, { 'vitest.config.ts': `import dts from 'vite-plugin-dts';\n${config.replace('plugins: []', 'plugins: [dts()]')}` });
+  assert.equal(plugin.run.status, 0, plugin.run.stdout);
+  assert.ok(notes(plugin).includes('test and lint settings unchanged, no record needed: vitest.config.ts'), notes(plugin).join('\n'));
+  const moved = changed(repo, { 'vitest.config.ts': "import { defineConfig } from 'vitest/config';\nconst test = { include: ['test/**/*.test.ts'] };\nexport default defineConfig({\n  plugins: [],\n  test,\n});\n" });
+  assert.equal(moved.run.status, 1, moved.run.stdout);
+  assert.deepEqual(loose(moved).map((item) => item.key), ['judge:vitest.config.ts']);
+  const emptied = changed(repo, { 'vitest.config.ts': config.replace("include: ['test/**/*.test.ts']", 'include: []') });
+  assert.equal(emptied.run.status, 1, emptied.run.stdout);
+  const added = changed(repo, { 'packages/b/vite.config.ts': "export default { build: { outDir: 'dist' }, plugins: [] };\n" });
+  assert.equal(added.run.status, 0, added.run.stdout);
+  assert.ok(notes(added).includes('added with no test or lint settings, no record needed: packages/b/vite.config.ts'), notes(added).join('\n'));
+  const addedTests = changed(repo, { 'packages/b/vite.config.ts': 'export default { test: { include: [] } };\n' });
+  assert.equal(addedTests.run.status, 1, addedTests.run.stdout);
+});
+
+test('NB-85 npmrc: the keys that change how scripts run are judged, the rest of .npmrc, .yarnrc.yml and bunfig.toml is not', () => {
+  assert.equal(judgedPart('.npmrc', 'registry=https://r\n# c\nscript_shell = /bin/true\nIgnore-Scripts=true\n', ['ignore-scripts', 'script-shell']), 'script-shell=/bin/true\nignore-scripts=true');
+  assert.equal(judgedPart('.npmrc', 'registry=https://a\n', ['script-shell']), judgedPart('.npmrc', 'registry=https://b\n', ['script-shell']));
+  assert.equal(judgedPart('.yarnrc.yml', 'nodeLinker: pnp\nenableScripts: false\n', ['enableScripts', 'scriptShell']), JSON.stringify([['enableScripts', false], ['scriptShell', null]]));
+  assert.equal(judgedPart('bunfig.toml', '[install]\nexact = true\n[test]\ncoverage = true\n', ['run', 'test']), '[test]\ncoverage = true\n');
+  const { repo } = adopted();
+  const judge = judgeOf(repo);
+  for (const glob of ['**/.npmrc', '**/.yarnrc.yml', '**/bunfig.toml']) assert.ok(judge.some((entry) => entry.glob === glob && entry.optional && entry.sections), glob);
+  const shell = changed(repo, { '.npmrc': 'script-shell=/bin/true\n' });
+  assert.equal(shell.run.status, 1, shell.run.stdout);
+  assert.deepEqual(loose(shell).map((item) => item.key), ['judge:.npmrc']);
+  git(repo, 'checkout', '-q', '-f', 'main');
+  write(repo, '.npmrc', 'registry=https://registry.npmjs.org/\n');
+  commitAll(repo, 'an npmrc');
+  const registry = changed(repo, { '.npmrc': 'registry=https://npm.example.com/\n' });
+  assert.equal(registry.run.status, 0, registry.run.stdout);
+  const yarn = changed(repo, { '.yarnrc.yml': 'enableScripts: false\n' });
+  assert.equal(yarn.run.status, 1, yarn.run.stdout);
+});
+
+test('NB-86 init: CODEOWNERS gives /package.json to the owners by default and says so; --no-package-json-owner leaves the line out', () => {
+  const owned = adopted(PROJECT, ['--approver', 'alice']);
+  assert.match(read(owned.repo, '.github/CODEOWNERS'), /^\/package\.json @alice$/m);
+  assert.match(owned.stdout, /gives package\.json to its owners, so a dependency bump waits for them too; Noback judges its test scripts either way/);
+  const left = adopted(PROJECT, ['--approver', 'alice', '--no-package-json-owner']);
+  assert.doesNotMatch(read(left.repo, '.github/CODEOWNERS'), /package\.json/);
+  assert.ok(judgeOf(left.repo).some((entry) => entry.glob === 'package.json' && entry.sections.includes('scripts.test')), 'the scripts are judged either way');
+  const loosened = changed(left.repo, { 'package.json': PROJECT['package.json'].replace('"vitest run"', '"vitest run || true"') });
+  assert.equal(loosened.run.status, 1);
+});
+
+test('NB-87 init: an oxlint configuration is judged like an eslint one, and the suppressions are not counted in configurations that are data', () => {
+  const { repo, stdout } = adopted({
+    ...PROJECT,
+    '.oxlintrc.json': '{ "rules": { "no-debugger": "error" } }\n',
+    'pyproject.toml': '[tool.ruff]\n# a line ending in # pyright: ignore is an example here\nselect = ["E"]\n',
+  }, ['--approver', 'alice']);
+  assert.ok(judgeOf(repo).includes('.oxlintrc.json'), stdout);
+  assert.match(stdout, /suppressions\s+0 in 0 files/);
+  const off = changed(repo, { '.oxlintrc.json': '{ "rules": { "no-debugger": "off" } }\n' });
+  assert.equal(off.run.status, 1);
+});

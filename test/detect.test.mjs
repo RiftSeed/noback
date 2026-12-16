@@ -8,6 +8,12 @@ import { cli, commitAll, git, makeRepo, write } from './helpers.mjs';
 const read = (repo, path) => readFileSync(join(repo, path), 'utf8');
 const judgeOf = (repo) => JSON.parse(read(repo, 'noback.json')).judge;
 const optional = (glob) => ({ glob, optional: true });
+// Round 9, track F (NB-85): where a package.json is tracked, the settings that change how scripts run.
+const SCRIPT_SETTINGS = [
+  { glob: '**/.npmrc', optional: true, sections: ['ignore-scripts', 'node-options', 'script-shell', 'shell'] },
+  { glob: '**/.yarnrc.yml', optional: true, sections: ['enableScripts', 'scriptShell'] },
+  { glob: '**/bunfig.toml', optional: true, sections: ['run', 'test'] },
+];
 
 test('NB-53 init: the configurations of the linter, the type checker, the test runner and coverage go under judge by path, with optional globs for one added later', () => {
   const repo = makeRepo({
@@ -65,7 +71,7 @@ test('NB-53 init: a file that also holds dependencies goes under judge only when
   assert.equal(quiet.status, 0, quiet.stdout);
   // NB-59: jest is named among the dependencies and vite.config.ts is TypeScript, so a configuration
   // of their own added later is judged; no file is.
-  assert.deepEqual(judgeOf(plain), [optional('**/jest.config.*'), optional('**/jsconfig.json'), optional('**/tsconfig*.json')]);
+  assert.deepEqual(judgeOf(plain), [optional('**/jest.config.*'), optional('**/jsconfig.json'), optional('**/tsconfig*.json'), ...SCRIPT_SETTINGS]);
   assert.match(quiet.stdout, /^judge: no configuration of a linter, a type checker, a test runner or coverage found; list yours under "judge" in noback\.json$/m);
 
   const mixed = makeRepo({
@@ -116,6 +122,7 @@ test('NB-59 init: a tool the project names without a configuration file of its o
     optional('**/.eslintrc*'), optional('**/biome.json*'), optional('**/eslint.config.*'), optional('**/jsconfig.json'),
     // NB-72: Vitest among the dependencies reads a vite.config.* too.
     optional('**/pytest.ini'), optional('**/tsconfig*.json'), optional('**/vite.config.*'), optional('**/vitest.config.*'), optional('**/vitest.workspace.*'),
+    ...SCRIPT_SETTINGS,
   ]);
   assert.match(stdout, /^judge: no configuration of a linter, a type checker, a test runner or coverage found; list yours under "judge" in noback\.json\n {2}optional, for one added later: \*\*\/\.eslintrc\*, /m);
   commitAll(repo, 'hold quality with noback');

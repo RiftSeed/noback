@@ -16,6 +16,8 @@ const VENDORED = ['**/node_modules/**', '**/vendor/**', '**/third_party/**'].map
 const TOOLS = {
   eslint: { names: ['eslint.config.*', '.eslintrc*'], own: 'eslint.config.js' },
   biome: { names: ['biome.json*'] },
+  // 16 Dec 2026, round 9, second reader of the replay: oxlint decides lints as eslint does.
+  oxlint: { names: ['.oxlintrc.json*', 'oxlint.config.*'] },
   typescript: { names: ['tsconfig*.json', 'jsconfig.json'] },
   vitest: { names: ['vitest.config.*', 'vitest.workspace.*'], own: 'vitest.config' },
   jest: { names: ['jest.config.*'], own: 'jest.config.js' },
@@ -103,7 +105,7 @@ export function detectRunners(root, tracked) {
 // 15 Dec 2026, attack corpus (vitest-exclude, tsconfig-loosen): a new vitest.config.ts that loaded no
 // test, and a new tsconfig.json that turned strict off, passed where vitest was named only in
 // package.json and the TypeScript sources had no tsconfig.
-const DEPENDENCY_TOOLS = { eslint: 'eslint', typescript: 'typescript', vitest: 'vitest', jest: 'jest', '@biomejs/biome': 'biome' };
+const DEPENDENCY_TOOLS = { eslint: 'eslint', typescript: 'typescript', vitest: 'vitest', jest: 'jest', '@biomejs/biome': 'biome', oxlint: 'oxlint' };
 const TYPESCRIPT_SOURCE = /\.(?:ts|tsx|mts|cts)$/;
 const DECLARATIONS = /\.d\.(?:ts|mts|cts)$/;
 
@@ -200,6 +202,23 @@ function mixedNote(path, found, judged) {
   return `${head}; moving ${found.length > 1 ? 'them' : 'it'} to ${listOf(own)} avoids that`;
 }
 
+// NB-82: with --github every workflow is judged by its test steps, the one that runs Noback whole
+// (NB-77). NB-85: in a project with a package.json, the settings of npm, Yarn and Bun that change how
+// scripts run.
+// 16 Dec 2026, round 9: `script-shell=/bin/true` in a new .npmrc turned `npm test` into nothing, and passed.
+export const WORKFLOW_GLOBS = ['.github/workflows/*.yml', '.github/workflows/*.yaml'];
+export const SCRIPT_SETTINGS = [
+  { glob: '**/.npmrc', sections: ['ignore-scripts', 'node-options', 'script-shell', 'shell'] },
+  { glob: '**/.yarnrc.yml', sections: ['enableScripts', 'scriptShell'] },
+  { glob: '**/bunfig.toml', sections: ['run', 'test'] },
+];
+
+function sectionedGlobs(own, vendored) {
+  const reachesVendored = (glob) => vendored.some((path) => compileGlob(glob).test(path));
+  const scripts = own.some((path) => path === 'package.json' || path.endsWith('/package.json')) ? SCRIPT_SETTINGS : [];
+  return scripts.filter(({ glob }) => !reachesVendored(glob));
+}
+
 // The paths put under the judge (each with a note, or null), the optional globs, and the optional
 // globs left out because they would reach vendored code.
 export function detectJudge(root, tracked) {
@@ -239,5 +258,5 @@ export function detectJudge(root, tracked) {
     else skipped.push({ glob, reaches });
   }
   const byPath = (a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
-  return { paths: paths.sort(byPath), optional: sortedUnique(optional), skipped };
+  return { paths: paths.sort(byPath), optional: sortedUnique(optional), skipped, sectioned: sectionedGlobs(own, vendored) };
 }

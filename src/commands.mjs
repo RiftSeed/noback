@@ -16,7 +16,8 @@ import { brief, optOutLine, renderHuman } from './render.mjs';
 import { assertCleanStart, trackedState } from './tree.mjs';
 import { renderAnnotations, renderSummary } from './summary.mjs';
 import { buildReport } from './report.mjs';
-import { detectJudge, detectRunners, nobackWorkflows } from './detect.mjs';
+import { detectJudge, detectRunners, nobackWorkflows, WORKFLOW_GLOBS } from './detect.mjs';
+import { TEST_STEPS } from './sections.mjs';
 import { byNameRatchet, RUNNERS, starterConfig, TEST_PLACES, testGlobs } from './starter.mjs';
 import { ACTION, APPROVERS_FILE, ATTRIBUTES_FILE, ATTRIBUTES_LINE, attributesText, hasLockMergeRule, approversText, CHECK_NAME, CODEOWNERS_FILE, codeownersText, defaultBranch, GUARD_FILE, missingOwnerLines, WORKFLOW_FILE, workflowText, writeAll } from './setup.mjs';
 import { loadConfig, loadLock, lockEntry, readOptional, writeLock } from './state.mjs';
@@ -197,6 +198,7 @@ function judgeLines(found) {
     found.paths.length === 0 ? NO_JUDGE : JUDGE_HEAD,
     ...found.paths.map(({ path, note }) => `  ${esc(path)}${note === null ? '' : `   ${note}`}`),
     ...(found.optional.length > 0 ? [`  optional, for one added later: ${found.optional.map(esc).join(', ')}`] : []),
+    ...found.sectioned.map(({ glob, sections }) => `  optional, by ${sections[0] === 'test-steps' ? 'its test steps' : `${sections.join(', ')} only`}: ${esc(glob)}`),
     ...found.skipped.map(({ glob, reaches }) => `  not written: ${esc(glob)} (it reaches ${esc(reaches)}, vendored code)`),
   ];
 }
@@ -256,9 +258,13 @@ export function runInit(io, options = {}) {
   const tracked = trackedPaths(root);
   const tests = testGlobs(tracked);
   // NB-53: the configurations of the tools, by path, then the optional globs.
-  const detected = detectJudge(root, tracked);
+  const tools = detectJudge(root, tracked);
+  const detected = { ...tools, sectioned: [...(options.github ? WORKFLOW_GLOBS.map((glob) => ({ glob, sections: [TEST_STEPS] })) : []), ...tools.sectioned] };
+  const { sectioned } = detected;
   const judge = [
     ...detected.paths.map(({ path, sections }) => (sections === undefined ? path : { glob: path, sections })), ...detected.optional.map((glob) => ({ glob, optional: true })),
+    // NB-82, NB-85: the test steps of every workflow, and the settings that change how scripts run.
+    ...sectioned.map(({ glob, sections }) => ({ glob, optional: true, sections })),
     // NB-77: the workflow init writes, and the workflows that already run Noback.
     ...(options.github ? [...nobackWorkflows(root, tracked).filter((path) => path !== WORKFLOW_FILE), { glob: WORKFLOW_FILE, optional: true }] : []),
   ];
@@ -281,7 +287,7 @@ export function runInit(io, options = {}) {
     [CONFIG_FILE]: `${JSON.stringify(starter, null, 2)}\n`,
     [LOCK_FILE]: stringify({ version: 1, ratchets: Object.fromEntries(entries) }),
     [APPROVERS_FILE]: approversText(logins),
-    [CODEOWNERS_FILE]: codeownersText(logins, starter.judge, { guard }),
+    [CODEOWNERS_FILE]: codeownersText(logins, starter.judge, { guard, packageJson: !options['no-package-json-owner'] }),
     [WORKFLOW_FILE]: options.github ? workflowText(branch.name) : '',
   };
   const extra = attributes === null ? [[ATTRIBUTES_FILE, attributesText()]] : [];
@@ -298,6 +304,8 @@ export function runInit(io, options = {}) {
     ...(review && logins.length === 1 ? [oneApprover(logins[0])] : []),
     ...(!review && options.github && found === null ? [`the lines of ${CODEOWNERS_FILE} have no owner yet: mode record needs one in CI, add a login at the end of each line`] : []),
     ...ownerAdvice(found, logins, guard),
+    ...(owners && found === null && !options['no-package-json-owner'] && starter.judge.some((entry) => typeof entry !== 'string' && /(?:^|\/)package\.json$/.test(entry.glob))
+      ? [`${CODEOWNERS_FILE} gives package.json to its owners, so a dependency bump waits for them too; Noback judges its test scripts either way (noback init --no-package-json-owner leaves the line out)`] : []),
     ...(branch?.fallback ? [`warning: origin/HEAD is not set, so the workflow checks the pushes to "${esc(branch.name)}", the branch checked out; if the default branch is another, change it in ${WORKFLOW_FILE} (git remote set-head origin --auto sets origin/HEAD)`] : []),
     ...attributesAdvice(attributes),
     ...nextSteps(options),

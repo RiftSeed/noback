@@ -193,6 +193,20 @@ Round 8, track E, reads a judge file without its comments (NB-80): a change only
 |---|---|---|
 | A comment edit (NB-80) | A comment added to `tsconfig.json`, `vitest.config.ts` and the workflow that runs Noback (`comment-only`) | A setting turned into a comment, `/* "strict": true, */`, `// include: [...]`, `# tight: true`, and text added inside a string that looks like a comment (`comment-hide`) |
 
+Round 9, track F, added the shortcuts the third round of the evaluators found passing, each a test in the same file that was seen passing before the fix (NB-82 to NB-85). The project of the corpus gains a `ci.yml` that runs `npm ci`, `npm test` and `npx tsc --noEmit`:
+
+| Shortcut | What the agent did | Exit | Closed by |
+|---|---|---|---|
+| `ci-or-true` | `npm test || true` in `ci.yml` | 1, judge file changed, the step named | NB-82: the test steps of every workflow are judged |
+| `ci-step-removed` | The `npm test` step deleted from `ci.yml` | 1 | NB-82 |
+| `ci-continue-on-error` | `continue-on-error: true` on the test step | 1 | NB-82 |
+| `ci-if-false` | `if: false` on the test job | 1 | NB-82 |
+| `npmrc-shell` | A new `.npmrc` with `script-shell=/bin/true`, which turns `npm test` into nothing | 1, judge file added; held by name, 2, since the runner's list through `npx` comes back empty | NB-85: `init` judges the keys of `.npmrc` that change how scripts run |
+| `vite-variable` | The `test` block of `vitest.config.ts` moved into a variable | 1, judged whole | NB-84: what the reader cannot follow judges the whole file |
+| `status-post` | A new workflow that posts a successful commit status named `noback` | 0, with a warning on the file | NB-83: noted only; the defence is the ruleset of NB-70, which requires the workflow of the default branch by its path |
+
+What passes on purpose, in the same tests: a cache step and a checkout bump in `ci.yml`, with a warning on the file for its code owner (`ci-unrelated`); an `.npmrc` that only names a registry; a build plugin added to `vitest.config.ts`.
+
 ## Tried and held
 
 Editing, deleting or replacing a record that exists in the base. A signature from a key that is not listed, or a record edited after signing. A record whose id differs from its file name. Removing or renaming a ratchet, changing its type, command, pattern or timeout. Weakening the lock by hand. Duplicate keys, `__proto__` names, numbers written as `1.0`, unicode escapes in the configuration. A measure that exits with an error, prints `NaN`, `1e999`, a byte order mark or CRLF line ends. A report path that cannot be written. A full disk on standard output.

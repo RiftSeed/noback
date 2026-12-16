@@ -6,8 +6,13 @@
 // 15 Dec 2026, replay on public repositories: in one Python project 28 of 200 changes were stopped
 // on its pyproject.toml, most of them a release.
 import { fail } from './errors.mjs';
+import { readYaml } from './yaml.mjs';
 
-export const SECTION_FILE = /\.(?:toml|cfg|ini|json)$/i;
+export const SECTION_FILE = /\.(?:toml|cfg|ini|json|ya?ml)$|(?:^|\/)\.npmrc$/i;
+export const SECTION_FILES_TEXT = '.toml, .cfg, .ini and .json files, from .yml and .yaml files and from .npmrc';
+// NB-82: a workflow judged by its test steps names this one section, alone.
+export const TEST_STEPS = 'test-steps';
+export const YAML_FILE = /\.ya?ml$/i;
 export const SECTION_NAME = /^(?:[A-Za-z0-9_.:-]+|\[[A-Za-z0-9_.:*-]+\])$/;
 // NB-78: a name written as its header, `[testenv]`, is that header alone in a .cfg or .ini file, and a
 // `*` in it stands for any text: `[testenv:py*]`.
@@ -16,6 +21,8 @@ export const HEADER_FILE = /\.(?:cfg|ini)$/i;
 const headerPattern = (name) => new RegExp(`^${name.slice(1, -1).split('*').map((part) => part.replace(/[.+?^$()|{}\\]/g, '\\$&')).join('.*')}$`);
 
 const kindOf = (path) => {
+  if (/(?:^|\/)\.npmrc$/i.test(path)) return 'npmrc';
+  if (YAML_FILE.test(path)) return 'yaml';
   const found = /\.(toml|cfg|ini|json)$/i.exec(path);
   if (found === null) return null;
   const ext = found[1].toLowerCase();
@@ -108,12 +115,38 @@ function jsonPart(text, sections) {
   return JSON.stringify(sections.map((key) => [key, jsonValue(value, key)]));
 }
 
+// NB-85: `.npmrc` is read key by key: `key=value` lines, `#` and `;` starting a comment. npm reads a
+// key with `_` as the same key with `-`, so the names are compared that way.
+const npmKey = (key) => key.trim().toLowerCase().replace(/_/g, '-');
+function npmrcPart(text, sections) {
+  const wanted = sections.map(npmKey);
+  const kept = [];
+  for (const line of text.split(/\r?\n/)) {
+    const body = line.trim();
+    if (body === '' || body.startsWith('#') || body.startsWith(';')) continue;
+    const at = body.indexOf('=');
+    const key = npmKey(at < 0 ? body : body.slice(0, at));
+    if (wanted.includes(key)) kept.push(`${key}=${at < 0 ? '' : body.slice(at + 1).trim()}`);
+  }
+  return kept.join('\n');
+}
+
+// NB-85: a YAML file is read by its top-level keys (`.yarnrc.yml`: `scriptShell`, `enableScripts`). A
+// file the reader of NB-81 is not sure of is judged whole.
+function yamlPart(text, sections) {
+  const value = readYaml(text);
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return text;
+  return JSON.stringify(sections.map((key) => [key, Object.hasOwn(value, key) ? value[key] : null]));
+}
+
 // The part of a file that the judge reads, as text. An absent file is the empty text.
 export function judgedPart(path, text, sections) {
   const kind = kindOf(path);
-  if (kind === null) fail(`judge: sections are read only from .toml, .cfg, .ini and .json files, and ${path} is none`);
+  if (kind === null) fail(`judge: sections are read only from ${SECTION_FILES_TEXT}, and ${path} is none`);
   if (text === null) return '';
   if (kind === 'toml') return tomlPart(text, sections);
   if (kind === 'ini') return iniPart(text, sections);
+  if (kind === 'npmrc') return npmrcPart(text, sections);
+  if (kind === 'yaml') return yamlPart(text, sections);
   return jsonPart(text, sections);
 }

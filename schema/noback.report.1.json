@@ -99,7 +99,7 @@
       "items": {
         "type": "object",
         "required": ["key", "message"],
-        "properties": { "key": { "enum": ["approval", "approvers", "judge"] }, "message": { "type": "string" } }
+        "properties": { "key": { "enum": ["approval", "approvers", "judge", "workflow"] }, "message": { "type": "string" }, "file": { "type": "string", "description": "Since 0.2, key workflow: the workflow the note is about (NB-82)." } }
       }
     },
     "settled_by_approval": {
