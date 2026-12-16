@@ -9,10 +9,15 @@
 import { posix } from 'node:path';
 import { scriptTokens } from './comments.mjs';
 
-const CONFIG_NAME = /^(?:vite|vitest)\.config\.(?:js|mjs|cjs|ts|mts|cts)$/;
-const VITE_NAME = /^vite\.config\./;
+// NB-113: 16 Dec 2026, round 10, the AI agents expert: an alias that stubs the module under test, or a
+// plugin that rewrites the assertions, turns the tests off without a `test` key. Only `vite.config.*`,
+// whose build settings are most of its edits, is read by its test block; `vitest.config.*` and
+// `vitest.workspace.*` are judged whole.
+const CONFIG_NAME = /^vite\.config\.(?:js|mjs|cjs|ts|mts|cts)$/;
+const ANY_NAME = /^(?:vite|vitest)\.config\.(?:js|mjs|cjs|ts|mts|cts)$/;
 export const isTestConfig = (path) => CONFIG_NAME.test(posix.basename(path));
-export const isViteConfig = (path) => isTestConfig(path) && VITE_NAME.test(posix.basename(path));
+export const isViteConfig = isTestConfig;
+export const isVitestConfig = (path) => ANY_NAME.test(posix.basename(path)) && !isTestConfig(path);
 
 const JUDGED_KEYS = ['test', 'lint'];
 const WRAPPERS = new Set(['defineConfig', 'defineProject']);
@@ -143,3 +148,91 @@ export function testPart(text) {
 }
 
 export const NO_TEST_PART = JSON.stringify({ refs: [], blocks: [] });
+
+// NB-116: an added Vite or Vitest configuration in a new package whose test block is a literal that
+// turns nothing off: `include` (some pattern), `environment`, `globals`, `setupFiles` that `exists`
+// finds, and `coverage` (its provider, reporters, folder, include and exclude, `all`, `thresholds`,
+// `enabled` true). A Vitest configuration holds nothing else; a Vite one may hold its build settings.
+// The file holds only imports and the export. Returns the note, or null.
+const TEST_KEYS = ['include', 'environment', 'globals', 'setupFiles', 'coverage'];
+const COVERAGE_KEYS = ['provider', 'reporter', 'reportsDirectory', 'include', 'exclude', 'all', 'thresholds', 'enabled'];
+
+function literal(tokens, at) {
+  const token = tokens[at];
+  if (token === undefined) unsure();
+  if (token.kind === 'string') return [token.text.startsWith('`') && token.text.includes('${') ? unsure() : token.text.slice(1, -1), at + 1];
+  if (token.kind === 'number') return [Number(token.text), at + 1];
+  if (token.text === 'true' || token.text === 'false') return [token.text === 'true', at + 1];
+  if (token.text === '[') {
+    const out = [];
+    let i = at + 1;
+    while (tokens[i]?.text !== ']') {
+      const [value, next] = literal(tokens, i);
+      out.push(value);
+      i = tokens[next]?.text === ',' ? next + 1 : next;
+      if (tokens[i] === undefined) unsure();
+    }
+    return [out, i + 1];
+  }
+  if (token.text === '{') {
+    const out = {};
+    let i = at + 1;
+    while (tokens[i]?.text !== '}') {
+      const key = keyName(tokens[i] ?? {});
+      if (key === null || tokens[i + 1]?.text !== ':' || Object.hasOwn(out, key)) unsure();
+      const [value, next] = literal(tokens, i + 2);
+      out[key] = value;
+      i = tokens[next]?.text === ',' ? next + 1 : next;
+      if (tokens[i] === undefined) unsure();
+    }
+    return [out, i + 1];
+  }
+  return unsure();
+}
+
+const strings = (value) => (Array.isArray(value) ? value : [value]).every((item) => typeof item === 'string');
+function neutralBlock(test, exists) {
+  if (test === null || typeof test !== 'object' || Array.isArray(test) || !Object.keys(test).every((key) => TEST_KEYS.includes(key))) return false;
+  if (test.include !== undefined && !(Array.isArray(test.include) && test.include.some((entry) => typeof entry === 'string' && !entry.startsWith('!')) && strings(test.include))) return false;
+  if (test.environment !== undefined && typeof test.environment !== 'string') return false;
+  if (test.globals !== undefined && typeof test.globals !== 'boolean') return false;
+  if (test.setupFiles !== undefined && !(strings(test.setupFiles) && (Array.isArray(test.setupFiles) ? test.setupFiles : [test.setupFiles]).every(exists))) return false;
+  const coverage = test.coverage;
+  if (coverage !== undefined && (coverage === null || typeof coverage !== 'object' || Array.isArray(coverage) || !Object.keys(coverage).every((key) => COVERAGE_KEYS.includes(key)) || (coverage.enabled !== undefined && coverage.enabled !== true))) return false;
+  return true;
+}
+
+export function neutralAdded(path, text, exists) {
+  const tokens = text === null ? null : scriptTokens(text);
+  if (tokens === null) return null;
+  try {
+    let i = 0;
+    while (tokens[i]?.text === 'import') {
+      while (tokens[i] !== undefined && tokens[i].kind !== 'string') i += 1;
+      i += tokens[i + 1]?.text === ';' ? 2 : 1;
+    }
+    if (tokens[i]?.text !== 'export' || tokens[i + 1]?.text !== 'default') return null;
+    i += 2;
+    const wrapped = WRAPPERS.has(tokens[i]?.text) && tokens[i + 1]?.text === '(';
+    if (wrapped) i += 2;
+    if (tokens[i]?.text !== '{') return null;
+    const end = closing(tokens, i);
+    const tail = tokens.slice(end + 1).map((token) => token.text).join('');
+    if (tail !== (wrapped ? ')' : '') && tail !== (wrapped ? ');' : ';')) return null;
+    const vitest = !isTestConfig(path);
+    let test = null;
+    let at = i + 1;
+    while (at < end) {
+      const key = keyName(tokens[at]);
+      if (key === null || tokens[at + 1]?.text !== ':') return null;
+      const stop = valueEnd(tokens, at + 2);
+      if (key === 'test') [test] = literal(tokens, at + 2);
+      else if (vitest || key === 'lint') return null;
+      at = stop + 1;
+    }
+    return test !== null && neutralBlock(test, exists) ? 'in a directory new in this change, its test settings turn nothing off' : null;
+  } catch (error) {
+    if (error instanceof Unsure) return null;
+    throw error;
+  }
+}

@@ -250,12 +250,16 @@ test('NB-84 vite: only the test and lint settings of the exported configuration 
   }
 });
 
+// Title kept from round 9: since NB-113 (round 10) vitest.config.ts is judged whole again, so the build
+// plugin added there stops; the same plugin in a vite.config.ts still passes with the note.
 test('NB-84 check: a build plugin added to vitest.config.ts passes with a note; a test block moved into a variable stops, judged whole', () => {
-  const { repo } = adopted();
+  const { repo } = adopted({ ...PROJECT, 'web/vite.config.ts': "export default { plugins: [], test: { include: ['**/*.test.ts'] } };\n" });
   const config = read(repo, 'vitest.config.ts');
   const plugin = changed(repo, { 'vitest.config.ts': `import dts from 'vite-plugin-dts';\n${config.replace('plugins: []', 'plugins: [dts()]')}` });
-  assert.equal(plugin.run.status, 0, plugin.run.stdout);
-  assert.ok(notes(plugin).includes('test and lint settings unchanged, no record needed: vitest.config.ts'), notes(plugin).join('\n'));
+  assert.equal(plugin.run.status, 1, plugin.run.stdout);
+  const vite = changed(repo, { 'web/vite.config.ts': "import dts from 'vite-plugin-dts';\nexport default { plugins: [dts()], test: { include: ['**/*.test.ts'] } };\n" });
+  assert.equal(vite.run.status, 0, vite.run.stdout);
+  assert.ok(notes(vite).includes('test and lint settings unchanged, no record needed: web/vite.config.ts'), notes(vite).join('\n'));
   const moved = changed(repo, { 'vitest.config.ts': "import { defineConfig } from 'vitest/config';\nconst test = { include: ['test/**/*.test.ts'] };\nexport default defineConfig({\n  plugins: [],\n  test,\n});\n" });
   assert.equal(moved.run.status, 1, moved.run.stdout);
   assert.deepEqual(loose(moved).map((item) => item.key), ['judge:vitest.config.ts']);

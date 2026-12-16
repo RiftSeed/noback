@@ -8,6 +8,7 @@
 // A script rewritten is read by the rules of NB-110; a script added passes, one removed is a loosening.
 import { posix } from 'node:path';
 import { rewriteChange } from './rewrite.mjs';
+import { workspaceList } from './stricter.mjs';
 import { escapes, testCommand, testSteps } from './workflow.mjs';
 
 const RECURSIVE = /(?:^|\s)(?:-r|--recursive|--filter|-F|--workspaces|-ws)(?=[\s=]|$)|\bworkspaces\s+foreach\b|\b(?:lerna|turbo|nx)\s+run\b/;
@@ -69,6 +70,20 @@ export function scriptsChange(path, before, after, context) {
   for (const key of [...new Set([...was.keys(), ...now.keys()])].sort()) {
     const [old, fresh] = [was.get(key) ?? null, now.get(key) ?? null];
     if (JSON.stringify(old) === JSON.stringify(fresh)) continue;
+    // NB-119: the packages of the workspace, a list (or `{ packages }`) that may only grow.
+    if (key === 'workspaces') {
+      const packages = (value) => (value !== null && typeof value === 'object' && !Array.isArray(value) ? value.packages : value);
+      const others = (value) => JSON.stringify(value !== null && typeof value === 'object' && !Array.isArray(value) ? { ...value, packages: null } : null);
+      let added = null;
+      try {
+        added = others(old) === others(fresh) ? workspaceList(packages(old), packages(fresh)) : null;
+      } catch {
+        added = null;
+      }
+      if (added === null) out.loosened.push('workspaces: a package left out');
+      else out.stricter.push(`workspaces: ${added.join(', ')} added`);
+      continue;
+    }
     if (!key.startsWith('scripts.') || (old !== null && typeof old !== 'string') || (fresh !== null && typeof fresh !== 'string')) {
       out.loosened.push(`${key} changed`);
       continue;

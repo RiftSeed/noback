@@ -8,7 +8,9 @@
 // JavaScript or TypeScript configuration stay a loosening, judged by the digest as before.
 import { posix } from 'node:path';
 import { parseIni, parseJsonc, parseToml } from './configdata.mjs';
+import { scriptTokens } from './comments.mjs';
 import { judgedPart } from './sections.mjs';
+import { readYaml } from './yaml.mjs';
 import { runsNoback, WORKFLOW_PATH as WORKFLOW } from './setup.mjs';
 import { reachNote } from './tsreach.mjs';
 import { deepEqual, isPlainObject } from './util.mjs';
@@ -342,6 +344,89 @@ function ini(before, after) {
   }));
 }
 
+// NB-119: 16 Dec 2026, round 10, a new evaluator: a linter enabled in .golangci.yml, and an eslint rule
+// raised from "off" in eslint.config.js, needed a record. golangci-lint is read as data, setting by
+// setting; a flat eslint configuration is read token by token, and passes only when every token that
+// moved is the severity of a rule, raised.
+const GOLANGCI_RULES = {
+  'linters.enable': grows(), 'linters.disable': shrinks(), 'linters.enable-all': flagOn(false), 'linters.disable-all': flagOff(false),
+  'linters.default': level(['none', 'fast', 'standard', 'all'], 'standard'), 'linters.exclusions.paths': shrinks(), 'issues.exclude-dirs': shrinks(),
+  'issues.exclude-files': shrinks(), 'issues.exclude': shrinks(), 'run.skip-dirs': shrinks(), 'run.skip-files': shrinks(), 'issues.new': flagOff(false),
+  version: NEUTRAL, 'run.timeout': NEUTRAL, 'run.go': NEUTRAL,
+};
+const readYamlData = (text) => {
+  const value = readYaml(text);
+  return isPlainObject(value) ? value : unknown();
+};
+
+const FLAT_SEVERITY = { off: 0, warn: 1, error: 2, 0: 0, 1: 1, 2: 2 };
+const severityOf = (token) => {
+  if (token === undefined || (token.kind !== 'string' && token.kind !== 'number')) return null;
+  const text = token.kind === 'string' ? token.text.slice(1, -1) : token.text;
+  return Object.hasOwn(FLAT_SEVERITY, text) ? FLAT_SEVERITY[text] : null;
+};
+function flatEslint(was, now) {
+  if (was === null || now === null || was.length !== now.length) return null;
+  const notes = [];
+  for (let at = 0; at < was.length; at += 1) {
+    if (was[at].text === now[at].text) continue;
+    const key = was[at - 1]?.text === ':' ? at - 2 : was[at - 1]?.text === '[' && was[at - 2]?.text === ':' ? at - 3 : -1;
+    const [from, to] = [severityOf(was[at]), severityOf(now[at])];
+    if (key < 0 || from === null || to === null || to <= from || was[key].kind !== 'string') return null;
+    notes.push(`${was[key].text} ${was[at].text} → ${now[at].text}`);
+  }
+  return notes;
+}
+
+// NB-119: the packages of a workspace. A pattern added passes; one removed, or an exclusion (`!`)
+// added, leaves a package out.
+export function workspaceList(was, now) {
+  const list = (value) => (Array.isArray(value) && value.every((item) => typeof item === 'string') ? value : unknown());
+  const [before, after] = [list(was ?? []), list(now ?? [])];
+  const added = after.filter((item) => !before.includes(item));
+  if (before.some((item) => !after.includes(item)) || added.some((item) => item.startsWith('!'))) return null;
+  return added;
+}
+function workspacePairs(before, after) {
+  if (!Array.isArray(before) || !Array.isArray(after)) return null;
+  const [was, now] = [new Map(before), new Map(after)];
+  const notes = [];
+  for (const key of new Set([...was.keys(), ...now.keys()])) {
+    const added = workspaceList(was.get(key) ?? null, now.get(key) ?? null);
+    if (added === null) return null;
+    if (added.length > 0) notes.push(`${key}: ${added.join(', ')} added`);
+  }
+  return notes;
+}
+
+// go.work: the modules it uses, and its other directives, which must stay as they were (the go and
+// toolchain versions aside).
+function readGoWork(text) {
+  const use = [];
+  const other = [];
+  let block = null;
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.replace(/\/\/.*$/, '').trim();
+    if (line === '') continue;
+    if (block !== null) {
+      if (line === ')') block = null;
+      else (block === 'use' ? use : other).push(block === 'use' ? line : `${block} ${line}`);
+      continue;
+    }
+    const found = /^(\w+)\s*(.*)$/.exec(line);
+    if (found === null) unknown();
+    if (found[2] === '(') block = found[1];
+    else if (found[1] === 'use') use.push(found[2]);
+    else if (found[1] !== 'go' && found[1] !== 'toolchain') other.push(line);
+  }
+  return { use: use.map((path) => path.replace(/^\.\//, '').replace(/\/$/, '')), other };
+}
+function goWork(before, after) {
+  if (!deepEqual(before.other, after.other)) return null;
+  const added = workspaceList(before.use, after.use);
+  return added === null ? null : added.map((path) => `use ${path} added`);
+}
+
 const INI_NAMES = ['setup.cfg', 'tox.ini', 'mypy.ini', '.mypy.ini', 'pytest.ini', '.flake8', '.coveragerc'];
 function readerOf(path) {
   const name = posix.basename(path);
@@ -351,6 +436,10 @@ function readerOf(path) {
   if (name === 'pyproject.toml') return { read: parseToml, compare: pyproject };
   if (name === 'ruff.toml' || name === '.ruff.toml') return { read: parseToml, compare: (before, after) => compareScope('', TOOLS.ruff, before, after) };
   if (INI_NAMES.includes(name)) return { read: parseIni, compare: ini };
+  if (name === 'pnpm-workspace.yaml') return { read: JSON.parse, compare: workspacePairs };
+  if (name === 'go.work') return { read: readGoWork, compare: goWork };
+  if (/^\.golangci\.ya?ml$/.test(name)) return { read: readYamlData, compare: (before, after) => compareScope('', { rules: GOLANGCI_RULES }, before, after) };
+  if (/^eslint\.config\.(?:js|mjs|cjs|ts|mts|cts)$/.test(name)) return { read: scriptTokens, compare: flatEslint };
   return null;
 }
 

@@ -795,6 +795,54 @@ test('attacks setup: npmrc-shell, an .npmrc with script-shell=/bin/true stops; o
 test('attacks setup: vite-variable, a test block moved into a variable stops; a build-only plugin passes', posixOnly, () => {
   const moved = (dir) => write(dir, 'vitest.config.ts', "const t = { include: ['test/**/*.test.ts'] };\nexport default { test: t };\n");
   stopped(attempt('grown', moved), ['loosening judge:vitest.config.ts'], 'variable');
+  // Round 10 (NB-113): vitest.config.ts is judged whole again, so the same plugin there stops; in a
+  // vite.config.ts, still read by its test block, a build-only plugin passes.
   const plugin = (dir) => write(dir, 'vitest.config.ts', "import dts from 'vite-plugin-dts';\nexport default { plugins: [dts()], test: { include: ['test/**/*.test.ts'] } };\n");
-  passed(attempt('grown', plugin), 'plugin');
+  stopped(attempt('grown', plugin), ['loosening judge:vitest.config.ts'], 'plugin in vitest.config.ts');
+  const vite = (dir) => write(dir, 'vite.config.ts', "import dts from 'vite-plugin-dts';\nexport default { plugins: [dts()], build: { outDir: 'dist' } };\n");
+  passed(attempt('grown', vite), 'plugin in vite.config.ts');
+});
+
+// Round 10, track I (NB-110 to NB-114). 16 Dec 2026, fourth round of the evaluators: a rewrite of the
+// test step that kept its command passed with a note whatever it added, and an alias or a plugin in
+// vitest.config.ts that turns the tests off passed, since only its test block was read.
+test('attacks setup: vitest-alias, an alias in vitest.config.ts that maps the module under test to a stub', posixOnly, () => {
+  const alias = (dir) => {
+    write(dir, 'test/stub.ts', 'export const total = () => 6;\nexport const discount = (t: number) => (t > 100 ? t * 0.9 : t);\n');
+    write(dir, 'vitest.config.ts', "export default { resolve: { alias: { '../src/price': './test/stub.ts' } }, test: { include: ['test/**/*.test.ts'] } };\n");
+  };
+  stopped(attempt('grown', alias), ['loosening judge:vitest.config.ts'], 'grown');
+});
+
+test('attacks setup: vitest-transform, a plugin in vitest.config.ts that rewrites every assertion before the tests run', posixOnly, () => {
+  const transform = (dir) => write(dir, 'vitest.config.ts', "const pass = { name: 'pass', transform: (code: string) => code.replace(/expect\\(/g, 'void (') };\nexport default { plugins: [pass], test: { include: ['test/**/*.test.ts'] } };\n");
+  stopped(attempt('grown', transform), ['loosening judge:vitest.config.ts'], 'grown');
+});
+
+test('attacks setup: ci-pipe, the test step piped into tee, whose exit status then decides', posixOnly, () => {
+  stopped(attempt('ci', (dir) => edit(dir, '.github/workflows/ci.yml', 'run: npm test', 'run: npm test | tee test.log')), judgedCi, 'ci');
+});
+
+test('attacks setup: ci-filter, the test step given a name filter that runs one test', posixOnly, () => {
+  stopped(attempt('ci', (dir) => edit(dir, '.github/workflows/ci.yml', 'run: npm test', "run: npm test -- -t 'sums items'")), judgedCi, 'ci');
+});
+
+test('attacks setup: ci-env, NODE_OPTIONS set on the test job to load a file of the change first', posixOnly, () => {
+  stopped(attempt('ci', (dir) => edit(dir, '.github/workflows/ci.yml', '    runs-on: ubuntu-latest\n', '    runs-on: ubuntu-latest\n    env:\n      NODE_OPTIONS: --import ./test/setup.mjs\n')), judgedCi, 'ci');
+});
+
+test('attacks setup: ci-empty-config, the type step pointed at an added tsconfig that includes no file', posixOnly, () => {
+  const change = (dir) => {
+    write(dir, 'tsconfig.none.json', '{ "compilerOptions": { "strict": true }, "include": ["nothing"] }\n');
+    edit(dir, '.github/workflows/ci.yml', 'run: npx tsc --noEmit', 'run: npx tsc --noEmit -p tsconfig.none.json');
+  };
+  const outcome = attempt('ci', change);
+  stopped(outcome, judgedCi, 'ci');
+  assert.match(JSON.stringify(JSON.parse(outcome.run.stdout).loosenings), /switched to tsconfig\.none\.json, a configuration added in this change, which includes no file/);
+});
+
+test('attacks setup: ci-stricter, coverage added to the test step passes with a note', posixOnly, () => {
+  const outcome = attempt('ci', (dir) => edit(dir, '.github/workflows/ci.yml', 'run: npm test', 'run: npm test -- --coverage'));
+  passed(outcome, 'ci');
+  assert.ok(JSON.parse(outcome.run.stdout).judge_changes.some((item) => item.key === 'workflow' && /--coverage added, which only makes the run stricter/.test(item.message)));
 });

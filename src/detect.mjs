@@ -36,6 +36,8 @@ const TOOLS = {
   mocha: { names: ['.mocharc*'] },
   karma: { names: ['karma.conf.*'] },
   playwright: { names: ['playwright.config.*'] },
+  // NB-119: the Go workspace says which modules `go test ./...` and golangci-lint reach.
+  'go.work': { names: ['go.work'] },
 };
 
 // The files that hold dependencies too, and the section of each tool in them, as it is shown.
@@ -71,8 +73,12 @@ const MIXED = [
     judged: ['c8', 'eslintConfig', 'jest', 'nyc'],
     // An object, not a version: `"jest": "^29.0.0"` among the dependencies is no configuration.
     sections: [['eslintConfig', 'eslint'], ['jest', 'jest'], ['nyc', 'nyc'], ['c8', 'c8']].map(([key, tool]) => [tool, new RegExp(`^\\s*"${key}"\\s*:\\s*\\{`, 'm'), `"${key}"`]),
+    // NB-119: the packages of the workspace, judged where the file names them.
+    extra: [['workspaces', /^\s*"workspaces"\s*:/m]],
     scripts: true,
   },
+  // NB-119: the packages of a pnpm workspace, which `pnpm -r` runs a script in.
+  { names: ['pnpm-workspace.yaml'], judged: ['packages'], sections: [['pnpm', /^packages\s*:/m, 'packages']] },
   { names: ['vite.config.*'], sections: [['vitest', /^\s*test\s*:\s*\{/m, 'test']] },
   { names: ['Cargo.toml'], judged: ['lints', 'workspace.lints'], sections: [['clippy', /^\[(?:workspace\.)?lints\b/m, '[lints]']] },
 ];
@@ -247,10 +253,11 @@ export function detectJudge(root, tracked) {
     if (found.length > 0) tools.add(tool);
     paths.push(...found.map((path) => ({ path, note: null })));
   }
-  for (const { names, judged, sections, scripts } of MIXED) {
+  for (const { names, judged: listed, sections, scripts, extra: more = [] } of MIXED) {
     const matchers = byName(names);
     for (const path of own.filter((candidate) => matchesAny(candidate, matchers))) {
       const text = readText(root, path);
+      const judged = listed === undefined ? undefined : [...listed, ...more.filter(([, test]) => text !== null && test.test(text)).map(([key]) => key)];
       const run = scripts ? testScripts(root, path, own).map((name) => `scripts.${name}`) : [];
       const found = text === null ? [] : sections.filter(([, test]) => test.test(text));
       if (found.length === 0 && run.length === 0) continue;

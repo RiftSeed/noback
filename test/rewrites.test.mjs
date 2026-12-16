@@ -227,3 +227,25 @@ test('NB-114 check: a test step pointed at a configuration added in the change i
   const judged = changed(repo, { '.github/workflows/ci.yml': workflow(['npx tsc --noEmit -p tsconfig.json', 'npx vitest run']) });
   assert.equal(judged.run.status, 0, judged.run.stdout);
 });
+
+test('NB-113 vitest: vitest.config and vitest.workspace are judged whole, an alias or a plugin included; vite.config is still read by its test block', () => {
+  const repo = adopted({
+    'src/a.ts': 'export const a = 1;\n',
+    'test/a.test.ts': "import { a } from '../src/a';\n",
+    'package.json': manifest({ test: 'vitest run' }, { devDependencies: { vitest: '^3.2.0' } }),
+    'vitest.config.ts': "import { defineConfig } from 'vitest/config';\nexport default defineConfig({\n  plugins: [],\n  test: { include: ['test/**/*.test.ts'] },\n});\n",
+    'vitest.workspace.ts': "export default ['packages/*'];\n",
+    'web/vite.config.ts': "export default { plugins: [], test: { include: ['**/*.test.ts'] } };\n",
+  });
+  const config = read(repo, 'vitest.config.ts');
+  const alias = changed(repo, { 'vitest.config.ts': config.replace('plugins: [],', "plugins: [],\n  resolve: { alias: { '../src/a': './test/stub.ts' } },") });
+  assert.equal(alias.run.status, 1, alias.run.stdout);
+  assert.deepEqual(stops(alias).map((item) => item.key), ['judge:vitest.config.ts']);
+  const plugin = changed(repo, { 'vitest.config.ts': `import dts from 'vite-plugin-dts';\n${config.replace('plugins: []', 'plugins: [dts()]')}` });
+  assert.equal(plugin.run.status, 1, plugin.run.stdout);
+  const workspace = changed(repo, { 'vitest.workspace.ts': "export default ['packages/a'];\n" });
+  assert.equal(workspace.run.status, 1, workspace.run.stdout);
+  const vite = changed(repo, { 'web/vite.config.ts': "import dts from 'vite-plugin-dts';\nexport default { plugins: [dts()], test: { include: ['**/*.test.ts'] } };\n" });
+  assert.equal(vite.run.status, 0, vite.run.stdout);
+  assert.ok(notesOf(vite).includes('test and lint settings unchanged, no record needed: web/vite.config.ts'), notesOf(vite).join('\n'));
+});

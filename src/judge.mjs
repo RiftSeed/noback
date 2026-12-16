@@ -8,6 +8,7 @@ import { actionBumps, addedNotes, stricterNotes } from './stricter.mjs';
 import { isTestConfig, isViteConfig, NO_TEST_PART, testPart } from './testblock.mjs';
 import { postsStatus, testSteps, testStepsChange } from './workflow.mjs';
 import { scriptsChange, stepScripts } from './stepscripts.mjs';
+import { freshNotes } from './fresh.mjs';
 import { storedForm } from './stored.mjs';
 import { includesNothing } from './tsreach.mjs';
 import { loadBaseDeviations, loadWorkingDeviations } from './deviations.mjs';
@@ -337,6 +338,9 @@ function stricterOf(root, base, { path, bytes }, baseRead, sections) {
   // NB-84: a Vite configuration added with no test or lint settings, and one whose test and lint
   // settings read the same, decide nothing about the tests.
   if (before === null && sections === null && isViteConfig(path) && testPart(after) === NO_TEST_PART) return { stricter: [], added: true, tests: true };
+  // NB-116: a configuration in a new package that turns nothing off, or copied from a sibling the base judges.
+  const fresh = before === null && sections === null ? freshNotes(path, after, baseRead(), (file) => existsSync(join(root, file))) : null;
+  if (fresh !== null) return { stricter: fresh, added: true };
   if (before === null) return { stricter: addedNotes(path, after, { ...baseRead(), sections }), added: true };
   // NB-80: the part judged, read without its comments; the record is still bound to the raw file.
   const part = (text) => (sections === null ? text : judgedPart(path, text, sections));
