@@ -93,6 +93,17 @@ const COMMAND_NEUTRAL = { tox: new Set(['-p', '--parallel', '--parallel-live', '
 const TOX_SELECT = new Map([['-e', 'e'], ['--env', 'e'], ['-f', 'f'], ['--factor', 'f'], ['-m', 'm'], ['--labels', 'm']]);
 const commandWord = (command) => command.split(' ').at(-1);
 
+// NB-282: Round 15, track V. 16 Dec 2026, replay of round 15: `pip install tox` beside `tox -e docs` was
+// read as a second tox step, so moving the project from pip to uv (`uv run tox -e docs`) stopped. A
+// command named in the arguments of an installer (`pip install`, `python -m pip install`, `uv pip install`,
+// `uv tool install`, `uv add`, `pipx install`, `poetry add`, `pdm add`, `npm`, `pnpm`, `yarn` or `bun`
+// `install`, `i`, `add` or `ci`, `go install`, `cargo install`, `gem`, `conda`, `mamba`, `brew` or
+// `apt-get install`) is installed there, not run; the installer ends at the end of its line or at a shell
+// operator.
+const INSTALLER = /(?<![\w./-])(?:(?:python[0-9.]*[ \t]+-m[ \t]+)?pip[0-9.]*[ \t]+install|uv[ \t]+(?:pip|tool)[ \t]+install|uv[ \t]+add|pipx[ \t]+install|(?:poetry|pdm)[ \t]+add|(?:npm|pnpm|yarn|bun)[ \t]+(?:install|i|add|ci)|(?:go|cargo|gem|conda|mamba|brew)[ \t]+install|apt(?:-get)?[ \t]+install)(?![\w./-])[^\n|&;]*/g;
+export const withoutInstalls = (text) => String(text).replace(INSTALLER, (found) => found.replace(/\S/g, ' '));
+const inInstall = (line, index) => [...line.matchAll(INSTALLER)].some((found) => index >= found.index && index < found.index + found[0].length);
+
 const commandPattern = (command) => new RegExp(`(?<![\\w./-])${command.split(' ').map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s+')}(?![\\w./-])`);
 
 // Where the command stands in the script: its line, and the arguments after it up to an operator.
@@ -101,7 +112,7 @@ function locate(script, command) {
   const pattern = new RegExp(commandPattern(command).source, 'g');
   for (let at = 0; at < lines.length; at += 1) {
     for (const found of lines[at].matchAll(pattern)) {
-      if (isLauncherValue(lines[at], found.index)) continue;
+      if (isLauncherValue(lines[at], found.index) || inInstall(lines[at], found.index)) continue;
       const rest = mask(lines[at].slice(found.index + found[0].length));
       const end = rest.search(/\s#|[|&;)<>`]/);
       return { line: at, column: found.index + found[0].length, args: words(end < 0 ? rest : rest.slice(0, end)) };
@@ -277,12 +288,20 @@ function toxSelectionChange(was, now, tox, out) {
     return null;
   };
   const nothingBefore = was.e.length + was.f.length + was.m.length === 0;
+  const nothingNow = now.e.length + now.f.length + now.m.length === 0;
+  // NB-284: Round 15, track V. 16 Dec 2026: `tox` runs the default list of tox.ini (`env_list`), and
+  // `tox -e` naming each environment of that list runs the same ones; the other way round too.
+  // What the base ran is the list of its own tox.ini; what the change runs, the list of the change.
+  const list = tox?.list === undefined ? [] : [...tox.list];
   if (nothingBefore) {
-    out.loosened.push('tox environments selected where the step ran the default list');
+    const ran = tox?.baseList == null ? [] : [...tox.baseList];
+    const all = ran.length > 0 && ran.every((name) => covered(name) !== null);
+    if (all) out.stricter.push(`tox selection: every environment of the default list of the base selected (${ran.join(', ')})`);
+    else out.loosened.push('tox environments selected where the step ran the default list');
     return;
   }
   for (const name of was.e) {
-    const how = covered(name);
+    const how = nothingNow && was.f.length + was.m.length === 0 && list.includes(name) ? `-e ${name} → the default list, which holds it` : covered(name);
     if (how === null) out.loosened.push(`-e ${name} no longer selected`);
     else if (how !== 'kept') out.stricter.push(`tox selection: ${how}`);
   }

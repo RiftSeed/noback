@@ -10,7 +10,9 @@
 // added, a matrix entry added and a timeout lowered are not. Everything else in the file is shown in a
 // warning for the code owner, and a file the reader is not sure of is judged whole.
 import { gatesChange } from './covergate.mjs';
-import { argsChange, rewriteChange } from './rewrite.mjs';
+import { argsChange, rewriteChange, withoutInstalls } from './rewrite.mjs';
+import { runsNoCheck } from './jobkind.mjs';
+import { isPreRelease, supersedes } from './prerelease.mjs';
 import { readYaml } from './yaml.mjs';
 
 // The commands that run tests, type checks or lints, as words of a `run:` script.
@@ -155,7 +157,7 @@ export function taskCalls(text) {
 // The command a step runs that the judge reads, or null. `scripts` are the judged scripts of package.json.
 export function testCommand(run, scripts) {
   if (typeof run !== 'string') return null;
-  const text = scriptText(run);
+  const text = withoutInstalls(scriptText(run));
   for (const pattern of KNOWN) {
     const found = pattern.exec(text);
     if (found !== null) return found[0].replace(/\s+/g, ' ');
@@ -188,6 +190,7 @@ function stepOf(step, scripts) {
     ...Object.fromEntries(STEP_FIELDS.map((field) => [field, step[field] ?? null])),
     run: typeof step.run === 'string' ? scriptText(step.run) : null,
     command: action ?? testCommand(step.run, scripts),
+    uses: typeof step.uses === 'string' ? step.uses : null,
     with: action === null ? null : (isMap(step.with) ? step.with : {}),
     env: envOf(step.env),
   };
@@ -215,6 +218,26 @@ function runtimesOf(steps) {
   return out;
 }
 
+// NB-282: the versions the `setup-*` steps of a job give their runtimes, as written (`python 3.14`,
+// `python ${{ matrix.python }}`), whichever action gives them: `actions/setup-python` and
+// `astral-sh/setup-uv` both give Python.
+function setupsOf(steps) {
+  const out = [];
+  for (const step of steps.filter(isMap)) {
+    const found = typeof step.uses === 'string' ? SETUP.exec(step.uses) : null;
+    if (found === null || !isMap(step.with)) continue;
+    const tool = found[1];
+    for (const [input, text] of Object.entries(step.with)) {
+      if (tool === 'uv' ? input === 'python-version' : /(?:^|-)version$/.test(input)) out.push(`${RUNTIME_OF[tool] ?? tool} ${String(text).trim()}`);
+    }
+  }
+  return canon(out.sort());
+}
+
+// NB-282: the tool a command runs, whichever launcher runs it (`npx`, `pnpm exec`, `python -m`), or null.
+const LAUNCHED = /^(?:(?:npx|pnpx|bunx|pnpm exec|yarn exec|python[0-9.]* -m) )?(vitest|jest|mocha|ava|tap|tsc|vue-tsc|eslint|biome|oxlint|pytest|tox|nox|mypy|ruff|pyright|flake8|pylint|unittest)$/;
+const toolOf = (command) => LAUNCHED.exec(command ?? '')?.[1] ?? null;
+
 // What the judge reads of a workflow, or null when the reader is not sure of it.
 export function testSteps(text, scripts) {
   if (text === null) return null;
@@ -232,6 +255,7 @@ export function testSteps(text, scripts) {
     const calls = typeof job.uses === 'string' && job.uses.startsWith('./');
     jobs[id] = {
       runtimes: runtimesOf(job.steps ?? []),
+      setups: setupsOf(job.steps ?? []),
       ...Object.fromEntries(JOB_FIELDS.map((field) => [field, job[field] ?? null])),
       shell: job.defaults?.run?.shell ?? shell,
       // NB-195: where the job runs: a Windows runner takes PowerShell as its default shell.
@@ -239,6 +263,8 @@ export function testSteps(text, scripts) {
       dir: job.defaults?.run?.['working-directory'] ?? doc.defaults?.run?.['working-directory'] ?? null,
       env: envOf(job.env),
       steps,
+      // NB-280: the job without the values of its matrix, to tell a change of the matrix alone.
+      rest: canon({ ...job, strategy: isMap(job.strategy) ? { ...job.strategy, matrix: null } : job.strategy ?? null }),
       judged: calls || steps.some((step) => step.command !== null),
     };
   }
@@ -424,7 +450,36 @@ function runtimeMayGo(row, before, after, runtime) {
   return verdicts.every(Boolean);
 }
 
+// NB-283: Round 15, track V. 16 Dec 2026, replay of round 15: a project dropped `python-version` from
+// the rows of its matrix once uv ran tox, since tox takes the interpreter from the name of the
+// environment, and stopped. A row of `include` may lose the keys a setup action read as the version of
+// Python when a row added in its place holds every other key the same, and a step of the job in the
+// change runs `tox -e ${{ matrix.<key> }}` where that key of the row names one environment (one name, no
+// list) with a factor of that very version (`py310` for 3.10, `py314t` for 3.14t). tox then runs that
+// environment on that interpreter or fails: one environment selected whose interpreter is missing is no
+// success. A row whose environment names no version (`mypy`) keeps the stop.
+const TOX_ENV_KEY = /(?<![\w./-])tox(?:[ \t]+(?:run|r))?(?:[ \t]+-[^\s]+)*?[ \t]+(?:-e|--env)(?:[ \t]+|=)\$\{\{\s*matrix\.([\w-]+)\s*\}\}(?![^\s])/g;
+export const toxKeysOf = (job) => new Set(job.steps.filter((step) => typeof step.run === 'string' && toolOf(step.command) === 'tox').flatMap((step) => [...step.run.matchAll(TOX_ENV_KEY)].map((found) => found[1])));
+function toxPicks(row, before, after, runtime) {
+  if (runtime === null || !row.startsWith('include ') || (runtime.toxKeys?.size ?? 0) === 0) return false;
+  const entry = before.include.find((item) => `include ${canon(item)}` === row);
+  if (!isMap(entry)) return false;
+  const dropped = runtime.reads.filter((read) => read.kind === 'python' && read.key === null && Object.hasOwn(entry, read.axis)).map((read) => read.axis);
+  const kept = Object.keys(entry).filter((key) => !dropped.includes(key));
+  if (dropped.length === 0) return false;
+  const next = after.include.find((item) => isMap(item) && dropped.every((key) => !Object.hasOwn(item, key)) && canon(Object.keys(item).sort()) === canon(kept.sort())
+    && kept.every((key) => canon(item[key]) === canon(entry[key])));
+  if (next === undefined) return false;
+  const names = [...runtime.toxKeys].map((key) => next[key]).filter((name) => typeof name === 'string' && /^[\w.-]+$/.test(name));
+  return dropped.every((key) => versionOf(entry[key]) !== null && names.some((name) => name.split('-').some((factor) => versionOf(factor) !== null
+    && flavourOf(factor) === flavourOf(entry[key]) && compareVersions(versionOf(factor), versionOf(entry[key])) === 0)));
+}
+
 function mayGo(row, before, after, floor, rename = null, runtime = null) {
+  if (toxPicks(row, before, after, runtime)) {
+    runtime.picked.push(row);
+    return true;
+  }
   const settled = runtimeMayGo(row, before, after, runtime);
   if (settled !== null) {
     if (!settled) runtime.lost.push(row);
@@ -453,23 +508,52 @@ function mayGo(row, before, after, floor, rename = null, runtime = null) {
   return false;
 }
 
-function matrixChange(was, now, where, out, floor = null, tags = null, runtimes = null) {
+// NB-280: the pre-releases that left the matrix, each with the value that replaces it: a later build of
+// its line, or its release. A row of `include` is replaced by a row added with the same keys, every value
+// the same but pre-releases replaced that way. Only when every row that left holds a pre-release (no
+// stable version left the matrix) and nothing else of the job changed; otherwise none, and NB-117 decides.
+function preReleaseSwaps(gone, before, after, jobSame) {
+  const swaps = new Map();
+  const entryOf = (row) => before.include.find((item) => `include ${canon(item)}` === row);
+  const preRow = (row) => {
+    const axis = /^axis (\S+) (.*)$/.exec(row);
+    if (axis !== null) return isPreRelease(JSON.parse(axis[2]));
+    const entry = row.startsWith('include ') ? entryOf(row) : undefined;
+    return isMap(entry) && Object.values(entry).some(isPreRelease);
+  };
+  if (!jobSame || gone.length === 0 || !gone.every(preRow)) return swaps;
+  const fresh = after.include.filter((item) => !before.include.some((old) => canon(old) === canon(item)));
+  const replaces = (entry, item) => isMap(item) && canon(Object.keys(entry).sort()) === canon(Object.keys(item).sort())
+    && Object.keys(entry).every((key) => canon(entry[key]) === canon(item[key]) || supersedes(entry[key], item[key]));
+  for (const row of gone) {
+    const axis = /^axis (\S+) (.*)$/.exec(row);
+    const value = axis === null ? entryOf(row) : JSON.parse(axis[2]);
+    const next = axis === null ? fresh.find((item) => replaces(value, item)) : (after.axes[axis[1]] ?? []).find((item) => supersedes(value, item));
+    if (next !== undefined) swaps.set(row, `${axis === null ? canon(value) : value} → ${axis === null ? canon(next) : next}`);
+  }
+  return swaps;
+}
+
+function matrixChange(was, now, where, out, floor = null, tags = null, runtimes = null, jobSame = false) {
   const [before, after] = [matrixRows(was), matrixRows(now)];
   const rename = tags === null ? null : { ...tags, done: [] };
-  const runtime = runtimes === null ? null : { ...runtimes, lost: [] };
+  const runtime = runtimes === null ? null : { ...runtimes, lost: [], picked: [] };
   if (before.rows === null || after.rows === null) {
     if (canon(was) !== canon(now)) out.loosened.push(`${where}: the strategy changed`);
     return null;
   }
   const gone = before.rows.filter((row) => !row.startsWith('exclude ') && !after.rows.includes(row));
-  const lost = gone.filter((row) => !mayGo(row, before, after, floor, rename, runtime));
+  const swaps = preReleaseSwaps(gone, before, after, jobSame);
+  const lost = gone.filter((row) => !swaps.has(row) && !mayGo(row, before, after, floor, rename, runtime));
   const excluded = after.rows.filter((row) => row.startsWith('exclude ') && !before.rows.includes(row));
   const into = movedInto(before, after);
   const plain = lost.filter((row) => !(runtime?.lost ?? []).includes(row));
   if (plain.length > 0 || excluded.length > 0) out.loosened.push(`${where}: matrix entries removed (${[...plain, ...excluded].map((row) => row.replace(/^axis /, '')).join('; ')})`);
   if (runtime !== null && runtime.lost.length > 0) out.loosened.push(`${where}: matrix entries removed that give the tests a version of their runtime through a setup action, with the support floor not raised past them (${runtime.lost.map((row) => row.replace(/^axis /, '')).join('; ')})`);
   else if (into !== null) out.stricter.push(`${where}: the include rows moved into the axis ${into}, every one of them kept`);
-  else if (gone.length > (rename?.done.length ?? 0)) out.stricter.push(`${where}: matrix rows replaced by newer versions of the same runtime, or below the support floor the change raises`);
+  else if (gone.length > (rename?.done.length ?? 0) + swaps.size + (runtime?.picked.length ?? 0)) out.stricter.push(`${where}: matrix rows replaced by newer versions of the same runtime, or below the support floor the change raises`);
+  if (lost.length === 0 && excluded.length === 0 && (runtime?.picked.length ?? 0) > 0) out.stricter.push(`${where}: the Python version of a row dropped where tox takes it from the one environment the row runs (${runtime.picked.map((row) => row.replace(/^include /, '')).join('; ')})`);
+  if (lost.length === 0 && excluded.length === 0 && swaps.size > 0) out.stricter.push(`${where}: pre-releases in the matrix replaced by a later build of their line or by its release, no stable version removed and the rest of the job unchanged (${[...swaps.values()].join(', ')})`);
   if (lost.length === 0 && excluded.length === 0 && rename !== null && rename.done.length > 0) out.stricter.push(`${where}: a build tag renamed in the matrix as in the build constraints (${rename.done.map(([from, to]) => `${from} → ${to}`).join(', ')})`);
   const added = after.rows.filter((row) => !row.startsWith('exclude ') && !before.rows.includes(row));
   if (added.length > 0) out.stricter.push(`${where}: matrix entries added`);
@@ -501,7 +585,7 @@ function fromMatrix(key, value, matrix) {
   const [was, now] = [matrix.before?.[found[1]], matrix.after?.[found[1]]];
   return was !== undefined && now !== undefined && canon(was) === canon(now);
 }
-export const RUNNER_ENV = /^(?:CI|NODE_OPTIONS|NODE_ENV|NODE_V8_COVERAGE|PYTEST_\w*|PYTHON\w*|PY_\w*|JEST_\w*|VITEST\w*|VITE_\w*|COVERAGE_\w*|MYPY\w*|RUFF_\w*|ESLINT\w*|TS_NODE_\w*|TSC_\w*|GO\w*|CGO_\w*|CARGO_\w*|RUST\w*|TOX_\w*|NOX_\w*|SKIP\w*|NPM_CONFIG_\w*|PNPM_\w*|YARN_\w*|GOLANGCI_\w*|BIOME_\w*|OXLINT\w*)$/i;
+export const RUNNER_ENV = /^(?:CI|NODE_OPTIONS|NODE_ENV|NODE_V8_COVERAGE|PYTEST_\w*|PYTHON\w*|PY_\w*|JEST_\w*|VITEST\w*|VITE_\w*|COVERAGE_\w*|MYPY\w*|RUFF_\w*|ESLINT\w*|TS_NODE_\w*|TSC_\w*|GO\w*|CGO_\w*|CARGO_\w*|RUST\w*|TOX\w*|NOX\w*|SKIP\w*|NPM_CONFIG_\w*|PNPM_\w*|YARN_\w*|GOLANGCI_\w*|BIOME_\w*|OXLINT\w*)$/i;
 // NB-146: a key renamed with its value kept, where the script now reads the new name and no longer the
 // old one, is the same setting.
 const readsVariable = (run, name) => typeof run === 'string' && new RegExp(`\\$(?:\\{${name}\\}|${name}(?![\\w]))`).test(run);
@@ -594,6 +678,16 @@ function stepsChange(id, was, now, out, context, matrix = null, events = null) {
     // The same script first; else a step that still runs the same command, with its script rewritten.
     let at = step.run === null ? -1 : left.findIndex((candidate) => candidate.run === step.run);
     if (at < 0) at = left.findIndex((candidate) => candidate.command === step.command);
+    // NB-282: else a step that runs the same tool through another launcher (`python -m tox` and `uv run
+    // tox`), where the setup steps of the job give their runtimes the same versions on both sides.
+    let launched = null;
+    if (at < 0 && step.run !== null && toolOf(step.command) !== null && was.setups === now.setups) {
+      at = left.findIndex((candidate) => candidate.run !== null && toolOf(candidate.command) === toolOf(step.command));
+      if (at >= 0) {
+        launched = toolOf(step.command);
+        out.stricter.push(`${where}: runs ${launched} through another launcher ("${left[at].command}"), the setup steps giving the same versions`);
+      }
+    }
     let moved = null;
     if (at < 0 && step.run !== null) {
       at = left.findIndex((candidate) => (moved = targetsMoved(step.run, candidate.run, context)) !== null);
@@ -603,7 +697,12 @@ function stepsChange(id, was, now, out, context, matrix = null, events = null) {
       out.loosened.push(`${where}: removed, or changed so that it runs something else`);
       continue;
     }
-    const next = left[at];
+    let next = left[at];
+    const through = matrixThroughEnv(step, next);
+    if (through !== null) {
+      out.stricter.push(`${where}: ${through.keys.join(', ')} set in its env to the value of the matrix its script read in place`);
+      next = { ...next, run: through.run, env: through.env };
+    }
     if (moved !== null) {
       envChange(step.env, next.env, `${where}: its env`, out, true, matrix, { before: step.run, after: next.run });
       fieldsChange(step, next, where, out, ['shell', 'working-directory'], events);
@@ -613,7 +712,7 @@ function stepsChange(id, was, now, out, context, matrix = null, events = null) {
     if (step.with !== null) actionChange(step.with, next.with ?? {}, where, out);
     else if (next.run !== step.run) {
       if (escapes(next.run) && !escapes(step.run)) out.loosened.push(`${where}: made to pass whatever happens`);
-      const found = rewriteChange(step.run, next.run, step.command, context, next['working-directory'] ?? now.dir, { errexit: stopsOnFailure(next.shell ?? now.shell, now.windows) });
+      const found = rewriteChange(step.run, next.run, launched ?? step.command, context, next['working-directory'] ?? now.dir, { errexit: stopsOnFailure(next.shell ?? now.shell, now.windows) });
       for (const text of found.loosened) out.loosened.push(`${where}: ${text}`);
       for (const text of found.stricter) out.stricter.push(`${where}: ${text}`);
       rewritten.push(step.command);
@@ -625,6 +724,25 @@ function stepsChange(id, was, now, out, context, matrix = null, events = null) {
   if (out.loosened.length > before) return;
   if (rewritten.length > 0) out.stricter.push(`job ${id}: the script of the step that runs ${sortedList(rewritten)} rewritten, the command kept`);
   if (left.some((step) => step.command !== null && !was.steps.some((old) => old.run === step.run && old.command === step.command))) out.stricter.push(`job ${id}: test steps added`);
+}
+
+// NB-287: Round 15, track V. 16 Dec 2026, replay of round 15: a step that wrote `react@${{ matrix.react
+// }}` in its script was given `env: REACT_VER: ${{ matrix.react }}` and wrote `react@$REACT_VER`, which
+// GitHub's hardening guide asks for, and stopped on its env. A variable new in the env of a step, set to
+// exactly a value of the matrix (`${{ matrix.<name> }}`), named outside the settings a runner reads
+// (NB-111), and read by the script of the change where the script of the base read nothing of that name,
+// is put back in its place: the script is then compared as written that way, and the variable leaves the
+// env. Anything else the script changed is judged as before. Returns the script and env so read, or null.
+const MATRIX_EXPRESSION = /^\$\{\{\s*matrix\.[\w.-]+\s*\}\}$/;
+function matrixThroughEnv(step, next) {
+  if (typeof next.run !== 'string' || typeof step.run !== 'string') return null;
+  const keys = Object.keys(next.env).filter((key) => !Object.hasOwn(step.env, key) && typeof next.env[key] === 'string'
+    && MATRIX_EXPRESSION.test(next.env[key].trim()) && !RUNNER_ENV.test(key) && /^[A-Za-z_]\w*$/.test(key)
+    && readsVariable(next.run, key) && !readsVariable(step.run, key));
+  if (keys.length === 0) return null;
+  let run = next.run;
+  for (const key of keys) run = run.replace(new RegExp(`\\$(?:\\{${key}\\}|${key}(?!\\w))`, 'g'), () => next.env[key].trim());
+  return { keys, run, env: Object.fromEntries(Object.entries(next.env).filter(([key]) => !keys.includes(key))) };
 }
 
 // NB-182: a step whose script differs from the one of the base only in the targets make is asked for,
@@ -698,12 +816,28 @@ function filtersChange(was, now) {
 
 const runsOf = (read) => Object.values(read.jobs).flatMap((job) => job.steps.map((step) => step.run));
 
+// NB-281: the command lines of a tox environment for the steps of a job, read at the base beside the
+// working directory of the job, or null when a step runs elsewhere.
+function quietTox(job, context) {
+  if (typeof context?.toxCommands !== 'function') return null;
+  const dirs = new Set(job.steps.filter((step) => step.run !== null).map((step) => step['working-directory'] ?? job.dir ?? '.'));
+  if (dirs.size > 1 || [...dirs].some((dir) => /\$/.test(String(dir)))) return null;
+  const [dir] = [...dirs];
+  return (name) => context.toxCommands(dir, name);
+}
+
 // What the change loosened and what it made stricter in the test steps of a workflow read on both sides.
 export function testStepsChange(before, after, context = null) {
   const out = { loosened: [], stricter: [] };
   const events = Object.keys(before.on);
   // NB-233: the coverage thresholds on the command lines of every step of the file.
   const gates = () => gatesChange(runsOf(before), runsOf(after), context?.coverage?.() ?? null, out);
+  // NB-281: a job of the base that runs no check is out of the judge, as a job with no test step is.
+  const quiet = before.judged.filter((id) => runsNoCheck(before.jobs[id], { withoutInstalls, toxCommands: quietTox(before.jobs[id], context) }));
+  if (quiet.length > 0) {
+    out.stricter.push(`${quiet.map((id) => `job ${id}`).join(', ')} ${quiet.length === 1 ? 'runs' : 'run'} no test, lint, type check or coverage, so ${quiet.length === 1 ? 'its' : 'their'} edit or removal is for the code owner`);
+    before = { ...before, judged: before.judged.filter((id) => !quiet.includes(id)) };
+  }
   if (before.judged.length === 0) {
     prChecksDropped(before, after, out);
     gates();
@@ -744,8 +878,8 @@ export function testStepsChange(before, after, context = null) {
     const where = `job ${id}`;
     const goTags = context?.goTags?.() ?? null;
     const axes = goTags === null ? null : [...tagAxes(was)].filter((axis) => tagAxes(now).has(axis));
-    const runtimes = { reads: was.runtimes ?? [], floor: (kind) => context?.runtimeFloor?.(kind) ?? null };
-    const matrix = matrixChange(was.strategy, now.strategy, where, out, context?.floor?.() ?? null, axes === null || axes.length === 0 ? null : { tags: goTags, axes: new Set(axes) }, runtimes);
+    const runtimes = { reads: was.runtimes ?? [], floor: (kind) => context?.runtimeFloor?.(kind) ?? null, toxKeys: toxKeysOf(now) };
+    const matrix = matrixChange(was.strategy, now.strategy, where, out, context?.floor?.() ?? null, axes === null || axes.length === 0 ? null : { tags: goTags, axes: new Set(axes) }, runtimes, was.rest === now.rest);
     if (matrix?.into) {
       const others = Object.keys(matrix.after).filter((axis) => axis !== matrix.into && !Object.hasOwn(matrix.before, axis));
       if (readsAxes(now, others)) out.loosened.push(`${where}: a test step reads an axis the split added (${others.join(', ')})`);

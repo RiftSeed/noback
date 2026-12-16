@@ -10,7 +10,7 @@ import { shadowLoosenings } from './shadows.mjs';
 import { goFloorOf, nodeFloorOf } from './floors.mjs';
 import { noxChange } from './nox.mjs';
 import { NO_RENAMES, renamesSince } from './renames.mjs';
-import { toxEnvs } from './tox.mjs';
+import { toxCommands, toxEnvs } from './tox.mjs';
 import { isTestConfig, isViteConfig, isVitestConfig, NO_TEST_PART, testPart, vitestSettings, watchedChange } from './testblock.mjs';
 import { isTestLike } from './uncounted.mjs';
 import { TYPE_TEST_GLOBS } from './starter.mjs';
@@ -516,9 +516,17 @@ function configContext(root, base, baseRead) {
   };
   return {
     // NB-140: the environments a tox.ini beside the step defines, read in the change.
+    // NB-284: with the default list of the tox.ini of the base beside it.
     tox: (dir) => {
-      const text = readText(posix.join(dir ?? '.', 'tox.ini'));
-      return text === null ? null : toxEnvs(text);
+      const path = posix.join(dir ?? '.', 'tox.ini');
+      const text = readText(path);
+      const before = textOrNull(showAt(root, base.commit, path));
+      return text === null ? null : { ...toxEnvs(text), baseList: before === null ? null : toxEnvs(before)?.list ?? null };
+    },
+    // NB-281: the command lines of a tox environment, read in the tox.ini of the base beside the step.
+    toxCommands: (dir, name) => {
+      const text = textOrNull(showAt(root, base.commit, posix.join(dir ?? '.', 'tox.ini')));
+      return text === null ? null : toxCommands(text, name);
     },
     floor: () => projectFloor(root, base),
     // NB-233: the fail_under the coverage configuration of the base states.
@@ -657,10 +665,26 @@ function workflowNote(path, workflow, stricter) {
 
 // NB-82: the verdict on a workflow judged by its test steps. A file the reader is not sure of is
 // judged whole: a change only of comments or of action versions passes as before (NB-80, NB-76).
-function workflowOf(root, base, { path, bytes }, context) {
+// NB-285: Round 15, track V. 16 Dec 2026, replay of round 15: a test workflow renamed (`echo.yml` to
+// `ci.yml`) with only its `name:` changed stopped as a workflow deleted. A workflow the change deletes,
+// which git's rename detection maps to a workflow GitHub runs (`.github/workflows/<name>.yml` or `.yaml`)
+// that the base judges by its test steps too, is judged as an edit of the base file into the new one.
+const RUNS_AS_WORKFLOW = /^\.github\/workflows\/[^/]+\.ya?ml$/;
+function renamedWorkflow(root, base, path, renames) {
+  const to = renames?.().files.get(path);
+  if (to === undefined || !RUNS_AS_WORKFLOW.test(to) || !stepsJudged(base.config, to)) return null;
+  try {
+    return { to, text: readFileSync(join(root, to), 'utf8') };
+  } catch {
+    return null;
+  }
+}
+
+function workflowOf(root, base, { path, bytes }, context, renames = null) {
   const before = textOrNull(showAt(root, base.commit, path));
   const inTree = gitlinkAt(root, path) === undefined && existsSync(underRoot(root, bytes));
-  const after = inTree ? storedForm(root, bytes).toString('utf8') : null;
+  const moved = inTree || before === null ? null : renamedWorkflow(root, base, path, renames);
+  const after = inTree ? storedForm(root, bytes).toString('utf8') : moved?.text ?? null;
   const { names: scripts } = stepScriptNames(root, base);
   const was = before === null ? NO_STEPS : testSteps(before, scripts);
   // A file deleted takes its jobs with it; its triggers are no concern once nothing runs on them.
@@ -668,14 +692,15 @@ function workflowOf(root, base, { path, bytes }, context) {
   const workflow = { loosened: [], added: before === null, deleted: after === null, status: postsStatus(after) && !postsStatus(before), whole: false };
   if (was === null || now === null) {
     const unread = { ...workflow, whole: true, loosened: ['its test steps could not be read with confidence, so the whole file is judged'] };
-    if (before === null || after === null) return { stricter: null, added: before === null, workflow: unread };
+    if (before === null || after === null || moved !== null) return { stricter: null, added: before === null, workflow: unread };
     if (isPlainOnBothSides(root, base, path, bytes) && onlyCommentsChanged(path, before, after)) return { stricter: [], added: false, comments: true, workflow: { ...unread, loosened: [] } };
     const bumps = actionBumps(before, after);
     return bumps === null ? { stricter: null, added: false, workflow: unread } : { stricter: bumps, added: false, workflow: { ...unread, loosened: [] } };
   }
   const change = testStepsChange(was, now, context);
   const found = { ...workflow, loosened: change.loosened, offline: change.offline === true };
-  return { stricter: change.loosened.length > 0 ? null : change.stricter, added: before === null, workflow: found };
+  const stricter = moved === null ? change.stricter : [`renamed ${moved.to}`, ...change.stricter];
+  return { stricter: change.loosened.length > 0 ? null : stricter, added: before === null, workflow: found };
 }
 
 // The judge files the change touched where it matters: each with the notes when it is only stricter.
@@ -700,7 +725,7 @@ function changedJudgeFiles(root, base) {
     return renames;
   };
   return changed.filter((entry) => stepsJudged(base.config, entry.path) || !sameSections(root, base, entry, gitlinkAt(root, entry.path) === undefined, sectionsFor(entry.path)))
-    .map((entry) => ({ ...entry, ...(stepsJudged(base.config, entry.path) ? workflowOf(root, base, entry, context) : vitestReads(root, base, entry, stricterOf(root, base, entry, baseRead, sectionsFor(entry.path), renamesOnce))) }));
+    .map((entry) => ({ ...entry, ...(stepsJudged(base.config, entry.path) ? workflowOf(root, base, entry, context, renamesOnce) : vitestReads(root, base, entry, stricterOf(root, base, entry, baseRead, sectionsFor(entry.path), renamesOnce))) }));
 }
 
 // NB-194: a `vite.config.*` that Vitest reads, in a package with tests, whose change passes on its test
