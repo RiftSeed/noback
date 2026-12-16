@@ -8,7 +8,7 @@ import { evaluate } from './evaluate.mjs';
 import { fail } from './errors.mjs';
 import { headCommit, mergeBaseWithHead, repoRoot, trackedPaths, untrackedPaths } from './git.mjs';
 import { assertJudgeReaches, assertOwnFiles, loadBaseState, loadWorkingState, resolveBaseRef } from './judge.mjs';
-import { NOTHING_REACHED, reachedBy } from './match.mjs';
+import { NOTHING_REACHED, reachedBy, searchAll } from './match.mjs';
 import { globsOf, measureDetailed, measureRatchet } from './measure.mjs';
 import { goneKeys, hasFileKeys, lineMoves } from './moved.mjs';
 import { narrowTighten } from './narrow.mjs';
@@ -130,6 +130,7 @@ export function runTighten(io, options = {}) {
   const names = Object.keys(config.ratchets);
   // A ratchet that has a lock entry was measured with its globs before: one of them may reach nothing now.
   const settled = (name) => (lockEntry(lock, name) === undefined ? [] : globsOf(config.ratchets[name]));
+  searchAll(root, Object.entries(config.ratchets));
   const detailed = names.map((name) => measureDetailed(name, config.ratchets[name], root, settled(name), { lockRaw: lockEntry(lock, name), before: since }));
   const measured = detailed.map((detail) => detail.value);
   const ratchets = { ...lock.ratchets };
@@ -343,6 +344,7 @@ export function runInit(io, options = {}) {
   // NB-40: in an empty repository the starter globs reach nothing, and the reason is not the globs.
   if (tracked.length === 0) fail('git tracks no file here yet: add your files (git add), then run noback init');
   // Measure first: a failed measure must leave no file behind.
+  searchAll(root, Object.entries(config.ratchets));
   const entries = Object.entries(config.ratchets).map(([name, def]) => [name, starterValue(name, def, root)]);
   const texts = {
     [CONFIG_FILE]: `${JSON.stringify(starter, null, 2)}\n`,

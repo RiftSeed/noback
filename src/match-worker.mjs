@@ -5,7 +5,9 @@
 // NUL bytes removed, as single-byte text: UTF-16 and UTF-32 text is full of NULs and a UTF-8 reading
 // alone would hide every match in it. The count is the highest among these readings.
 // A byte order mark is dropped from each reading, or `^` would never match on the first line.
-import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { closeSync, fstatSync, openSync, readFileSync } from 'node:fs';
+import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { weightAt } from './rows.mjs';
 
 // NB-50: with `texts` (base64 of contents, not paths) the output is, for each text, the identity of
@@ -14,7 +16,10 @@ import { weightAt } from './rows.mjs';
 // digit before it, 1 one only after it, 0 neither. With `positions`, each identity comes with its line number.
 // NB-52: with `blobs` (base64 of contents) the output is one count per content, read as a file is.
 // NB-65: with `rows`, a match inside a table of cases counts once per row of the table.
-const { pattern, rows = false, files = [], texts = null, blobs = null, positions = false } = JSON.parse(readFileSync(0, 'utf8'));
+// NB-246: with `batch` the output is, for each file, what one read of it gives every pattern that
+// reaches it (see `scanFile`). A thread of the batch gets its share of the files as workerData.
+const input = isMainThread ? JSON.parse(readFileSync(0, 'utf8')) : workerData;
+const { pattern, rows = false, files = [], texts = null, blobs = null, positions = false, batch = null } = input;
 // m: `^` and `$` match at every line boundary, as the specification says.
 const regex = new RegExp(pattern, 'gm');
 const MARK = /^(?:\ufeff|\ufffe|\u00ef\u00bb\u00bf|\u00ff\u00fe|\u00fe\u00ff)/;
@@ -26,11 +31,11 @@ function noLength() {
 }
 
 // Counted one by one: a list of every match of a large file would be built only to be measured.
-function count(text) {
+function count(text, search = regex, byRows = rows) {
   const searched = text.replace(MARK, '');
-  const weight = rows ? weightAt(searched) : () => 1;
+  const weight = byRows ? weightAt(searched) : () => 1;
   let total = 0;
-  for (const found of searched.matchAll(regex)) {
+  for (const found of searched.matchAll(search)) {
     if (found[0] === '') noLength();
     total += weight(found.index);
   }
@@ -77,18 +82,15 @@ const hasBom = (bytes) => bytes.length >= 2 && ((bytes[0] === 0xff && bytes[1] =
 
 const countFile = (encoded) => countBytes(readFileSync(Buffer.from(encoded, 'base64')));
 
-function countBytes(bytes) {
-  const asUtf8 = count(bytes.toString('utf8'));
-  if (!bytes.includes(0) && !hasBom(bytes)) return asUtf8;
-  return Math.max(
-    asUtf8,
-    count(bytes.toString('utf16le')),
-    count(swapped(bytes).toString('utf16le')),
-    count(utf32(bytes, true)),
-    count(utf32(bytes, false)),
-    count(withoutNul(bytes)),
-  );
+// The readings of NB-07: UTF-8, and for a file with a NUL byte or a byte order mark five more.
+function readingsOf(bytes) {
+  const asUtf8 = bytes.toString('utf8');
+  if (!bytes.includes(0) && !hasBom(bytes)) return [asUtf8];
+  return [asUtf8, bytes.toString('utf16le'), swapped(bytes).toString('utf16le'), utf32(bytes, true), utf32(bytes, false), withoutNul(bytes)];
 }
+
+const countReadings = (readings, search = regex, byRows = rows) => Math.max(...readings.map((text) => count(text, search, byRows)));
+const countBytes = (bytes) => countReadings(readingsOf(bytes));
 
 // NB-91: indentation, trailing spaces and spacing do not change who a finding is.
 const bare = (line) => line.replace(/\s+/gu, '');
@@ -193,5 +195,71 @@ function identities(encoded) {
   return found;
 }
 
+// NB-246, NB-248: Round 14, track S. 16 Dec 2026, the team lead evaluator: "one check took 93 s" on
+// about 11k tracked files, most of it spent decoding the same files again for each ratchet. A file is
+// read once and decoded once, and each pattern that reaches it counts on the same readings. With its
+// counts go what the parent needs to trust them later: the id git gives these bytes (so that a blob of
+// the base with the same id needs no search), and the file's identity and times read before and after
+// the read, null when they differ or the file cannot be read: the search of the ratchet alone then
+// reads it, and says what it says alone.
+const statKey = (stat) => `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`;
+function scanFile([encoded, picks], searches, hash) {
+  let fd;
+  try {
+    fd = openSync(Buffer.from(encoded, 'base64'), 'r');
+  } catch {
+    return null;
+  }
+  try {
+    const before = statKey(fstatSync(fd, { bigint: true }));
+    const bytes = readFileSync(fd);
+    if (statKey(fstatSync(fd, { bigint: true })) !== before) return null;
+    const id = createHash(hash).update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
+    const readings = readingsOf(bytes);
+    return [before, id, picks.map((at) => countReadings(readings, searches[at][0], searches[at][1]))];
+  } catch {
+    return null;
+  } finally {
+    closeSync(fd);
+  }
+}
+
+const scanAll = (job) => {
+  const searches = job.patterns.map(([source, byRows]) => [new RegExp(source, 'gm'), byRows === true]);
+  return job.files.map((file) => scanFile(file, searches, job.hash));
+};
+
+// The files go to the threads by size, the largest first to the least loaded; the answer keeps their order.
+function shares(list, threads) {
+  const loads = Array.from({ length: threads }, () => ({ bytes: 0, at: [] }));
+  const order = list.map((file, at) => at).sort((a, b) => (list[b][2] ?? 0) - (list[a][2] ?? 0) || a - b);
+  for (const at of order) {
+    const least = loads.reduce((low, load) => (load.bytes < low.bytes ? load : low));
+    least.bytes += list[at][2] ?? 0;
+    least.at.push(at);
+  }
+  return loads.filter((load) => load.at.length > 0).map((load) => load.at.sort((a, b) => a - b));
+}
+
+function runThread(job) {
+  return new Promise((resolve, reject) => {
+    const thread = new Worker(new URL(import.meta.url), { workerData: { batch: job } });
+    thread.once('message', resolve);
+    thread.once('error', reject);
+    thread.once('exit', (code) => reject(new Error(`a thread of the search stopped with status ${code}`)));
+  });
+}
+
+async function scanInThreads(job) {
+  const parts = shares(job.files, Math.max(1, Math.min(job.threads ?? 1, job.files.length)));
+  if (parts.length <= 1) return scanAll(job);
+  const answers = await Promise.all(parts.map((at) => runThread({ ...job, files: at.map((index) => job.files[index]), threads: 1 })));
+  const out = new Array(job.files.length);
+  parts.forEach((at, part) => at.forEach((index, place) => { out[index] = answers[part][place]; }));
+  return out;
+}
+
 const counted = () => (blobs === null ? files.map(countFile) : blobs.map((encoded) => countBytes(Buffer.from(encoded, 'base64'))));
-process.stdout.write(JSON.stringify(texts === null ? counted() : texts.map(identities)));
+if (!isMainThread) parentPort.postMessage(scanAll(batch));
+else if (batch !== null) process.stdout.write(JSON.stringify(await scanInThreads(batch)));
+else process.stdout.write(JSON.stringify(texts === null ? counted() : texts.map(identities)));

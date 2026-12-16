@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { lstatSync, realpathSync, statSync } from 'node:fs';
+import { availableParallelism } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_TIMEOUT_S } from './config.mjs';
 import { NobackError, fail } from './errors.mjs';
@@ -70,6 +71,126 @@ function search(name, ratchet, root, input, size) {
 // The paths travel as base64: they are bytes, and JSON text is not.
 const countAll = (name, ratchet, root, paths) => search(name, ratchet, root, { files: paths.map((path) => path.toString('base64')) }, paths.length);
 
+// NB-246: Round 14, track S. 16 Dec 2026, the team lead evaluator: "init took 91 s and one check took
+// 93 s" on about 11k tracked files; each ratchet read and decoded every file again. Before the measures
+// of a run, one search reads each file that a match ratchet reaches once, and counts every pattern
+// that reaches it. It is only a shortcut: a ratchet takes a count from it only for a plain file that
+// is still the file that was read (NB-248), and reads every other file itself, as before; a shared
+// search that fails is left aside, and each ratchet then searches alone and fails as it fails alone.
+// NB-247: a blob of a commit whose id is the id of a file read here has the counts of that file.
+const shared = { root: null, byPath: new Map(), byBlob: new Map() };
+export function forgetSearches() {
+  shared.root = null;
+  shared.byPath.clear();
+  shared.byBlob.clear();
+}
+
+const searchKey = (match) => `${match.rows === true ? 'rows' : 'plain'}:${match.pattern}`;
+const statKey = (stat) => `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`;
+// Below this many bytes one thread does it faster than several can start.
+const THREAD_BYTES = 8 * 1024 * 1024;
+const MAX_THREADS = 8;
+
+// Whether the globs of a match reach a path, Noback's own files aside: one answer per path and list of
+// globs, kept for the run, since each ratchet asks it of every tracked path, here and in its measure.
+const MAX_REACHES = 64;
+const MAX_ANSWERS = 200000;
+const reaches = new Map();
+function reachOf(match) {
+  const key = match.in.join('\0');
+  let found = reaches.get(key);
+  if (found === undefined) {
+    if (reaches.size >= MAX_REACHES) reaches.clear();
+    const wanted = match.in.filter((glob) => !glob.startsWith('!')).map(compileGlob);
+    const leftOut = match.in.filter((glob) => glob.startsWith('!')).map((glob) => compileGlob(glob.slice(1)));
+    const answers = new Map();
+    found = (path) => {
+      let answer = answers.get(path);
+      if (answer === undefined) {
+        if (answers.size >= MAX_ANSWERS) answers.clear();
+        answer = matchesAny(path, wanted) && !matchesAny(path, leftOut) && !matchesAny(path, OWN_FILES);
+        answers.set(path, answer);
+      }
+      return answer;
+    };
+    reaches.set(key, found);
+  }
+  return found;
+}
+
+// `picks` are [name, definition] pairs; those without `match` are passed over.
+export function searchAll(root, picks) {
+  forgetSearches();
+  const searches = picks.filter(([, def]) => def?.match);
+  if (searches.length === 0) return;
+  const keys = [...new Set(searches.map(([, def]) => searchKey(def.match)))];
+  const patterns = keys.map((key) => {
+    const [, def] = searches.find(([, candidate]) => searchKey(candidate.match) === key);
+    return [def.match.pattern, def.match.rows === true];
+  });
+  const globs = searches.map(([, def]) => ({ at: keys.indexOf(searchKey(def.match)), reach: reachOf(def.match) }));
+  const list = [];
+  let bytes = 0;
+  for (const entry of listTrackedEntries(root)) {
+    if (entry.mode === LINK_MODE || entry.mode === GITLINK_MODE) continue;
+    const at = [...new Set(globs.filter((glob) => glob.reach(entry.path)).map((glob) => glob.at))].sort((a, b) => a - b);
+    if (at.length === 0) continue;
+    const abs = underRoot(root, entry.bytes);
+    const stat = lstatSync(abs, { throwIfNoEntry: false });
+    if (!stat?.isFile()) continue;
+    bytes += stat.size;
+    list.push({ entry, abs, at, size: stat.size });
+  }
+  if (list.length === 0) return;
+  const threads = bytes < THREAD_BYTES ? 1 : Math.min(availableParallelism(), MAX_THREADS);
+  const hash = list[0].entry.sha.length === 64 ? 'sha256' : 'sha1';
+  const seconds = Math.min(...searches.map(([, def]) => def.timeout ?? DEFAULT_TIMEOUT_S));
+  const input = { batch: { patterns, hash, threads, files: list.map((file) => [file.abs.toString('base64'), file.at, file.size]) } };
+  const result = spawnSync(process.execPath, [WORKER], { cwd: root, input: JSON.stringify(input), encoding: 'utf8', timeout: seconds * 1000, killSignal: 'SIGKILL', maxBuffer: MAX_BUFFER, stdio: ['pipe', 'pipe', 'pipe'] });
+  if (result.error || result.status !== 0) return;
+  let answers;
+  try {
+    answers = JSON.parse(result.stdout);
+  } catch {
+    return;
+  }
+  if (!Array.isArray(answers) || answers.length !== list.length) return;
+  shared.root = root;
+  list.forEach((file, index) => {
+    const answer = answers[index];
+    if (!Array.isArray(answer)) return;
+    const [stat, id, counts] = answer;
+    const byKey = new Map(file.at.map((at, place) => [keys[at], counts[place]]));
+    shared.byPath.set(file.entry.path, { stat, counts: byKey });
+    shared.byBlob.set(id, new Map([...(shared.byBlob.get(id) ?? []), ...byKey]));
+  });
+}
+
+// The count of a file from the shared search, or undefined: a link, or a file changed since it was read.
+function sharedCount(root, file, key) {
+  if (shared.root !== root || file.link) return undefined;
+  const found = shared.byPath.get(file.rel);
+  const count = found?.counts.get(key);
+  if (count === undefined) return undefined;
+  const stat = statSync(file.real, { bigint: true, throwIfNoEntry: false });
+  return stat && statKey(stat) === found.stat ? count : undefined;
+}
+
+// What a ratchet counts in the files it reached: from the shared search where it may, else read here.
+function countFound(name, ratchet, root, found) {
+  const key = searchKey(ratchet.match);
+  const known = found.map((file) => sharedCount(root, file, key));
+  const missing = found.filter((file, index) => known[index] === undefined);
+  if (found.length > 0 && missing.length === 0) return known;
+  const fresh = countAll(name, ratchet, root, missing.map((file) => file.real));
+  let next = 0;
+  return known.map((count) => {
+    if (count !== undefined) return count;
+    next += 1;
+    return fresh[next - 1];
+  });
+}
+
 // NB-74: the count of each content (a Buffer), read as a file is, by the same child process.
 export const countsIn = (name, ratchet, root, texts) => (texts.length === 0 ? [] : search(name, ratchet, root, { blobs: texts.map((text) => text.toString('base64')) }, texts.length));
 
@@ -136,15 +257,16 @@ export function matchFiles(name, ratchet, root, settled = [], { lockRaw, before 
   if (typo !== undefined && idle.length < asked.length) {
     fail(`ratchet "${name}": the glob "${typo}" reaches no tracked file (a glob takes **, * and ?, with no braces and no leading ./): fix it, or remove it from "in"`);
   }
+  const reach = reachOf(ratchet.match);
   const reached = tracked
-    .filter((entry) => matchesAny(entry.path, wanted) && !matchesAny(entry.path, leftOut) && !matchesAny(entry.path, OWN_FILES))
-    .map((entry) => ({ rel: entry.path, real: entry.mode === GITLINK_MODE ? null : resolveFile(name, root, realRoot, entry), isSubmodule: entry.mode === GITLINK_MODE }));
+    .filter((entry) => reach(entry.path))
+    .map((entry) => ({ rel: entry.path, link: entry.mode === LINK_MODE, real: entry.mode === GITLINK_MODE ? null : resolveFile(name, root, realRoot, entry), isSubmodule: entry.mode === GITLINK_MODE }));
   const notSearched = reached.filter((file) => file.isSubmodule || file.real === LINKED_DIRECTORY).map((file) => file.rel);
   const linkedDirectories = reached.filter((file) => file.real === LINKED_DIRECTORY).map((file) => file.rel);
   const found = reached.filter((file) => Buffer.isBuffer(file.real));
   // A glob that reaches nothing is a typo or a moved directory: it must not read as "zero matches".
   if (found.length === 0 && !isEmptied(ratchet, asked.filter((glob) => !quiet.includes(glob)), idle, settled, { root, lockRaw, before, leftOut })) fail(`ratchet "${name}": ${NOTHING_REACHED}`);
-  const counts = countAll(name, ratchet, root, found.map((file) => file.real));
+  const counts = countFound(name, ratchet, root, found);
   const entries = found.map((file, index) => [file.rel, counts[index]]);
   const value = ratchet.type === 'number' ? entries.reduce((sum, [, count]) => sum + count, 0) : countsFromEntries(entries);
   return { value, notSearched, linkedDirectories, idleGlobs: idle };
@@ -152,21 +274,25 @@ export function matchFiles(name, ratchet, root, settled = [], { lockRaw, before 
 
 // NB-95: the paths among `paths` that the globs of a match ratchet reach, Noback's own files left out.
 export function reachedBy(ratchet, paths) {
-  const wanted = ratchet.match.in.filter((glob) => !glob.startsWith('!')).map(compileGlob);
-  const leftOut = ratchet.match.in.filter((glob) => glob.startsWith('!')).map((glob) => compileGlob(glob.slice(1)));
-  return paths.filter((path) => matchesAny(path, wanted) && !matchesAny(path, leftOut) && !matchesAny(path, OWN_FILES));
+  return paths.filter(reachOf(ratchet.match));
 }
 
 // NB-52: what the same pattern and globs count in the tree of a commit, read from the blobs git
 // stores there: no code runs, and nothing of the working tree is read. A link and a submodule are
 // not followed, so a key behind one reads as moved and is held exact: the strict side.
 export function matchAtCommit(name, ratchet, root, commit) {
-  const wanted = ratchet.match.in.filter((glob) => !glob.startsWith('!')).map(compileGlob);
-  const leftOut = ratchet.match.in.filter((glob) => glob.startsWith('!')).map((glob) => compileGlob(glob.slice(1)));
-  const reached = listAt(root, commit)
-    .filter((entry) => entry.mode !== LINK_MODE && matchesAny(entry.path, wanted) && !matchesAny(entry.path, leftOut) && !matchesAny(entry.path, OWN_FILES));
-  const contents = blobsOf(root, reached.map((entry) => entry.sha));
-  const counts = contents.length === 0 ? [] : search(name, ratchet, root, { blobs: contents.map((bytes) => bytes.toString('base64')) }, contents.length);
+  const reach = reachOf(ratchet.match);
+  const reached = listAt(root, commit).filter((entry) => entry.mode !== LINK_MODE && reach(entry.path));
+  const key = searchKey(ratchet.match);
+  const known = reached.map((entry) => shared.byBlob.get(entry.sha)?.get(key));
+  const contents = blobsOf(root, reached.filter((entry, index) => known[index] === undefined).map((entry) => entry.sha));
+  const fresh = contents.length === 0 ? [] : search(name, ratchet, root, { blobs: contents.map((bytes) => bytes.toString('base64')) }, contents.length);
+  let next = 0;
+  const counts = known.map((count) => {
+    if (count !== undefined) return count;
+    next += 1;
+    return fresh[next - 1];
+  });
   const entries = reached.map((entry, index) => [entry.path, counts[index]]);
   return ratchet.type === 'number' ? entries.reduce((sum, [, count]) => sum + count, 0) : countsFromEntries(entries);
 }
