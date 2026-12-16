@@ -15,7 +15,7 @@ const lineStart = (text, at) => text.lastIndexOf('\n', at - 1) + 1;
 // After a string or a comment of JavaScript that starts at `at`, or `at` itself when none does.
 // A regular expression literal is not told apart from a division: a bracket in one can make a table
 // unreadable, and then it counts once.
-function skipJs(text, at) {
+export function skipJs(text, at) {
   const c = text[at];
   if (c === '/' && text[at + 1] === '/') {
     const end = text.indexOf('\n', at);
@@ -41,7 +41,7 @@ function skipJs(text, at) {
 }
 
 // The index of the backtick that closes the template opened at `at`, -1 when none does.
-function templateEnd(text, at) {
+export function templateEnd(text, at) {
   for (let i = at + 1; i < text.length; i += 1) {
     if (text[i] === '\\') i += 1;
     else if (text[i] === '`') return i;
@@ -55,7 +55,7 @@ function templateEnd(text, at) {
 }
 
 // The index of the bracket that closes the one at `open`, -1 when it does not close.
-function closeOf(text, open, skip) {
+export function closeOf(text, open, skip) {
   const stack = [CLOSE[text[open]]];
   for (let i = open + 1; i < text.length;) {
     const next = skip(text, i);
@@ -110,7 +110,7 @@ function elementsOf(text, open, skip) {
 }
 
 // Past white space and comments.
-function skipBlank(text, at, skip) {
+export function skipBlank(text, at, skip) {
   let i = at;
   while (i < text.length) {
     if (/\s/.test(text[i])) {
@@ -125,7 +125,7 @@ function skipBlank(text, at, skip) {
   return i;
 }
 
-const isInComment = (text, at) => /\/\/|^[ \t]*\*|^[ \t]*#/.test(text.slice(lineStart(text, at), at));
+export const isInComment = (text, at) => /\/\/|^[ \t]*\*|^[ \t]*#/.test(text.slice(lineStart(text, at), at));
 
 // `it.each([...])(name, body)` or `it.each\`...\`(name, body)`: rows, and the span up to the close of the body call.
 function jsTable(text, match) {
@@ -219,7 +219,7 @@ function argvaluesRows(text, args) {
 const indentOf = (line) => line.length - line.trimStart().length;
 
 // The end of the logical line that starts at `at`: a newline outside brackets and strings.
-function logicalEnd(text, at) {
+export function logicalEnd(text, at) {
   for (let i = at; i < text.length;) {
     const next = skipPy(text, i);
     if (next === -1) return -1;
@@ -263,7 +263,7 @@ function pyTable(text, match) {
   return null;
 }
 
-function bodyEnd(text, headerEnd, indent) {
+export function bodyEnd(text, headerEnd, indent) {
   let last = headerEnd;
   for (let at = headerEnd; at < text.length;) {
     const start = at + 1;
