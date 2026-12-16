@@ -25,6 +25,8 @@ const KNOWN = [
   new RegExp(COMMAND),
   /(?<![\w./-])python[0-9.]*\s+-m\s+(?:pytest|mypy|tox|nox|unittest|ruff|pyright)(?![\w.-])/,
   /(?<![\w./-])(?:go|cargo)\s+(?:test|clippy|vet)(?![\w.-])/,
+  // NB-182: richgo wraps go test and colours its output.
+  /(?<![\w./-])richgo\s+(?:test|vet)(?![\w.-])/,
   /(?<![\w./-])(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?t(?:est)?(?![\w:.-])/,
   /(?<![\w./-])(?:npm|pnpm|yarn|bun)\s+run(?:-script)?\s+test[\w:.-]*/,
   /(?<![\w./-])(?:npm|pnpm|yarn|bun)\s+test[\w:.-]*/,

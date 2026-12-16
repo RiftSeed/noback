@@ -151,9 +151,13 @@ function valueOf(name, vars, seen = new Set()) {
 
 // NB-182: Round 13, track N. 16 Dec 2026, replay of round 12: a test target renamed, with the same
 // recipe, the same prerequisites and the same variables, is the same target under another name.
+// A recipe line that only prints a message while make reads the recipe (`$(info ...)`, `$(warning ...)`,
+// with no other function or variable in it) runs nothing: it is left out of the comparison.
+const PRINTS_ONLY = /^\$\((?:info|warning)[ \t][^$]*\)$/;
+const printless = (part) => ({ ...part, targets: Object.fromEntries(Object.entries(part.targets).map(([name, body]) => [name, { ...body, recipe: body.recipe.filter((line) => !PRINTS_ONLY.test(line)) }])) });
 export function targetMoved(before, after, from, to) {
   if (from === to) return false;
-  const [was, now] = [JSON.parse(makePart(before, [from])), JSON.parse(makePart(after, [to]))];
+  const [was, now] = [printless(JSON.parse(makePart(before, [from]))), printless(JSON.parse(makePart(after, [to])))];
   if (was.targets[from] === undefined || now.targets[to] === undefined) return false;
   const { [from]: body, ...rest } = was.targets;
   const sorted = (object) => JSON.stringify(Object.keys(object).sort().map((key) => [key, object[key]]));

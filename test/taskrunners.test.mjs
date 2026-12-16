@@ -10,7 +10,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { judgedPart } from '../src/sections.mjs';
 import { testCommand, testSteps, testStepsChange } from '../src/workflow.mjs';
-import { makeChange } from '../src/makefile.mjs';
+import { makeChange, targetMoved } from '../src/makefile.mjs';
 import { cli, commitAll, git, makeRepo, write } from './helpers.mjs';
 
 const read = (repo, path) => readFileSync(join(repo, path), 'utf8');
@@ -206,4 +206,16 @@ test('NB-183 check: a variable added to a judged recipe stops unless the Makefil
   assert.deepEqual(set.loosened, []);
   const make = makeChange(MAKEFILE, MAKEFILE.replace('test: lint unit', 'test: lint\n\t$(MAKE) unit'), ['test']);
   assert.ok(!make.loosened.some((text) => text.includes('MAKE')), JSON.stringify(make));
+});
+
+// Round 13, track N. 16 Dec 2026, replay of round 12: the target a step made after a rename ran
+// `richgo test`, a wrapper of `go test` that colours its output, and its recipe printed another line
+// with `$(info ...)`; the step was no test step, and the rename did not read as one.
+test('NB-182 workflow: richgo test is read as go test, and a recipe line that only prints with $(info) or $(warning) is no part of a target renamed', () => {
+  assert.equal(testCommand('PATH=$HOME/go/bin:$PATH richgo test -v ./...', []), 'richgo test');
+  const before = 'test: deps\n\t$(info running tests)\n\trichgo test -v ./...\n\ndeps:\n\tgo mod download\n';
+  const after = 'test: deps\n\t$(info running tests)\n\tgo test -v ./...\n\nrichtest: deps\n\t$(info running tests with richgo)\n\trichgo test -v ./...\n\ndeps:\n\tgo mod download\n';
+  assert.ok(targetMoved(before, after, 'test', 'richtest'));
+  assert.ok(!targetMoved(before, after.replace('\t$(info running tests with richgo)', '\t$(shell rm -rf cache)'), 'test', 'richtest'));
+  assert.ok(!targetMoved(before, after.replace('richgo test -v ./...\n\ndeps', 'richgo test -v ./... || true\n\ndeps'), 'test', 'richtest'));
 });
