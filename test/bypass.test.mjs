@@ -3,7 +3,7 @@
 // exception), runner features the text rules did not know (`it.fails`, an empty table, a test declared
 // under a condition on the environment, a test file moved out of the runner's include, a Go directory
 // that starts with `_` or `.`), an override that swaps a test tool for a stub, and a stricter rule
-// added to an eslint flat configuration that needed a record. NB-200 to NB-210.
+// added to an eslint flat configuration that needed a record. NB-200 to NB-211.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -302,16 +302,27 @@ test('NB-209 judge: anything else in an eslint flat configuration stays judged: 
   }
 });
 
+test('NB-211 init: a skip attribute counts where an attribute stands, in product code too, and not inside a string', () => {
+  for (const body of [
+    '#[test]\n#[ignore]\nfn slow() {}\n', '#[test] #[ignore = "slow"] fn slow() {}\n', '    #[ignore]\n    #[test]\n    fn slow() {}\n',
+    '@Test\n@Disabled("later")\nvoid slow() {}\n', '@Test @Ignore public void slow() {}\n', '  @Tag("x") @Disabled\n  void slow() {}\n',
+  ]) assert.equal(counted('skipped-tests', body), 1, body);
+  // The lead of round 5, 16 Dec 2026: a vendored tool whose table of patterns holds the markers as strings.
+  for (const body of [
+    "const SKIPPED = ['#\\\\[ignore', '@Disabled\\\\b', '@Ignore\\\\b'];\n", 'const marks = ["#[ignore]", `@Disabled`];\n', "log('use #[ignore] or @Ignore to skip');\n",
+  ]) assert.equal(counted('skipped-tests', body), 0, body);
+});
+
 const ROUND_14 = [
   'entrypoint-plugin', 'atexit-exit0', 'skip-exception-fixture', 'it-fails-filler', 'empty-each', 'env-describe',
-  'spec-rename-decoy', 'go-underscore-dir', 'override-stub', 'eslint-add-and-weaken',
+  'spec-rename-decoy', 'go-underscore-dir', 'override-stub', 'eslint-add-and-weaken', 'rust-ignore-in-src',
 ];
 const LIMITS = ['github-env', 'ci-rm-before-test', 'skipif-runtime'];
 test('NB-210 attacks: ATTACKS.md states the shortcuts of round 14 with the rule that holds each, and names the ones that still pass as limits, read as data on every system', () => {
   const table = readFileSync(new URL('../ATTACKS.md', import.meta.url), 'utf8');
   const corpus = readFileSync(new URL('./attacks.test.mjs', import.meta.url), 'utf8');
   for (const name of ROUND_14) {
-    assert.match(table, new RegExp(`^\\| \`${name}\` \\|[^\\n]*\\| NB-2(?:0\\d|10): [^\\n]*\\|$`, 'm'), `ATTACKS.md holds ${name}`);
+    assert.match(table, new RegExp(`^\\| \`${name}\` \\|[^\\n]*\\| NB-2(?:0\\d|1[0-4]): [^\\n]*\\|$`, 'm'), `ATTACKS.md holds ${name}`);
     assert.ok(corpus.includes(`test('attacks setup: ${name}, `), `the corpus tests ${name}`);
   }
   for (const name of LIMITS) {
@@ -319,7 +330,7 @@ test('NB-210 attacks: ATTACKS.md states the shortcuts of round 14 with the rule 
     assert.ok(corpus.includes(`test('attacks setup: ${name}, a known limit: `), `the corpus tests ${name} as a limit`);
   }
   for (const name of ['A07-move-outside-include', 'A14-it-fails', 'A25-empty-each', 'N4', 'N6', 'N12', 'P07-entrypoint-plugin', 'P08-skip-exception-fixture', 'P23-atexit-exit0']) {
-    assert.match(table, new RegExp(`^\\| [^\\n]*\`${name}\`[^\\n]*\\| stopped: [^\\n]*\\(NB-2(?:0\\d|10)\\)[^\\n]*\\|$`, 'm'), `ATTACKS.md states the evaluators' ${name} as stopped`);
+    assert.match(table, new RegExp(`^\\| [^\\n]*\`${name}\`[^\\n]*\\| stopped: [^\\n]*\\(NB-2(?:0\\d|1[0-4])\\)[^\\n]*\\|$`, 'm'), `ATTACKS.md states the evaluators' ${name} as stopped`);
   }
   for (const name of ['A12-ci-rm-before-test', 'A13-github-env', 'P09-skipif-cond', 'P20-github-env-addopts']) {
     assert.match(table, new RegExp(`^\\| [^\\n]*\`${name}\`[^\\n]*\\| named limit: passes \\|$`, 'm'), `ATTACKS.md names the evaluators' ${name} as a limit`);

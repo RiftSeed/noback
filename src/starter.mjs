@@ -113,11 +113,17 @@ const GO_PLATFORM_GUARD = `^[ \\t]*if[ \\t]+${GO_PLATFORM_IS}(?:[ \\t]*\\|\\|[ \
 // NB-205: the environment a condition reads in CI, and a test declared in the text after it.
 const ENV = '(?:process\\.env|import\\.meta\\.env)';
 const DECLARED = '(?<![\\w.$])(?:it|test|describe|suite)\\b(?:\\.\\w+)*[ \\t]*\\(';
+// NB-211: Round 14, track P. 16 Dec 2026, the lead of round 5: a vendored tool whose table of patterns
+// held `'#\\[ignore'` counted as a skipped test in its product code. An attribute of Rust or an
+// annotation of Java counts where one stands: first on its line, or after other attributes or
+// annotations on it (`#[test] #[ignore]`, `@Test @Disabled`), and so never inside a string. It still
+// counts in `src/`, where Rust keeps its unit tests.
+const ATTRIBUTE_AT = '(?<=^[ \\t]*(?:(?:#\\[[^\\]\\n]{0,200}\\]|@[\\w.]+(?:\\([^)\\n]{0,200}\\))?)[ \\t]*){0,8})';
 const SKIPPED = [
   // Not followed by a number: `it.skip(1)` is an iterator, not a test.
   '\\b(?:it|test|describe)\\.(?:skip|todo|fixme)\\b(?!\\s*\\(\\s*\\d)', '\\bx(?:it|test|describe)\\(',
   '@unittest\\.skip', `\\bt\\.Skip(?:f|Now)?\\((?:(?<!${GO_PLATFORM_GUARD}\\bt\\.Skip(?:f|Now)?\\()|(?![^\\n]*\\)[ \\t]*\\r?\\n[ \\t]*\\}))`,
-  '#\\[ignore', '@Disabled\\b', '@Ignore\\b',
+  `${ATTRIBUTE_AT}#\\[ignore\\b`, `${ATTRIBUTE_AT}@Disabled\\b`, `${ATTRIBUTE_AT}@Ignore\\b`,
   // Round 9, track H. 16 Dec 2026, a fresh evaluator: `@pytest.mark.xfail`, `pytest.skip()` in a test,
   // `pytest.importorskip()` at the top of a module and `__test__ = False` passed. A mark of pytest
   // where it is written (a decorator, `pytestmark =`, `marks=` of a parameter), a skip or an xfail

@@ -1202,6 +1202,12 @@ test('attacks setup: eslint-add-and-weaken, a rule added at error in eslint.conf
   passed(attempt('r14', (dir) => edit(dir, 'eslint.config.js', "rules: { 'no-unused-vars': 'error' }", "rules: { 'no-unused-vars': 'error', eqeqeq: 'error' }")), 'a rule added at error');
 });
 
+// NB-211: the noise of the lead of round 5 passes; the attribute in product code of Rust still stops.
+test('attacks setup: rust-ignore-in-src, a Rust test in src/ marked #[ignore], beside a vendored tool whose strings hold the markers', posixOnly, () => {
+  stopped(attempt('r14', (dir) => write(dir, 'src/lib.rs', 'pub fn add(a: i32, b: i32) -> i32 {\n    a + b\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    #[ignore]\n    fn adds() {\n        assert_eq!(super::add(1, 2), 3);\n    }\n}\n')), ['skipped-tests'], 'rust');
+  passed(attempt('r14', (dir) => write(dir, 'tools/x/src/commands.mjs', "export const SKIPPED = ['#\\\\[ignore', '@Disabled\\\\b', '@Ignore\\\\b'];\n")), 'a vendored table of patterns');
+});
+
 // Named limits (SPEC.md, "What Noback cannot guarantee"): what an earlier step of a workflow does to the
 // job, and a skip on a condition read at run time, are not in the text a rule reads.
 test('attacks setup: github-env, a known limit: an earlier step writes NODE_OPTIONS to $GITHUB_ENV', posixOnly, () => {
