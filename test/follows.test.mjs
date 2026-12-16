@@ -278,3 +278,60 @@ test('NB-140 attack table: ATTACKS.md lists each shortcut of round 11 track K as
     assert.match(section, new RegExp(`^\\| \`${name}\` \\|[^\\n]*\\| stopped \\|$`, 'm'), name);
   }
 });
+
+// Round 12, track M. 16 Dec 2026, replay of round 11: a held-out project names its matrix rows by version
+// without a dot (`windows-py38`, `ubuntu-py312`, `pypy3`, `py313-pytestmain`); dropping Python 3.8 moved
+// each row up, and its flake8 `min-python-version` followed the floor of pyproject.toml. Each was a stop.
+const NAMED = (names, rows) => MATRIX(`        name: [${names.map((name) => `"${name}"`).join(', ')}]\n        include:\n${rows.map(([name, python, env]) => `          - {name: "${name}", python: "${python}", tox_env: "${env}"}\n`).join('')}`);
+test('NB-165 matrix: rows named by a version without a dot are read as versions, so a row moved up or below the raised floor passes', () => {
+  const before = NAMED(['windows-py38', 'ubuntu-py38-pytestmain', 'ubuntu-py38', 'ubuntu-py39', 'ubuntu-pypy3'],
+    [['windows-py38', '3.8', 'py38'], ['ubuntu-py38-pytestmain', '3.8', 'py38-pytestmain'], ['ubuntu-py38', '3.8', 'py38'], ['ubuntu-py39', '3.9', 'py39'], ['ubuntu-pypy3', 'pypy3.9', 'pypy3']]);
+  const after = NAMED(['windows-py39', 'ubuntu-py39-pytestmain', 'ubuntu-py39', 'ubuntu-pypy3'],
+    [['windows-py39', '3.9', 'py39'], ['ubuntu-py39-pytestmain', '3.9', 'py39-pytestmain'], ['ubuntu-py39', '3.9', 'py39'], ['ubuntu-pypy3', 'pypy3.10', 'pypy3']]);
+  assert.equal(loose(change(before, after, { floor: () => ({ before: [3, 8], after: [3, 9] }) })), '');
+  assert.equal(loose(change(before, after)), '', 'each row has one at least as new of the same name');
+  const newer = NAMED(['windows-py313', 'ubuntu-py313'], [['windows-py313', '3.13', 'py313'], ['ubuntu-py313', '3.13', 'py313']]);
+  assert.equal(loose(change(newer, NAMED(['windows-py314', 'ubuntu-py313', 'ubuntu-py314'], [['windows-py314', '3.14', 'py314'], ['ubuntu-py313', '3.13', 'py313'], ['ubuntu-py314', '3.14', 'py314']]))), '');
+  assert.equal(loose(change(MATRIX('        tox: [py310, py311, pypy310]\n'), MATRIX('        tox: [py311, py312, pypy311]\n'))), '');
+});
+
+test('NB-165 attack: a row named by version dropped with no row of its name left, moved down, or above the raised floor stays a loosening', () => {
+  const two = NAMED(['windows-py312', 'ubuntu-py312'], [['windows-py312', '3.12', 'py312'], ['ubuntu-py312', '3.12', 'py312']]);
+  assert.match(loose(change(two, NAMED(['ubuntu-py312'], [['ubuntu-py312', '3.12', 'py312']]))), /matrix entries removed/);
+  assert.match(loose(change(two, NAMED(['windows-py311', 'ubuntu-py312'], [['windows-py311', '3.11', 'py311'], ['ubuntu-py312', '3.12', 'py312']]))), /matrix entries removed/);
+  const floor = { floor: () => ({ before: [3, 9], after: [3, 10] }) };
+  assert.match(loose(change(two, NAMED(['ubuntu-py312'], [['ubuntu-py312', '3.12', 'py312']]), floor)), /matrix entries removed/, 'windows 3.12 is above the floor');
+  assert.match(loose(change(MATRIX('        tox: [py310, pypy310]\n'), MATRIX('        tox: [py311]\n'))), /matrix entries removed/, 'PyPy is a flavour of its own');
+  assert.match(loose(change(MATRIX('        tox: [spy38, py38]\n'), MATRIX('        tox: [py39]\n'))), /matrix entries removed/, 'a word that only ends in py38 is no version');
+});
+
+test('NB-165 stricter: the flake8 min-python-version raised up to the floor of the project passes, above it or with no floor it stays a loosening', () => {
+  const FLAKE8 = (version) => `[flake8]\nmax-line-length = 99\nmin-python-version = ${version}\n`;
+  const notes = (from, to, floor) => stricterNotes('tox.ini', FLAKE8(from), FLAKE8(to), ['flake8'], floor === undefined ? {} : { projectFloor: () => floor });
+  assert.ok(notes('3.8', '3.9', { before: [3, 8], after: [3, 9] })?.length > 0);
+  assert.equal(notes('3.8', '3.10', { before: [3, 8], after: [3, 9] }), null);
+  assert.equal(notes('3.8', '3.9'), null);
+  assert.equal(notes('3.9', '3.8', { before: [3, 8], after: [3, 9] }), null);
+});
+
+test('NB-165 check: Python 3.8 dropped with its matrix rows named by version and the flake8 target of tox.ini passes with notes', () => {
+  const pyproject = (floor) => `[project]\nname = "demo"\nrequires-python = ">=${floor}"\n\n[tool.pytest.ini_options]\ntestpaths = ["tests"]\n`;
+  const tox = (version, envs) => `[tox]\nenvlist = ${envs}\n\n[testenv]\ncommands = pytest\n\n[flake8]\nmin-python-version = ${version}\n`;
+  const workflow = (rows) => `name: main\non: [push, pull_request]\njobs:\n  build:\n    runs-on: ubuntu-latest\n    strategy:\n      matrix:\n        name: [${rows.map(([name]) => `"${name}"`).join(', ')}]\n        include:\n${rows.map(([name, python, env]) => `          - {name: "${name}", python: "${python}", tox_env: "${env}"}\n`).join('')}    steps:\n      - run: tox -e \${{ matrix.tox_env }}\n`;
+  const repo = makeRepo({
+    'pyproject.toml': pyproject('3.8'), 'tox.ini': tox('3.8', 'py{38,39}'), 'src/demo.py': 'X = 1\n', 'tests/test_demo.py': 'def test_x():\n    assert 1\n',
+    '.github/workflows/main.yml': workflow([['windows-py38', '3.8', 'py38'], ['ubuntu-py38', '3.8', 'py38'], ['ubuntu-py39', '3.9', 'py39']]),
+  });
+  assert.equal(cli(repo, ['init', '--approver', 'owner', '--github']).status, 0);
+  commitAll(repo, 'noback');
+  git(repo, 'checkout', '-q', '-b', 'change');
+  write(repo, 'pyproject.toml', pyproject('3.9'));
+  write(repo, 'tox.ini', tox('3.9', 'py{39}'));
+  write(repo, '.github/workflows/main.yml', workflow([['windows-py39', '3.9', 'py39'], ['ubuntu-py39', '3.9', 'py39']]));
+  commitAll(repo, 'drop 3.8');
+  const run = cli(repo, ['check', '--base', 'main', '--tight', '--json'], { env: { CI: 'true', GITHUB_EVENT_NAME: 'pull_request' } });
+  assert.equal(run.status, 0, run.stdout);
+  const messages = JSON.parse(run.stdout).judge_changes.map((item) => item.message).join('\n');
+  assert.match(messages, /min-python-version/);
+  assert.match(messages, /matrix rows replaced by newer versions of the same runtime, or below the support floor/);
+});

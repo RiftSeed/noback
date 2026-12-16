@@ -391,7 +391,7 @@ function stricterOf(root, base, { path, bytes }, baseRead, sections, renames = (
     if (moved !== null) return { stricter: moved, added: false, inlined: true };
   }
   const why = [];
-  const stricter = stricterNotes(path, before, after, sections, { ...baseRead(), renames: renames(), why });
+  const stricter = stricterNotes(path, before, after, sections, { ...baseRead(), renames: renames(), why, projectFloor: () => projectFloor(root, base) });
   return { stricter, added: false, ...(stricter === null && why.length > 0 ? { why } : {}) };
 }
 
@@ -445,6 +445,19 @@ function packageOf(path, before, after, sections, context) {
   return { stricter: change.stricter, added: false };
 }
 
+// NB-145, NB-165: the support floor of the project at the base and in the change, from the files at the root.
+function projectFloor(root, base) {
+  const readText = (path) => {
+    try {
+      return readFileSync(join(root, path), 'utf8');
+    } catch {
+      return null;
+    }
+  };
+  const floorAt = (read) => floorOf(read('pyproject.toml')) ?? floorOf(read('setup.cfg'));
+  return { before: floorAt((path) => textOrNull(showAt(root, base.commit, path))), after: floorAt(readText) };
+}
+
 // NB-114: where a configuration named by a test step stands: judged at the base, there and not
 // judged, added by the change (and whether it includes nothing), or missing.
 function configContext(root, base, baseRead) {
@@ -455,15 +468,13 @@ function configContext(root, base, baseRead) {
       return null;
     }
   };
-  // NB-145: the support floor of the project at the base and in the change, from the files at the root.
-  const floorAt = (read) => floorOf(read('pyproject.toml')) ?? floorOf(read('setup.cfg'));
   return {
     // NB-140: the environments a tox.ini beside the step defines, read in the change.
     tox: (dir) => {
       const text = readText(posix.join(dir ?? '.', 'tox.ini'));
       return text === null ? null : toxEnvs(text);
     },
-    floor: () => ({ before: floorAt((path) => textOrNull(showAt(root, base.commit, path))), after: floorAt(readText) }),
+    floor: () => projectFloor(root, base),
     config: (path) => {
       const read = baseRead();
       if (showAt(root, base.commit, path) !== null) return { path, state: read.judgedAtBase(path) ? 'judged' : 'base', empty: false };

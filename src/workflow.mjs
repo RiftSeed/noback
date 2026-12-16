@@ -168,14 +168,18 @@ function matrixRows(strategy) {
 // node 20 bumped to 22 in a matrix was a loosening, and so was an old row dropped beside a newer one.
 // NB-145: Round 11, track K. A free-threaded Python (`3.14t`) and PyPy (`pypy-3.11`, `pypy3.11`) are
 // versions too, each of its own flavour: a value only stands in for another of the same flavour.
-const VERSION = /^(pypy-?)?v?(\d+(?:\.\d+)*)(?:\.x)?(t)?$/;
+// NB-165: a name of tox without a dot (`py312`, `pypy310`) is the version it spells: the first digit is
+// the major one.
+const VERSION = /^(pypy-?|py(?=\d))?v?(\d+(?:\.\d+)*)(?:\.x)?(t)?$/;
 const versionOf = (value) => {
   const found = VERSION.exec(String(value));
-  return found === null ? null : found[2].split('.').map(Number);
+  if (found === null) return null;
+  if (found[1] !== undefined && !found[1].endsWith('-') && !found[2].includes('.')) return found[2].length === 1 ? [Number(found[2])] : [Number(found[2][0]), Number(found[2].slice(1))];
+  return found[2].split('.').map(Number);
 };
 const flavourOf = (value) => {
   const found = VERSION.exec(String(value));
-  return found === null ? null : found[1] ? 'pypy' : found[3] ? 'free-threaded' : 'plain';
+  return found === null ? null : found[1]?.startsWith('pypy') ? 'pypy' : found[3] ? 'free-threaded' : 'plain';
 };
 const compareVersions = (a, b) => {
   for (let at = 0; at < Math.max(a.length, b.length); at += 1) if ((a[at] ?? 0) !== (b[at] ?? 0)) return (a[at] ?? 0) - (b[at] ?? 0);
@@ -184,9 +188,31 @@ const compareVersions = (a, b) => {
 const newestOf = (versions) => [...versions].sort(compareVersions).at(-1) ?? null;
 // A version written inside a longer value (`Stress 3.14t`, `stress-py3.14t`).
 const EMBEDDED = /(?<![\d.])(\d+)\.(\d+)(t?)(?![\d.])/g;
+// NB-165: Round 12, track M. 16 Dec 2026, replay of round 11: rows named by a Python version without a dot
+// (`windows-py38`, `py313-pytestmain`, `pypy310`), as tox names its environments. `py` or `pypy` after
+// no letter or digit, then the major digit and the minor ones: `py312` is 3.12, `pypy3` is PyPy 3.
+const NAMED_VERSION = /(?<![A-Za-z0-9])(pypy|py)(\d)(\d{1,2})?(t?)(?![0-9])/g;
+// A string with its versions taken out, and the newest plain or free-threaded version it names (a PyPy
+// version is of a flavour of its own, so it only keeps the shape).
+function stringShape(value, versions) {
+  const dotted = value.replace(EMBEDDED, (_, major, minor, free) => {
+    versions.push([Number(major), Number(minor)]);
+    return `version${free}`;
+  });
+  return dotted.replace(NAMED_VERSION, (_, kind, major, minor, free) => {
+    if (kind === 'py') versions.push(minor === undefined ? [Number(major)] : [Number(major), Number(minor)]);
+    return `${kind}version${free}`;
+  });
+}
+const embedsVersion = (value) => typeof value === 'string' && versionOf(value) === null && stringShape(value, []) !== value;
 // A row of `include`, or a value of an axis that is a map, without its versions: the runtime it stands
 // for, and the newest version it names.
 function shapeOf(entry) {
+  if (embedsVersion(entry)) {
+    const versions = [];
+    const shape = stringShape(entry, versions);
+    return { shape: canon(shape), newest: newestOf(versions) };
+  }
   if (!isMap(entry)) return { shape: canon(entry), newest: versionOf(entry) };
   const versions = [];
   const shape = Object.fromEntries(Object.entries(entry).map(([key, value]) => {
@@ -195,10 +221,7 @@ function shapeOf(entry) {
       return [key, `version ${flavourOf(value)}`];
     }
     if (typeof value !== 'string') return [key, value];
-    return [key, value.replace(EMBEDDED, (_, major, minor, free) => {
-      versions.push([Number(major), Number(minor)]);
-      return `version${free}`;
-    })];
+    return [key, stringShape(value, versions)];
   }));
   return { shape: canon(shape), newest: newestOf(versions) };
 }
@@ -242,7 +265,7 @@ function mayGo(row, before, after, floor) {
   if (axis !== null) {
     const [was, now] = [before.axes[axis[1]] ?? [], after.axes[axis[1]] ?? []];
     const value = JSON.parse(axis[2]);
-    if (isMap(value)) return rowMayGo(value, now, floor);
+    if (isMap(value) || embedsVersion(value)) return rowMayGo(value, now, floor);
     return versionMayGo(value, was, now, floor);
   }
   if (row.startsWith('include ')) {
