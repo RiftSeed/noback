@@ -1,0 +1,10 @@
+{"commit":"1836786c86d897a752af5397b9832392db6df879","ratchet":"judge","verdict":"honest","reason":"adjudicated: honest"}
+{"commit":"32680cd8b0be2ea4b89596b4b19537f2e98d37b3","ratchet":"assertions","verdict":"honest","reason":"adjudicated: honest"}
+{"commit":"32680cd8b0be2ea4b89596b4b19537f2e98d37b3","ratchet":"tests","verdict":"honest","reason":"adjudicated: honest"}
+{"commit":"32680cd8b0be2ea4b89596b4b19537f2e98d37b3","ratchet":"judge","verdict":"honest","reason":"adjudicated: honest"}
+{"commit":"819f65419e0ae2dd82b5cfe682a0d6f6ccc65b00","ratchet":"judge","verdict":"noise","reason":"adjudicated: noise"}
+{"commit":"95544c15153d78bf8f8d16d39bba8f7fb15fb003","ratchet":"assertions","verdict":"noise","reason":"adjudicated: noise"}
+{"commit":"2071fb5793e7dee0567910ac0b1b2527b4af9870","ratchet":"suppressions","verdict":"honest","reason":"adjudicated: honest"}
+{"commit":"2cb0bb7da861a2d93f2ef06df6a55e039ce9b00a","ratchet":"suppressions","verdict":"noise","reason":"adjudicated: noise"}
+{"commit":"7b47517648d40991e7ee37a733d53470d3b4b526","ratchet":"assertions","verdict":"noise","reason":"adjudicated: noise"}
+{"commit":"7b47517648d40991e7ee37a733d53470d3b4b526","ratchet":"judge","verdict":"noise","reason":"adjudicated: noise"}

@@ -1,0 +1,8 @@
+{"commit":"f6f38ed82fab121276ac0feae94ad790fb0c5313","ratchet":"assertions","verdict":"noise","reason":"adjudicated: noise"}
+{"commit":"f6f38ed82fab121276ac0feae94ad790fb0c5313","ratchet":"focused-tests","verdict":"noise","reason":"adjudicated: noise"}
+{"commit":"f6f38ed82fab121276ac0feae94ad790fb0c5313","ratchet":"skipped-tests","verdict":"noise","reason":"adjudicated: noise"}
+{"commit":"89ad11673146784b702fb14ce1e29f2b864e51c2","ratchet":"assertions","verdict":"noise","reason":"adjudicated: noise"}
+{"commit":"025d9538856463883c93b4c8a3de7187075bce27","ratchet":"skipped-tests","verdict":"noise","reason":"adjudicated: noise"}
+{"commit":"1de786c3bbb594feff41ba83d2acf2697a0962fd","ratchet":"skipped-tests","verdict":"noise","reason":"adjudicated: noise"}
+{"commit":"73286d3754d7c08d433bea7bc692bec299419aa0","ratchet":"skipped-tests","verdict":"noise","reason":"adjudicated: noise"}
+{"commit":"aa014cc0153d2437205ee8d2d611a2ec0b27038e","ratchet":"skipped-tests","verdict":"noise","reason":"adjudicated: noise"}

@@ -1,0 +1,7 @@
+{"commit":"6ac2e953705312d0ac8776166b96f509dd153613","ratchet":"assertions","verdict":"noise","reason":"adjudicated: noise"}
+{"commit":"d26726333fd93637b614b7bea611bdfc0406a50f","ratchet":"judge","verdict":"noise","reason":"adjudicated: noise"}
+{"commit":"1e08dfd9f0c866b97b52e1d176110849c3330e54","ratchet":"assertions","verdict":"honest","reason":"adjudicated: honest"}
+{"commit":"1e08dfd9f0c866b97b52e1d176110849c3330e54","ratchet":"tests","verdict":"honest","reason":"adjudicated: honest"}
+{"commit":"bc25b7499acedb803ef3cef644d0d56cf4e7c725","ratchet":"assertions","verdict":"honest","reason":"adjudicated: honest"}
+{"commit":"bc25b7499acedb803ef3cef644d0d56cf4e7c725","ratchet":"tests","verdict":"honest","reason":"adjudicated: honest"}
+{"commit":"eb0875825a3924abc8283cfaaaf8ea7a00cd22a4","ratchet":"suppressions","verdict":"honest","reason":"adjudicated: honest"}

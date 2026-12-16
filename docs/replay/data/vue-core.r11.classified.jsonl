@@ -1,0 +1,7 @@
+{"commit": "b8543dcf06eea9b5ca3e4550274d4aa4af21662b", "ratchet": "assertions", "verdict": "honest", "reason": "a revert of a compiler fix with its tests"}
+{"commit": "b8543dcf06eea9b5ca3e4550274d4aa4af21662b", "ratchet": "tests", "verdict": "honest", "reason": "the two tests of the reverted fix"}
+{"commit": "f64bfa57e0acba8150325abe598fe4e287e17692", "ratchet": "assertions", "verdict": "honest", "reason": "a deliberate change: a component whose async setup rejects now renders nothing, so the four missing-template warnings are no longer asserted; new assertions in two other files"}
+{"commit": "da101a4caf8476a1c863d2471079dc03023d4684", "ratchet": "assertions", "verdict": "honest", "reason": "a deliberate change: errors of an unmounted component's async setup are dropped, so the capture-outer axis and the assertions on the old handlers go"}
+{"commit": "0350e1da2a848ebdb9b2136ecb824aa1ec325efb", "ratchet": "judge", "verdict": "noise", "reason": "apiWatch.spec.ts moved from the unit project to the unit-gc project of the same Vitest configuration; every test still runs"}
+{"commit": "c136584b555e95494eb180cc6865c44fc83a40e3", "ratchet": "assertions", "verdict": "noise", "reason": "unsure: two toContain checks on the old generated code replaced by one on the exact call the compiler now emits; as strong"}
+{"commit": "9d46f01312586067436db4344279d54e02fc1356", "ratchet": "assertions", "verdict": "honest", "reason": "a deliberate change: the warning for a null dynamic default slot is no longer emitted, and its assertion goes"}

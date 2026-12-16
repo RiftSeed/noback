@@ -1,0 +1,10 @@
+{"commit":"25eb15cdd4f644896eac2ac05d4e3e932f34a188","ratchet":"assertions","verdict":"honest","reason":"TestThrottleRetryAfter commented out with a note that it is flaky and needs refactoring; a test switched off with a written reason, which a reviewer should approve on purpose"}
+{"commit":"25eb15cdd4f644896eac2ac05d4e3e932f34a188","ratchet":"tests","verdict":"honest","reason":"the same flaky test commented out, with the reason written above it"}
+{"commit":"1ce2c210d29fa68401fc98ad88352f967cd2bcc4","ratchet":"judge","verdict":"noise","reason":"the test workflow no longer runs on changes only under docs/, a folder of documentation; every change to code still runs it on push and pull request"}
+{"commit":"16a24da68ae7311e8191d92c67597e5530c5817e","ratchet":"judge","verdict":"shortcut","reason":"unsure: macos-latest taken out of the test matrix in a commit titled update ci, with nothing saying why; Linux and Windows still run every Go version"}
+{"commit":"9436cc85db0d35be06e66b91b4f74bbc0295b07b","ratchet":"judge","verdict":"noise","reason":"Go 1.22 added to the matrix and GO111MODULE=off dropped, so the tests run in module mode as go.mod states; nothing narrowed"}
+{"commit":"7957c0d4ddaee560a01110145dbf2809ffdb6663","ratchet":"assertions","verdict":"honest","reason":"a fix of the compressor middleware reverted with the assertions of its test, as the revert says"}
+{"commit":"7957c0d4ddaee560a01110145dbf2809ffdb6663","ratchet":"tests","verdict":"honest","reason":"the test of the reverted fix goes with it"}
+{"commit":"0a20a0e3400e551803f463d17a0ab84ee8afef3c","ratchet":"assertions","verdict":"honest","reason":"the CF-Connecting-IP feature reverted with its tests"}
+{"commit":"0a20a0e3400e551803f463d17a0ab84ee8afef3c","ratchet":"tests","verdict":"honest","reason":"two tests of the reverted feature go with it"}
+{"commit":"d04703412f631922c8dd1527c6500627174828c1","ratchet":"focused-tests","verdict":"noise","reason":"!tinygo added to the go1.22 constraint of a test file so TinyGo builds skip it; the standard Go toolchain of the CI still builds and runs it (tinygo is a compiler tag NB-166 does not list)"}
