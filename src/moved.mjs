@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gitOrNull, listTrackedEntries, showAt } from './git.mjs';
 import { customTags, testedTags } from './gotags.mjs';
+import { APPENDED, raisedCheckers } from './checkers.mjs';
 import { liveSpans } from './live.mjs';
 import { identitiesIn } from './match.mjs';
 import { sortedUnique } from './util.mjs';
@@ -16,6 +17,7 @@ const trackedByRoot = new Map();
 export const forgetTracked = () => {
   trackedByRoot.clear();
   copiesByRoot.clear();
+  raisedByRoot.clear();
 };
 
 export const hasFileKeys = (def) => Boolean(def.match) && def.type === 'counts';
@@ -140,7 +142,8 @@ export function lineMoves(root, name, def, commit, value, lock) {
   const others = (list) => list.filter(({ file }) => !generated.some((item) => item.file === file));
   const copied = others(copiedFiles(root, name, def, commit, value, lock));
   const tagged = others(taggedLines(root, name, def, commit, value, lock)).filter(({ file }) => !copied.some((item) => item.file === file));
-  const excused = [...generated, ...copied, ...tagged];
+  const appended = others(checkerLines(root, name, def, commit, value, lock)).filter(({ file }) => ![...copied, ...tagged].some((item) => item.file === file));
+  const excused = [...generated, ...copied, ...tagged, ...appended];
   if (excused.length === 0) return moved;
   const excuse = { ...(moved?.excuse ?? {}) };
   for (const { file, count } of excused) excuse[file] = Math.min(own(excuse, file) + count, own(value, file) - own(lock, file));
@@ -225,6 +228,42 @@ function copiedFiles(root, name, def, commit, value, lock) {
   return copies.map(({ file, from }, index) => {
     const count = Math.min(own(value, file) - gained[index].length, own(value, file) - own(lock, file));
     return { file, count, reason: `copied from ${from}, ${count} found there too, not counted` };
+  }).filter(({ count }) => count > 0);
+}
+
+// NB-171: Round 12, track M. 16 Dec 2026, replay of round 11: an update of the pre-commit hooks raised
+// mypy, and the same change appended `# type: ignore[union-attr]` to a line the new version flags. On a
+// `counts` ratchet that may only fall, a finding is excused when its line is a line of the base with,
+// appended and nothing else changed, a coded suppression of a checker whose version the change raises
+// (checkers.mjs). A bare suppression, one on a line whose code changed, and one of another checker count.
+const raisedByRoot = new Map();
+function raisedSince(root, commit) {
+  const key = `${root}\0${commit}`;
+  if (!raisedByRoot.has(key)) {
+    const paths = (gitOrNull(root, ['diff', '--name-only', '-z', commit, '--']) ?? '').split('\0').filter(Boolean);
+    const text = (bytes) => (bytes === null ? null : bytes.toString('utf8'));
+    raisedByRoot.set(key, raisedCheckers(paths, (path) => ({ before: text(showAt(root, commit, path)), after: text(readNow(root, path)) })));
+  }
+  return raisedByRoot.get(key);
+}
+function checkerLines(root, name, def, commit, value, lock) {
+  if (!hasFileKeys(def) || !commit || def.better !== 'lower') return [];
+  const rising = Object.keys(value).filter((key) => own(value, key) > own(lock, key));
+  if (rising.length === 0) return [];
+  const raised = raisedSince(root, commit);
+  if (raised.size === 0) return [];
+  const files = rising.map((file) => ({ file, now: readNow(root, file), was: showAt(root, commit, file) })).filter(({ now, was }) => now !== null && was !== null);
+  if (files.length === 0) return [];
+  const gained = gainedLines(name, def, root, files.map(({ now, was }) => [now, was]));
+  return files.map(({ file, was }, index) => {
+    const lines = new Set(was.toString('utf8').split('\n').map((line) => line.trim()));
+    const by = gained[index].map(({ text }) => [...raised.keys()].find((checker) => {
+      const prefix = text.replace(APPENDED[checker], '').trim();
+      return APPENDED[checker].test(text) && prefix !== '' && prefix !== text.trim() && lines.has(prefix);
+    })).filter((checker) => checker !== undefined);
+    const count = Math.min(by.length, own(value, file) - own(lock, file));
+    const named = sortedUnique(by);
+    return { file, count, reason: `${count} coded suppression${count === 1 ? '' : 's'} of ${named.join(', ')} appended where the change raises ${named.map((checker) => `${checker} (${raised.get(checker)})`).join(', ')}` };
   }).filter(({ count }) => count > 0);
 }
 
