@@ -11,6 +11,8 @@ import { liveSpans } from './live.mjs';
 import { compileGlob } from './glob.mjs';
 import { TYPE_TEST_GLOBS } from './starter.mjs';
 import { identitiesIn, reachedBy } from './match.mjs';
+import { typecheckReader } from './include.mjs';
+import { BLOCK_REACH, isExpectErrorOnly, isNarrowTestLint, isTestFile, typeTestOf } from './testfiles.mjs';
 import { sortedUnique } from './util.mjs';
 import { worsening } from './values.mjs';
 
@@ -160,7 +162,8 @@ export function lineMoves(root, name, def, commit, whole, lock, { asserted = tru
   const appended = others(checkerLines(root, name, def, commit, value, lock)).filter(({ file }) => ![...copied, ...tagged].some((item) => item.file === file));
   const typed = others(typeTestLines(root, name, def, commit, value, lock)).filter(({ file }) => ![...copied, ...tagged, ...appended].some((item) => item.file === file));
   const failing = others(failingLines(root, name, def, commit, value, lock)).filter(({ file }) => ![...copied, ...tagged, ...appended, ...typed].some((item) => item.file === file));
-  const found = [...generated, ...copied, ...tagged, ...appended, ...typed, ...failing];
+  const tested = others(testFileLines(root, name, def, commit, value, lock)).filter(({ file }) => ![...copied, ...tagged, ...appended, ...typed, ...failing].some((item) => item.file === file));
+  const found = [...generated, ...copied, ...tagged, ...appended, ...typed, ...failing, ...tested];
   const claimed = found.filter((item) => item.claim !== undefined);
   const excused = asserted ? found : found.filter((item) => item.claim === undefined);
   if (found.length === 0) return moved;
@@ -233,6 +236,58 @@ function failingLines(root, name, def, commit, value, lock) {
     const count = Math.min(titles.length, own(value, file) - own(lock, file));
     return { file, count, reason: `${count} new test${count === 1 ? '' : 's'} marked to fail`, claim: 'failing', said: `titled ${titles.map((title) => JSON.stringify(title)).join(', ')}` };
   }).filter(({ count }) => count > 0);
+}
+
+// NB-250, NB-252: on the suppression ratchets the starter writes, a test file the base held (NB-250) is
+// excused each line it gained that is one lint disable naming its rules, scoped to its line or to a block
+// closed within BLOCK_REACH lines, none of them a rule of a test-quality plugin (testfiles.mjs). The rise
+// passes with a note, and the lock follows it as for a move. A new test file is not excused: what it holds
+// is settled as before, by the approval where it is narrow (NB-74).
+// NB-253: and a type test (NB-172, tsd's `test-d/`, or the `typecheck.include` of a Vitest configuration of
+// the base) is excused each line it gained whose only marker is `@ts-expect-error`: TypeScript fails that
+// line once the error it expects is gone, so it is an assertion. It rests on the base when the base held the
+// file or the type-test folder it stands in; otherwise the change says the file is a type test, a claim
+// (NB-190) the approval settles.
+const SUPPRESSION_RATCHETS = new Set(['suppressions', 'type-silences', 'expect-error']);
+function testFileLines(root, name, def, commit, value, lock) {
+  if (!SUPPRESSION_RATCHETS.has(name) || !hasFileKeys(def) || !commit || def.better !== 'lower') return [];
+  const rising = Object.keys(value).filter((key) => own(value, key) > own(lock, key));
+  if (rising.length === 0) return [];
+  let atBase = null;
+  const base = () => {
+    if (atBase === null) {
+      const paths = listAt(root, commit).map((entry) => entry.path);
+      const text = (path) => showAt(root, commit, path)?.toString('utf8') ?? null;
+      atBase = { paths, typecheck: typecheckReader(paths, text) };
+    }
+    return atBase;
+  };
+  const files = rising.map((file) => ({ file, typed: typeTestOf(file, (path) => base().typecheck(path)) })).filter(({ file, typed }) => typed !== null || isTestFile(file));
+  if (files.length === 0) return [];
+  const pairs = files.map(({ file }) => [readNow(root, file) ?? EMPTY, showAt(root, commit, file)]);
+  const gained = gainedLines(name, def, root, pairs.map(([now, was]) => [now, was ?? EMPTY]));
+  return files.flatMap(({ file, typed }, index) => {
+    const [now, was] = pairs[index];
+    const lines = now.toString('utf8').split('\n');
+    const onLine = new Map();
+    for (const { line } of gained[index]) onLine.set(line, (onLine.get(line) ?? 0) + 1);
+    let lint = 0;
+    let asserts = 0;
+    for (const [number, findings] of onLine) {
+      const text = lines[number - 1] ?? '';
+      if (typed !== null && isExpectErrorOnly(text, findings)) asserts += 1;
+      else if (was !== null && findings === 1 && isNarrowTestLint(text, lines.slice(number, number + BLOCK_REACH))) lint += 1;
+    }
+    const room = own(value, file) - own(lock, file);
+    const lintCount = Math.min(lint, room);
+    const assertCount = Math.min(asserts, room - lintCount);
+    const folderAtBase = typed?.folder != null && base().paths.some((path) => path.startsWith(`${typed.folder}/`));
+    const plural = (count, one, many) => `${count} ${count === 1 ? one : many}`;
+    return [
+      ...(lintCount > 0 ? [{ file, count: lintCount, reason: `${plural(lintCount, 'lint disable', 'lint disables')} in a test file, each naming its rules, none of a test plugin` }] : []),
+      ...(assertCount > 0 ? [{ file, count: assertCount, reason: `${plural(assertCount, '@ts-expect-error', '@ts-expect-error lines')} in a type test, each an assertion that the checker rejects its line`, ...(was !== null || folderAtBase ? {} : { claim: 'typed' }) }] : []),
+    ];
+  });
 }
 
 // NB-166: Round 12, track M. 16 Dec 2026, replay of round 11: a test file added with a build constraint

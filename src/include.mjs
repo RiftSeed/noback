@@ -191,6 +191,54 @@ function vitestInclude(text) {
   }
 }
 
+// NB-253: Round 15, track T. 16 Dec 2026: the type tests of a Vitest or Vite configuration, `test.typecheck`:
+// the matcher of its `include` written as data, Vitest's default (`*.test-d.*`, `*.spec-d.*`) when the
+// block names none, and null where there is no such block or the reader is unsure.
+const TYPECHECK_DEFAULT = ['**/*.{test,spec}-d.?(c|m)[jt]s?(x)'];
+function typecheckInclude(text) {
+  const tokens = text === null ? null : scriptTokens(text);
+  if (tokens === null) return null;
+  try {
+    const at = exportedObject(tokens);
+    if (at === null) return null;
+    const top = objectKeys(tokens, at);
+    if (['root', 'dir'].some((key) => top.has(key)) || !top.has('test')) return null;
+    const [start] = top.get('test');
+    if (tokens[start]?.text !== '{') return null;
+    const test = objectKeys(tokens, start);
+    if (['root', 'dir', 'projects', 'workspace'].some((key) => test.has(key)) || !test.has('typecheck')) return null;
+    const [block] = test.get('typecheck');
+    if (tokens[block]?.text !== '{') return null;
+    const typecheck = objectKeys(tokens, block);
+    return globsMatcher(typecheck.has('include') ? literalAt(tokens, typecheck.get('include')) : TYPECHECK_DEFAULT);
+  } catch (error) {
+    if (isUnsure(error)) return null;
+    throw error;
+  }
+}
+
+// Whether a path is a type test of the Vitest configuration of its directory, or of the nearest one above it.
+export function typecheckReader(paths, read) {
+  const configs = new Map();
+  for (const path of paths) {
+    const name = posix.basename(path);
+    if (!VITEST.test(name) && !VITE.test(name)) continue;
+    const dir = posix.dirname(path) === '.' ? '' : posix.dirname(path);
+    if (configs.has(dir) && VITE.test(name)) continue;
+    configs.set(dir, path);
+  }
+  const matchers = new Map([...configs].map(([dir, path]) => [dir, typecheckInclude(read(path))]));
+  return (path) => {
+    for (let dir = posix.dirname(path) === '.' ? '' : posix.dirname(path); ; dir = posix.dirname(dir) === '.' ? '' : posix.dirname(dir)) {
+      if (matchers.has(dir)) {
+        const matcher = matchers.get(dir);
+        return matcher !== null && matcher(dir === '' ? path : path.slice(dir.length + 1));
+      }
+      if (dir === '') return false;
+    }
+  };
+}
+
 // A Jest configuration as data (an object): the matcher of its testMatch or testRegex, null where the
 // default holds, UNREAD where the reader is unsure.
 function jestMatcher(config) {
