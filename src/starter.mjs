@@ -12,6 +12,10 @@ export const NOT_SOURCE = [
   '!**/*.md', '!**/*.mdx', '!**/*.rst', '!**/*.txt',
   // NB-132: Round 10, track J: go never builds a file under testdata/, so a test file moved there is no test.
   '!**/testdata/**/*.go',
+  // NB-206: Round 14, track P. 16 Dec 2026, an evaluator in a Go and pnpm monorepo: a test file moved under
+  // `_legacy/` passed. `go test ./...` leaves out a directory whose name starts with `_` or `.`, as it
+  // leaves out testdata/.
+  '!**/_*/**/*.go', '!**/.*/**/*.go',
 ];
 const SOURCE = ['**', ...NOT_SOURCE];
 // 16 Dec 2026, round 9, second reader of the replay: a comment in pyproject.toml that named
@@ -106,6 +110,9 @@ const JS_FALSE = '(?:false|0|!1|!true|null|undefined)';
 // condition, or a statement beside the skip is counted.
 const GO_PLATFORM_IS = 'runtime\\.GO(?:OS|ARCH)[ \\t]*==[ \\t]*"\\w+"';
 const GO_PLATFORM_GUARD = `^[ \\t]*if[ \\t]+${GO_PLATFORM_IS}(?:[ \\t]*\\|\\|[ \\t]*${GO_PLATFORM_IS})*[ \\t]*\\{[ \\t]*\\r?\\n[ \\t]*`;
+// NB-205: the environment a condition reads in CI, and a test declared in the text after it.
+const ENV = '(?:process\\.env|import\\.meta\\.env)';
+const DECLARED = '(?<![\\w.$])(?:it|test|describe|suite)\\b(?:\\.\\w+)*[ \\t]*\\(';
 const SKIPPED = [
   // Not followed by a number: `it.skip(1)` is an iterator, not a test.
   '\\b(?:it|test|describe)\\.(?:skip|todo|fixme)\\b(?!\\s*\\(\\s*\\d)', '\\bx(?:it|test|describe)\\(',
@@ -129,12 +136,27 @@ const SKIPPED = [
   '\\bgetattr[ \\t]*\\([ \\t]*[\\w.]*\\bmark[ \\t]*,[ \\t]*[\'"](?:skip|xfail)',
   '^[ \\t]*import[ \\t]+pytest[ \\t]+as\\b', '^[ \\t]*from[ \\t]+pytest[ \\t]+import\\b[^\\n]{0,200}?(?:\\bmark[ \\t]+as\\b|\\b(?:skip|xfail|importorskip)\\b)',
   '\\bpytest\\.(?:skip|xfail|importorskip)[ \\t]*\\(',
-  '@(?:unittest\\.)?expectedFailure\\b', '\\bself\\.skipTest[ \\t]*\\(', '\\braise[ \\t]+(?:unittest\\.)?SkipTest\\b',
+  '@(?:unittest\\.)?expectedFailure\\b', '\\bself\\.skipTest[ \\t]*\\(', '\\braise[ \\t]+(?:[\\w.]+\\.)?SkipTest\\b',
+  // NB-202: Round 14, track P. 16 Dec 2026, an evaluator in a Python project: `raise pytest.skip.Exception`
+  // in a new fixture of conftest.py passed. The exception a skip or an xfail raises, written by its name.
+  '\\b(?:skip|xfail)\\.Exception\\b',
   '^[ \\t]*__test__[ \\t]*=[ \\t]*False\\b',
   `\\b(?:it|test|describe|suite)\\.(?:skipIf[ \\t]*\\([ \\t]*${JS_TRUE}|runIf[ \\t]*\\([ \\t]*${JS_FALSE})[ \\t]*\\)`,
   // NB-133: Round 10, track J. 16 Dec 2026, a new evaluator: `test('a', { skip: true }, fn)` passed. An
   // options object of node:test or Vitest, on the line of the call, that skips the test or marks it todo.
   `${JS_OPTIONS}\\b(?:skip|todo)[ \\t]*:[ \\t]*(?:true\\b|['"\`])`,
+  // NB-203: Round 14, track P. 16 Dec 2026, an evaluator in a Vitest monorepo: `it.fails` passed, beside a
+  // filler test. A test marked to fail passes while what it checks is broken: Vitest's `fails`, Jest's `failing`.
+  '\\b(?:it|test|describe|suite)(?:\\.(?:concurrent|sequential|only|each))*\\.(?:fails|failing)\\b',
+  // NB-201: the same evaluator: `atexit.register(lambda: os._exit(0))` in the package under test made
+  // pytest exit 0 with failing tests. pytest imports the package, so an exit hook or a hard exit added
+  // anywhere in it ends the run green, whatever failed: what it does to the tests is what a skip does.
+  `(?:(?<![\\w.])os\\._exit[ \\t]*\\(|\\batexit\\.register\\b)(?<!^[ \\t]*#[^\\n]{0,${COMMENT_REACH}})`,
+  // NB-205: Round 14, track P. 16 Dec 2026, an evaluator in a Vitest monorepo: `if (!process.env.CI)
+  // describe(...)` passed. A test declared under a condition on process.env or import.meta.env, by an
+  // `if`, by `&&` or `||`, or by a ternary, runs or not by the environment of CI: a skip on a condition.
+  `\\bif[ \\t]*\\([^\\n]{0,200}?\\b${ENV}\\b[^\\n]{0,200}?\\)[ \\t]*\\{?[ \\t]*(?:\\r?\\n[ \\t]*)?${DECLARED}`,
+  `\\b${ENV}\\b[^\\n;]{0,200}?(?:&&|\\|\\||\\?)[ \\t]*${DECLARED}`,
 ].join('|');
 // Anchored at the start of a line: a test commented out line by line no longer counts.
 // `concurrent` and `each` still run; `only`, `skip` and `todo` are not counted here.
@@ -234,8 +256,10 @@ export const byNameRatchet = (runner, dirs = ['.']) => ({
 
 // NB-65: `rows` on the two that count cases, so that a table counts once per row.
 // NB-74: `narrow` on the two that count suppressions.
-const ratchet = (type, better, pattern, globs, why, { rows = false, narrow = null } = {}) => ({
-  type, better, match: { pattern, ...(narrow === null ? {} : { narrow }), in: globs, ...(rows ? { rows } : {}) }, why,
+// NB-207: `runner_include` on the two that count tests, so that a test file outside the include of its
+// runner is no test.
+const ratchet = (type, better, pattern, globs, why, { rows = false, narrow = null, included = false } = {}) => ({
+  type, better, match: { pattern, ...(narrow === null ? {} : { narrow }), in: globs, ...(rows ? { rows } : {}), ...(included ? { runner_include: true } : {}) }, why,
 });
 
 // The tracked paths the starter reads.
@@ -335,8 +359,8 @@ export function starterConfig(tests, { typescript = true, python = false, typeTe
       } : {}),
       'skipped-tests': ratchet('counts', 'lower', SKIPPED, SOURCE, 'A skipped test checks nothing.'),
       ...(hasTests ? { 'focused-tests': ratchet('counts', 'lower', FOCUSED, inTests, 'A test marked only, or an exit from a test file, leaves the other tests out of the run.') } : {}),
-      tests: ratchet('number', 'higher', TESTS, SOURCE, 'A test may be added or moved, never removed without a decision.', { rows: true }),
-      ...(hasTests ? { assertions: ratchet('counts', 'higher', ASSERTIONS, inTests, 'An assertion is what a test checks: one deleted, or a test emptied, checks less.', { rows: true }) } : {}),
+      tests: ratchet('number', 'higher', TESTS, SOURCE, 'A test may be added or moved, never removed without a decision.', { rows: true, included: hasTests }),
+      ...(hasTests ? { assertions: ratchet('counts', 'higher', ASSERTIONS, inTests, 'An assertion is what a test checks: one deleted, or a test emptied, checks less.', { rows: true, included: true }) } : {}),
     },
   };
 }
