@@ -5,6 +5,7 @@ import { CONFIG_FILE, DEVIATIONS_DIR, LOCK_FILE, approversPath, emptyLock, judge
 import { onlyCommentsChanged } from './comments.mjs';
 import { judgedPart, TEST_STEPS } from './sections.mjs';
 import { actionBumps, addedNotes, floorOf, stricterNotes } from './stricter.mjs';
+import { goFloorOf, nodeFloorOf } from './floors.mjs';
 import { NO_RENAMES, renamesSince } from './renames.mjs';
 import { toxEnvs } from './tox.mjs';
 import { isTestConfig, isViteConfig, isVitestConfig, NO_TEST_PART, testPart } from './testblock.mjs';
@@ -404,7 +405,7 @@ function stricterOf(root, base, { path, bytes }, baseRead, sections, renames = (
     if (moved !== null) return { stricter: [moved], added: false };
   }
   const why = [];
-  const stricter = stricterNotes(path, before, after, sections, { ...baseRead(), renames: renames(), why, projectFloor: () => projectFloor(root, base) });
+  const stricter = stricterNotes(path, before, after, sections, { ...baseRead(), renames: renames(), why, projectFloor: () => projectFloor(root, base), goFloor: () => runtimeFloor(root, base, 'go').after });
   return { stricter, added: false, ...(stricter === null && why.length > 0 ? { why } : {}) };
 }
 
@@ -471,6 +472,21 @@ function projectFloor(root, base) {
   return { before: floorAt((path) => textOrNull(showAt(root, base.commit, path))), after: floorAt(readText) };
 }
 
+// NB-178: the support floor of a runtime at the base and in the change: go.mod for Go, `engines.node` of
+// package.json for Node, and the floor of NB-145 for Python, each from the root.
+function runtimeFloor(root, base, kind) {
+  if (kind === 'python') return projectFloor(root, base);
+  const [file, floorIn] = kind === 'go' ? ['go.mod', goFloorOf] : kind === 'node' ? ['package.json', nodeFloorOf] : [null, null];
+  if (file === null) return { before: null, after: null };
+  let after = null;
+  try {
+    after = readFileSync(join(root, file), 'utf8');
+  } catch {
+    after = null;
+  }
+  return { before: floorIn(textOrNull(showAt(root, base.commit, file))), after: floorIn(after) };
+}
+
 // NB-114: where a configuration named by a test step stands: judged at the base, there and not
 // judged, added by the change (and whether it includes nothing), or missing.
 function configContext(root, base, baseRead) {
@@ -489,6 +505,7 @@ function configContext(root, base, baseRead) {
       return text === null ? null : toxEnvs(text);
     },
     floor: () => projectFloor(root, base),
+    runtimeFloor: (kind) => runtimeFloor(root, base, kind),
     // NB-167: the tags the build constraints of the .go files name, at the base and in the change.
     goTags: () => {
       tags ??= { before: constraintTags(root, base.commit), after: constraintTags(root) };
