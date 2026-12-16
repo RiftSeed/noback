@@ -16,7 +16,11 @@ const GAP = '   ';
 export const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
 
 // NB-50
-export const moveText = (move, escape) => `moved: ${move.count} from ${escape(move.from)} to ${escape(move.to)}`;
+// NB-222, NB-224: a test held by name that moved is named by its old id and its new one.
+const TEST_MOVE = { 'same-body': 'moved, same body', 'table-row': 'moved, a row of a table' };
+export const moveText = (move, escape) => (Object.hasOwn(TEST_MOVE, move.kind ?? '')
+  ? `${TEST_MOVE[move.kind]}: ${escape(move.from)} → ${escape(move.to)}`
+  : `moved: ${move.count} from ${escape(move.from)} to ${escape(move.to)}`);
 // NB-166, NB-169: a rise excused by what the file is: a build constraint a test step passes, a generated file.
 export const excusedText = (item, escape) => `${escape(item.file)}: ${escape(item.reason)}`;
 

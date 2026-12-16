@@ -36,7 +36,7 @@ test('NB-40 messages: an unknown command and an unknown ratchet list the valid o
   const repo = numberRepo();
   const command = cli(repo, ['chekc']);
   assert.equal(command.status, 2);
-  assert.match(command.stderr, /unknown command "chekc" \(commands: check, tighten, init, deviate, merge-lock; see noback --help\)/);
+  assert.match(command.stderr, /unknown command "chekc" \(commands: check, tighten, init, deviate, merge-lock, list-tests; see noback --help\)/);
   const name = cli(repo, ['deviate', 'm', '--why', 'a reason long enough']);
   assert.equal(name.status, 2);
   assert.match(name.stderr, /unknown ratchet "m" \(ratchets: n\)/);

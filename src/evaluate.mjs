@@ -10,6 +10,7 @@ import { uncountedTests } from './uncounted.mjs';
 import { matchAtCommit } from './match.mjs';
 import { globsOf, measureDetailed } from './measure.mjs';
 import { firstGained, goneKeys, hasFileKeys, lineMoves, lostLines } from './moved.mjs';
+import { testMoves } from './testmoves.mjs';
 import { hasNarrow, isNarrowSlip, settleNarrow } from './narrow.mjs';
 import { assertUnchanged, trackedState } from './tree.mjs';
 import { cmp } from './util.mjs';
@@ -24,7 +25,8 @@ export function evaluateRatchet(root, name, def, lockRaw, settled = [], commit =
   const { value: measured, notSearched, linkedDirectories, idleGlobs } = measureDetailed(name, def, root, settled, { lockRaw, before: commit });
   const fileKeys = hasFileKeys(def);
   const gone = goneKeys(fileKeys, lock, root);
-  const lines = fileKeys ? lineMoves(root, name, def, commit, measured, lock, { asserted }) : null;
+  // NB-222: on a set of tests held by name, the tests that moved, read against `commit` too.
+  const lines = fileKeys ? lineMoves(root, name, def, commit, measured, lock, { asserted }) : testMoves(root, def, commit, measured, lock);
   const worse = worsening(def.type, def.better, measured, lock, gone, lines?.excuse ?? null);
   const changed = difference(def.type, measured, lock);
   return {
@@ -335,6 +337,8 @@ function followsMoves(working, ratchet) {
   const entry = lockEntry(working.lock, ratchet.name);
   if (entry === undefined || checkValue(ratchet.type, entry) !== null) return false;
   const lock = normalizeValue(ratchet.type, entry, ratchet.name);
+  // NB-222: a test that moved leaves the lock under its old id and enters it under the new one.
+  if (ratchet.type === 'set') return ratchet.moves.every(({ from, to }) => !lock.includes(from) && lock.includes(to));
   return ratchet.moves.every(({ from, to }) => [from, to].every((key) => ownCount(lock, key) === ownCount(ratchet.measured, key)))
     && (ratchet.excused ?? []).every(({ file }) => ownCount(lock, file) === ownCount(ratchet.measured, file));
 }

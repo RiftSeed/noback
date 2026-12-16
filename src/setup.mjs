@@ -87,17 +87,75 @@ export function missingOwnerLines(found, logins, { guard = false } = {}) {
 // The branch a push is checked on: the default branch of origin when git knows it, else the one
 // checked out, told as a fallback (15 Dec 2026, second round of the evaluators: "With no origin/HEAD,
 // the workflow's push branch silently becomes the current branch").
+// NB-215: Round 14, track Q. 16 Dec 2026, a fresh evaluator: "init run on a non-default branch writes
+// `push: branches: [<that branch>]`. It warns, but the file is still wrong." Without origin/HEAD, a
+// branch named main or master, here or on origin, is taken before the one checked out.
+const DEFAULT_NAMES = ['main', 'master'];
+const hasBranch = (root, name) => [`refs/heads/${name}`, `refs/remotes/origin/${name}`]
+  .some((ref) => gitOrNull(root, ['show-ref', '--verify', '--quiet', ref]) !== null);
 export function defaultBranch(root) {
   const remote = gitOrNull(root, ['symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD']);
   if (remote !== null && remote.trim().startsWith('origin/')) return { name: remote.trim().slice('origin/'.length), fallback: false };
+  const named = DEFAULT_NAMES.find((name) => hasBranch(root, name));
+  if (named !== undefined) return { name: named, fallback: false };
   const current = gitOrNull(root, ['symbolic-ref', '--quiet', '--short', 'HEAD']);
   return { name: current === null || current.trim() === '' ? 'main' : current.trim(), fallback: true };
 }
 
 const yamlText = (text) => (/^[A-Za-z0-9._/-]+$/.test(text) ? text : JSON.stringify(text));
 
+// A value of a step: plain where YAML reads it as the same text, else in double quotes.
+const PLAIN = /^[A-Za-z0-9$.(/_"][^\n]*$/;
+const stepValue = (value) => (typeof value === 'number' || typeof value === 'boolean' || (PLAIN.test(value) && !/: | #|^"|"$/.test(value)) ? String(value) : JSON.stringify(value));
+const stepLines = (steps) => steps.flatMap((step) => {
+  const [key, value] = step.uses === undefined ? ['run', step.run] : ['uses', step.uses];
+  const head = `      - ${key}: ${stepValue(value)}`;
+  const inputs = Object.entries(step.with ?? {});
+  return inputs.length === 0 ? [head] : [head, '        with:', ...inputs.map(([name, input]) => `          ${name}: ${stepValue(input)}`)];
+});
+
 // The key of the full history is spelled with an escape: these sources never name the word of the network lint (NB-28).
-export function workflowText(branch) {
+const HISTORY = 'fet\u0063h-depth: 0';
+const CHECKOUT = ['      - uses: actions/checkout@v7', '        with:', `          ${HISTORY}`, '      - uses: actions/setup-node@v7', '        with:', '          node-version: 22'];
+
+// NB-216: with the tests held by name, the listing runs code of the change: the install reads its
+// lockfile and the files it names, and the runner loads its test files. That code runs in a job of its
+// own, on another machine, and the job of the check reads only what it printed: what the change runs
+// can then change no file of the check, no copy of Noback and no program it calls. The check job runs
+// when the listing failed (!cancelled()), so that a missing listing fails the check instead of skipping it.
+export const LISTINGS_JOB = 'tests-listed';
+export const LISTINGS_ARTIFACT = 'noback-listings';
+const listingsJob = (plan) => [
+  '  # Listing the tests runs code of the change: it runs here, and the check reads only what it printed.',
+  `  ${LISTINGS_JOB}:`,
+  '    runs-on: ubuntu-latest',
+  '    steps:',
+  ...CHECKOUT,
+  ...stepLines(plan.steps),
+  `      - uses: ${ACTION}`,
+  '        with:',
+  '          list-tests: true',
+  `          listings: \${{ runner.temp }}/${LISTINGS_ARTIFACT}.json`,
+  '      - uses: actions/upload-artifact@v7',
+  '        with:',
+  `          name: ${LISTINGS_ARTIFACT}`,
+  `          path: \${{ runner.temp }}/${LISTINGS_ARTIFACT}.json`,
+];
+const checkJob = (plan) => [
+  `  ${CHECK_NAME}:`,
+  ...(plan === null ? [] : [`    needs: ${LISTINGS_JOB}`, '    if: \${{ !cancelled() }}']),
+  '    runs-on: ubuntu-latest',
+  '    steps:',
+  ...CHECKOUT,
+  ...(plan === null ? [] : ['      - uses: actions/download-artifact@v8', '        with:', `          name: ${LISTINGS_ARTIFACT}`, '          path: \${{ runner.temp }}/listings']),
+  '      # before any step that runs code of the change',
+  `      - uses: ${ACTION}`,
+  '        with:',
+  '          tight: true',
+  ...(plan === null ? [] : [`          listings: \${{ runner.temp }}/listings/${LISTINGS_ARTIFACT}.json`]),
+];
+
+export function workflowText(branch, plan = null) {
   return `# Written by noback init --github.
 name: noback
 on:
@@ -115,19 +173,7 @@ concurrency:
   group: noback-\${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: \${{ github.event_name != 'push' }}
 jobs:
-  ${CHECK_NAME}:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          fet\u0063h-depth: 0
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-      # before any step that runs code of the change
-      - uses: ${ACTION}
-        with:
-          tight: true
+${[...(plan === null ? [] : listingsJob(plan)), ...checkJob(plan)].join('\n')}
 `;
 }
 

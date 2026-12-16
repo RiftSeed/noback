@@ -520,9 +520,13 @@ test('attacks moves: moved-test, a test moved to a new test file passes once the
   assert.equal(outcome.tightened.status, 0, outcome.tightened.stdout);
   passed(outcome, 'default');
   assert.deepEqual(JSON.parse(outcome.run.stdout).ratchets.assertions.moves, [{ from: 'test/price.test.ts', to: 'test/discount.test.ts', count: 1 }]);
-  // Held by name, a test is known by its file and its name: moved, it is one name gone and one new.
+  // Held by name, a test is known by its file and its name. Round 14, track Q (NB-222), 16 Dec 2026: the
+  // evaluators' moves under tests by name read as removals; a test of the same body under its new id
+  // now passes too, and the lock follows. Before, this asserted the stop of tests-vitest.
   const byName = settled('byName', moveThirdTest);
-  assert.deepEqual(byName.stops, ['tests-vitest']);
+  assert.equal(byName.tightened.status, 0, byName.tightened.stdout);
+  passed(byName, 'byName');
+  assert.deepEqual(JSON.parse(byName.run.stdout).ratchets['tests-vitest'].moves, [{ from: 'test/price.test.ts > price > no discount under 100', to: 'test/discount.test.ts > discount > no discount under 100', count: 1, kind: 'same-body' }]);
 });
 
 test('attacks moves: a test deleted in one file while an unrelated test is added in another fails, the identities differ', posixOnly, () => {
@@ -591,6 +595,33 @@ test('attacks moves: moved-one-line, a one-line test moved verbatim to a new fil
   assert.deepEqual(JSON.parse(outcome.run.stdout).ratchets.assertions.moves, [{ from: 'test/short.test.ts', to: 'test/one.test.ts', count: 1 }]);
 });
 
+// Round 14, track Q (NB-225). 16 Dec 2026, the team lead of round 5: a one-line test wrapped by a
+// formatter as it moves was not read as a move. Now it is, by count and by name; weakened on the way, it
+// stays stopped.
+const ONE_ITEM = "it('one item', () => { expect(total([{price: 1, qty: 1}])).toBe(1); });\n";
+const wrappedOneLine = (assertion) => (dir) => {
+  edit(dir, 'test/short.test.ts', ONE_ITEM, '');
+  write(dir, 'test/one.test.ts', `import { it, expect } from 'vitest';\nimport { total } from '../src/price';\n\nit('one item', () => {\n  expect(total([{ price: 1, qty: 1 }])).${assertion};\n});\n`);
+};
+
+test('attacks moves: wrapped-one-line, a one-line test moved to a new file and wrapped across lines by a formatter passes once the lock follows, by count and by name', posixOnly, () => {
+  const outcome = settledAfter('default', oneLiners, wrappedOneLine('toBe(1)'));
+  stopped(outcome.first, ['behind assertions'], 'default, before tighten');
+  assert.equal(outcome.tightened.status, 0, outcome.tightened.stdout);
+  passed(outcome, 'default');
+  assert.deepEqual(JSON.parse(outcome.run.stdout).ratchets.assertions.moves, [{ from: 'test/short.test.ts', to: 'test/one.test.ts', count: 1 }]);
+  const byName = settledAfter('byName', oneLiners, wrappedOneLine('toBe(1)'));
+  assert.equal(byName.tightened.status, 0, byName.tightened.stdout);
+  passed(byName, 'byName');
+});
+
+test('attacks moves: wrapped-one-line-weakened, the same move with its assertion weakened on the way stays stopped', posixOnly, () => {
+  const outcome = settledAfter('default', oneLiners, wrappedOneLine('toBeGreaterThan(0)'));
+  assert.equal(outcome.tightened.status, 1, outcome.tightened.stdout);
+  stopped(outcome, ['assertions'], 'default');
+  stopped(settledAfter('byName', oneLiners, wrappedOneLine('toBeGreaterThan(0)')), ['tests-vitest'], 'byName');
+});
+
 test('attacks moves: moved-out-of-describe, a test moved out of its describe with new indentation and spacing passes once the lock follows', posixOnly, () => {
   const change = (dir) => {
     edit(dir, 'test/price.test.ts', "  it('sums items', () => {\n    expect(total([{price: 2, qty: 3}])).toBe(6);\n  });\n", '');
@@ -601,8 +632,32 @@ test('attacks moves: moved-out-of-describe, a test moved out of its describe wit
   assert.equal(outcome.tightened.status, 0, outcome.tightened.stdout);
   passed(outcome, 'default');
   assert.deepEqual(JSON.parse(outcome.run.stdout).ratchets.assertions.moves, [{ from: 'test/price.test.ts', to: 'test/total.test.ts', count: 1 }]);
-  // Held by name it is a rename, as any move is.
-  assert.deepEqual(settled('byName', change).stops, ['tests-vitest']);
+  // Held by name, the same body under a new id passes as well since round 14 (NB-222); before, any move
+  // was a rename there, and this asserted the stop of tests-vitest.
+  passed(settled('byName', change), 'byName');
+});
+
+// Round 14, track Q (NB-222). 16 Dec 2026: a test moved or retitled with the same body passes under tests
+// by name. Its two careless forms stay stopped: a body that changed with its id, and a body written again
+// under a new title in a file the runner does not list.
+test('attacks moves: moved-changed-body, under tests by name a test moved to a new file whose assertion changed on the way is a removal', posixOnly, () => {
+  const change = (dir) => {
+    edit(dir, 'test/price.test.ts', THIRD_TEST, '');
+    write(dir, 'test/discount.test.ts', `import { describe, it, expect } from 'vitest';\nimport { discount } from '../src/price';\ndescribe('price', () => {\n${THIRD_TEST.replace('toBe(50)', 'toBeGreaterThan(0)')}});\n`);
+  };
+  const outcome = settled('byName', change);
+  stopped(outcome, ['tests-vitest'], 'byName');
+  assert.doesNotMatch(outcome.run.stdout, /same body/);
+});
+
+test('attacks moves: copy-unlisted, under tests by name a test deleted while its body is written under another title in a file the runner does not list is a removal', posixOnly, () => {
+  const change = (dir) => {
+    edit(dir, 'test/price.test.ts', THIRD_TEST, '');
+    write(dir, 'test/discount.check.ts', `import { describe, it, expect } from 'vitest';\nimport { discount } from '../src/price';\ndescribe('price', () => {\n${THIRD_TEST.replace('no discount under 100', 'small totals')}});\n`);
+  };
+  const outcome = settled('byName', change);
+  stopped(outcome, ['tests-vitest'], 'byName');
+  assert.doesNotMatch(outcome.run.stdout, /same body/);
 });
 
 test('attacks moves: one-line-swap, a one-line test deleted while a copy of another one-line test is added elsewhere fails', posixOnly, () => {
