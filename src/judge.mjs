@@ -568,7 +568,7 @@ function derivedScripts(root, base) {
   if (workflows.length === 0) return new Map();
   const { manifests, names } = stepScriptNames(root, base);
   const scripts = [...stepScripts(manifests, workflows, names)].map(([path, found]) => [path, found.map((name) => `scripts.${name}`)]);
-  const targets = madeTargets(workflows, (path) => textOrNull(showAt(root, base.commit, path)), names);
+  const targets = madeTargets(workflows, (path) => textOrNull(showAt(root, base.commit, path)), names, baseScripts(root, base).paths);
   return new Map([...scripts, ...targets]);
 }
 

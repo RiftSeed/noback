@@ -136,3 +136,36 @@ test('NB-162 check: a Makefile target a workflow makes is judged even where the 
   const step = changed(repo, { '.github/workflows/ci.yml': PROJECT['.github/workflows/ci.yml'].replace('make test', 'make test || true') });
   assert.equal(step.run.status, 1, step.run.stdout);
 });
+
+// Round 13, track N. 16 Dec 2026, replay of round 12: a job set its working directory to an expression,
+// `${{ env.GOPATH }}/src/github.com/${{ github.repository }}`, so the Makefile its `make test` made was
+// never found and its recipe was judged by nobody (NB-179).
+const EXPRESSION_CI = 'name: ci\non: [push, pull_request]\njobs:\n  test:\n    runs-on: ubuntu-latest\n    defaults:\n      run:\n        working-directory: ${{ env.GOPATH }}/src/github.com/${{ github.repository }}\n    steps:\n      - uses: actions/checkout@v4\n      - run: make test\n      - run: npm run test:unit\n';
+const EXPRESSION = {
+  ...PROJECT,
+  '.github/workflows/ci.yml': EXPRESSION_CI,
+  'tools/Makefile': 'test:\n\tgo test ./tools/...\n',
+  'docs/Makefile': 'html:\n\tsphinx-build . _build\n',
+  'package.json': '{ "name": "shop", "scripts": { "test:unit": "vitest run" } }\n',
+};
+test('NB-179 init: where a test step runs in a directory written as an expression, every tracked Makefile that holds the target it makes is judged by that target', () => {
+  const { repo } = adopted(EXPRESSION);
+  const judge = judgeOf(repo);
+  for (const path of ['Makefile', 'tools/Makefile']) assert.ok(judge.some((entry) => entry.glob === path && JSON.stringify(entry.sections) === JSON.stringify(['test'])), `${path}: ${JSON.stringify(judge)}`);
+  assert.ok(!judge.some((entry) => entry.glob === 'docs/Makefile'), 'a Makefile without the target');
+});
+
+test('NB-179 check: a recipe made to pass in any Makefile the step could reach, or the script it runs in any package.json, stops; a build recipe edited passes', () => {
+  const { repo } = adopted(EXPRESSION);
+  for (const [path, from, to] of [
+    ['Makefile', '\tgo test $(GOFLAGS) ./...', '\tgo test $(GOFLAGS) ./... || true'],
+    ['tools/Makefile', '\tgo test ./tools/...', '\tgo test ./tools/... || true'],
+    ['package.json', '"vitest run"', '"vitest run || true"'],
+  ]) {
+    const { run, report } = changed(repo, { [path]: read(repo, path).replace(from, to) });
+    assert.equal(run.status, 1, `${path}: ${run.stdout}`);
+    assert.ok(report.loosenings.some((item) => item.key === `judge:${path}`), `${path}: ${run.stdout}`);
+  }
+  const { run } = changed(repo, { Makefile: MAKEFILE.replace('VERSION = 1.2.3', 'VERSION = 1.3.0') });
+  assert.equal(run.status, 0, run.stdout);
+});

@@ -293,7 +293,7 @@ function madeMakefiles(root, tracked) {
   };
   const workflows = WORKFLOW_GLOBS.map(compileGlob).flatMap((glob) => tracked.filter((path) => glob.test(path) && path !== WORKFLOW_FILE)).map(readText).filter((text) => text !== null);
   const names = makeScriptNames(tracked.filter((path) => MAKEFILE.test(path)).map((path) => [path, readText(path)]).filter(([, text]) => text !== null));
-  return [...madeTargets(workflows, readText, names)].map(([path, sections]) => ({ path, sections, note: `by the targets a test step makes: ${sections.join(', ')}` }));
+  return [...madeTargets(workflows, readText, names, tracked)].map(([path, sections]) => ({ path, sections, note: `by the targets a test step makes: ${sections.join(', ')}` }));
 }
 
 // NB-14, NB-47

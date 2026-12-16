@@ -204,7 +204,30 @@ export const makeScriptNames = (files) => [...new Set(files.flatMap(([, text]) =
 // make them: a target named like a test, a lint or a type check, or one whose recipe runs a command
 // the judge reads. `readText` gives the text of a path, or null; `names` are the scripts and the
 // `make <target>` names of NB-161.
-export function madeTargets(workflows, readText, names) {
+// NB-179: Round 13, track N. 16 Dec 2026, replay of round 12: a job set `working-directory` to an expression
+// (`${{ env.GOPATH }}/src/...`), so the Makefile its `make test` made was never found, and its recipe was
+// judged by nobody. Where the directory, the `-C` or the `-f` of a call cannot be read, every tracked
+// Makefile the call could reach is taken: each that make would pick in its directory, under a directory
+// that ends as `-C` says, or named as `-f` says.
+const isExpression = (part) => typeof part === 'string' && part.includes('${{');
+function reachedMakefiles(where, call, readText, paths) {
+  if (![where, call.dir, call.file].some(isExpression)) {
+    const dir = joined(where, call.dir);
+    const path = call.file !== null ? joined(dir, call.file) : MAKEFILE_NAMES.map((name) => joined(dir, name)).find((candidate) => readText(candidate) !== null);
+    return path === undefined ? [] : [path];
+  }
+  if (paths === null) return [];
+  const dirTail = call.dir === null || isExpression(call.dir) ? null : joined(call.dir);
+  const fileTail = call.file === null || isExpression(call.file) ? null : joined(call.dir === null || isExpression(call.dir) ? '' : call.dir, call.file);
+  const endsWith = (path, end) => end === null || end === '' || path === end || path.endsWith(`/${end}`);
+  if (call.file !== null) return paths.filter((path) => (isExpression(call.file) ? MAKEFILE.test(path) : endsWith(path, fileTail)));
+  const dirs = [...new Set(paths.filter((path) => MAKEFILE.test(path)).map((path) => posix.dirname(path)))];
+  return dirs.filter((dir) => isExpression(call.dir) || endsWith(dir === '.' ? '' : dir, dirTail))
+    .map((dir) => MAKEFILE_NAMES.map((name) => joined(dir, name)).find((candidate) => paths.includes(candidate)))
+    .filter((path) => path !== undefined);
+}
+
+export function madeTargets(workflows, readText, names, paths = null) {
   const out = new Map();
   for (const text of workflows) {
     const steps = testSteps(text, names);
@@ -215,14 +238,13 @@ export function madeTargets(workflows, readText, names) {
         for (const segment of String(step.run).split(/&&|\|\||[;|\n]/)) {
           if (testCommand(segment, names) === null) continue;
           for (const call of makeInvocations(segment)) {
-            if ([where, call.dir, call.file].some((part) => typeof part === 'string' && part.includes('${{'))) continue;
-            const dir = joined(where, call.dir);
-            const path = call.file !== null ? joined(dir, call.file) : MAKEFILE_NAMES.map((name) => joined(dir, name)).find((candidate) => readText(candidate) !== null);
-            const made = path === undefined ? null : readText(path);
-            if (made === null) continue;
-            const { targets } = parseMakefile(made);
-            const kept = call.targets.filter((name) => TARGET_NAME.test(name) && targets.has(name) && (TASK_NAME.test(name) || names.includes(`make ${name}`)));
-            if (kept.length > 0) out.set(path, [...new Set([...(out.get(path) ?? []), ...kept])].sort());
+            for (const path of reachedMakefiles(where, call, readText, paths)) {
+              const made = readText(path);
+              if (made === null) continue;
+              const { targets } = parseMakefile(made);
+              const kept = call.targets.filter((name) => TARGET_NAME.test(name) && targets.has(name) && (TASK_NAME.test(name) || names.includes(`make ${name}`)));
+              if (kept.length > 0) out.set(path, [...new Set([...(out.get(path) ?? []), ...kept])].sort());
+            }
           }
         }
       }
