@@ -165,3 +165,47 @@ test('NB-155 check: a build plugin added to a vite.config written as a function 
   assert.equal(branch.run.status, 1, branch.run.stdout);
   assert.ok(loose(branch).some((item) => item.startsWith('judge:vite.config.ts')), loose(branch).join('\n'));
 });
+
+const PACKAGE_TS = `${JSON.stringify({ compilerOptions: { strict: true }, include: ['src'] }, null, 2)}\n`;
+const PACKAGE_FILES = {
+  'tsconfig.json': `${JSON.stringify({ compilerOptions: { strict: true } }, null, 2)}\n`,
+  'packages/a/package.json': '{ "name": "a" }\n',
+  'packages/a/tsconfig.json': PACKAGE_TS,
+  'packages/a/src/index.ts': 'export const a = 1;\n',
+  'packages/a/src/a.test.ts': "import { a } from './index';\nexport const t = a;\n",
+  'packages/b/package.json': '{ "name": "b" }\n',
+  'packages/b/src/b.ts': 'export const b = 1;\n',
+};
+
+test('NB-152 judge: a configuration deleted with every tracked file of its package passes with a note, and so does the judge glob that named it alone', () => {
+  const literal = judged(PACKAGE_FILES, ['tsconfig.json', 'packages/a/tsconfig.json']);
+  const gone = after(literal, { 'noback.json': config({ n }, { judge: ['tsconfig.json'] }) }, ['packages/a']);
+  assert.equal(gone.run.status, 0, gone.run.stdout);
+  assert.ok(notes(gone).includes('deleted with packages/a, every tracked file of which the change deletes, no record needed: packages/a/tsconfig.json'), notes(gone).join('\n'));
+  assert.ok(notes(gone).includes('removed from the judge globs with the directory each governed, deleted whole: packages/a/tsconfig.json'), notes(gone).join('\n'));
+  const pattern = judged({ ...PACKAGE_FILES, 'packages/a/test/tsconfig.json': PACKAGE_TS }, ['**/tsconfig.json']);
+  const nested = after(pattern, {}, ['packages/a']);
+  assert.equal(nested.run.status, 0, nested.run.stdout);
+  assert.ok(notes(nested).includes('deleted with packages/a, every tracked file of which the change deletes, no record needed: packages/a/test/tsconfig.json'), notes(nested).join('\n'));
+});
+
+test('NB-152 judge: a package deleted but one file, a folder with no manifest or no code, a dot folder, a tsconfig that reached out, and a pattern removed from the judge stay loosenings', () => {
+  const cases = [
+    { files: PACKAGE_FILES, judge: ['tsconfig.json', 'packages/a/tsconfig.json'], removed: ['packages/a/package.json', 'packages/a/tsconfig.json', 'packages/a/src/index.ts'], key: 'judge:packages/a/tsconfig.json' },
+    { files: { ...PACKAGE_FILES, 'checks/tsconfig.json': PACKAGE_TS, 'checks/src/a.ts': 'export {};\n' }, judge: ['tsconfig.json', 'checks/tsconfig.json'], removed: ['checks'], key: 'judge:checks/tsconfig.json' },
+    { files: { ...PACKAGE_FILES, 'tools/cfg/package.json': '{}\n', 'tools/cfg/vitest.config.ts': 'export default {};\n', 'tools/cfg/tsconfig.json': PACKAGE_TS }, judge: ['tsconfig.json', '**/vitest.config.ts', 'tools/cfg/tsconfig.json'], removed: ['tools/cfg/package.json', 'tools/cfg/tsconfig.json'], key: 'judge:tools/cfg/tsconfig.json' },
+    { files: { ...PACKAGE_FILES, '.config/package.json': '{}\n', '.config/index.js': 'export {};\n', '.config/tsconfig.json': PACKAGE_TS }, judge: ['tsconfig.json', '.config/tsconfig.json'], removed: ['.config'], key: 'judge:.config/tsconfig.json' },
+    { files: { ...PACKAGE_FILES, 'packages/a/tsconfig.json': `${JSON.stringify({ compilerOptions: { strict: true }, include: ['src', '../b/src'] })}\n` }, judge: ['tsconfig.json', 'packages/a/tsconfig.json'], removed: ['packages/a'], key: 'judge:packages/a/tsconfig.json' },
+  ];
+  for (const { files, judge, removed, key } of cases) {
+    const repo = judged(files, judge);
+    const kept = judge.filter((glob) => !removed.some((path) => glob === path || glob.startsWith(`${path}/`)));
+    const found = after(repo, { 'noback.json': config({ n }, { judge: kept }) }, removed);
+    assert.equal(found.run.status, 1, `${key}\n${found.run.stdout}`);
+    assert.ok(loose(found).some((item) => item.startsWith(key)), `${key}\n${loose(found).join('\n')}`);
+  }
+  const repo = judged(PACKAGE_FILES, ['tsconfig.json', 'packages/a/*.json']);
+  const found = after(repo, { 'noback.json': config({ n }, { judge: ['tsconfig.json'] }) }, ['packages/a']);
+  assert.equal(found.run.status, 1, found.run.stdout);
+  assert.ok(loose(found).some((item) => item === 'judge: removed from the judge globs: packages/a/*.json'), loose(found).join('\n'));
+});

@@ -9,6 +9,7 @@ import { isTestConfig, isViteConfig, NO_TEST_PART, testPart } from './testblock.
 import { postsStatus, testSteps, testStepsChange } from './workflow.mjs';
 import { scriptsChange, stepScripts } from './stepscripts.mjs';
 import { freshNotes } from './fresh.mjs';
+import { goneWithDirectory, isLiteralGlob } from './gonedir.mjs';
 import { storedForm } from './stored.mjs';
 import { includesNothing } from './tsreach.mjs';
 import { loadBaseDeviations, loadWorkingDeviations } from './deviations.mjs';
@@ -190,8 +191,9 @@ function settingLoosenings(root, base, working) {
   const stricter = before.mode === 'record' && STRICTER_THAN_RECORD.includes(working.config.approval.mode);
   if (!deepEqual(before, working.config.approval) && !stricter) found.push(loosening('approval', 'the approval setting changed'));
   const judge = judgeMoves(base.config, working.config);
+  const gone = judge.gone.filter((glob) => !goneWithItsDirectory(root, base, glob));
   const weaker = [
-    ...(judge.gone.length > 0 ? [`removed from the judge globs: ${judge.gone.join(', ')}`] : []),
+    ...(gone.length > 0 ? [`removed from the judge globs: ${gone.join(', ')}`] : []),
     ...(judge.madeOptional.length > 0 ? [`made optional in the judge globs: ${judge.madeOptional.join(', ')}`] : []),
     ...(judge.sectioned.length > 0 ? [`judged by sections only from now on: ${judge.sectioned.join(', ')}`] : []),
     ...judge.fewerSections.map(({ glob, gone }) => `sections no longer judged in ${glob}: ${gone.join(', ')}`),
@@ -202,6 +204,16 @@ function settingLoosenings(root, base, working) {
     found.push(loosening('approvers', `added to ${approvers.path}: ${approvers.added.join(', ')}`));
   }
   return found;
+}
+
+// NB-152: a glob written as one path whose every file at the base the change deletes with the package
+// it governed. A pattern stays a loosening: it may reach files a later change adds.
+function goneWithItsDirectory(root, base, glob) {
+  if (!isLiteralGlob(glob)) return false;
+  const read = baseReader(root, base)();
+  const matcher = compileGlob(glob);
+  const files = read.basePaths().filter((path) => matcher.test(path));
+  return files.length > 0 && files.every((path) => goneWithDirectory(path, read) !== null);
 }
 
 // NB-17, NB-46: how the judge globs moved. A glob removed, or made optional, guards less; a glob
@@ -287,8 +299,11 @@ export function judgeChanges(root, base, working) {
   for (const { glob, added: names } of moreSections) found.push({ key: 'judge', message: `sections judged in ${glob} from now on: ${names.join(', ')}` });
   // NB-75, NB-76: a judge file made stricter passes, and says what moved; NB-79: so does one added.
   // NB-80: and so does one changed only in comments and whitespace.
-  for (const { path, stricter, added, comments, tests, workflow } of changedJudgeFiles(root, base).filter((entry) => entry.stricter !== null)) {
-    if (comments) found.push({ key: 'judge', message: `only comments or whitespace changed, no record needed: ${path}` });
+  const goneGlobs = judgeMoves(base.config, working.config).gone.filter((glob) => goneWithItsDirectory(root, base, glob));
+  if (goneGlobs.length > 0) found.push({ key: 'judge', message: `removed from the judge globs with the directory each governed, deleted whole: ${goneGlobs.join(', ')}` });
+  for (const { path, stricter, added, comments, tests, workflow, gone } of changedJudgeFiles(root, base).filter((entry) => entry.stricter !== null)) {
+    if (gone !== undefined) found.push({ key: 'judge', message: `deleted with ${gone}, every tracked file of which the change deletes, no record needed: ${path}` });
+    else if (comments) found.push({ key: 'judge', message: `only comments or whitespace changed, no record needed: ${path}` });
     else if (tests) found.push({ key: 'judge', message: `${added ? 'added with no test or lint settings' : 'test and lint settings unchanged'}, no record needed: ${path}` });
     else if (workflow === undefined) found.push({ key: 'judge', message: `${added ? 'added' : 'made stricter'}, no record needed: ${path}: ${stricter.join('; ')}` });
     if (workflow !== undefined && !comments) found.push({ key: 'workflow', file: path, message: workflowNote(path, workflow, stricter) });
@@ -332,7 +347,12 @@ function sameSections(root, base, { path, bytes }, inTree, sections) {
 function stricterOf(root, base, { path, bytes }, baseRead, sections) {
   const none = { stricter: null, added: false };
   if (signersMatcher(base.config).some((matcher) => matcher.test(path))) return none;
-  if (gitlinkAt(root, path) !== undefined || !existsSync(underRoot(root, bytes))) return none;
+  if (gitlinkAt(root, path) !== undefined) return none;
+  if (!existsSync(underRoot(root, bytes))) {
+    // NB-152: deleted with every tracked file of the package it governed.
+    const gone = goneWithDirectory(path, baseRead());
+    return gone === null ? none : { stricter: [], added: false, gone };
+  }
   const before = textOrNull(showAt(root, base.commit, path));
   const after = storedForm(root, bytes).toString('utf8');
   // NB-84: a Vite configuration added with no test or lint settings, and one whose test and lint
