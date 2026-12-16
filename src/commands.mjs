@@ -20,6 +20,7 @@ import { detectJudge, nobackWorkflows, runnerPlaces, WORKFLOW_GLOBS } from './de
 import { TEST_STEPS } from './sections.mjs';
 import { madeTargets, MAKEFILE, makeScriptNames } from './makefile.mjs';
 import { compileGlob } from './glob.mjs';
+import { pythonFilesOf } from './pytestfiles.mjs';
 import { byNameRatchet, hasPython, hasTypeScript, languageLines, RUNNERS, starterConfig, TEST_PLACES, testGlobs, typeTestGlobs } from './starter.mjs';
 import { ACTION, APPROVERS_FILE, ATTRIBUTES_FILE, ATTRIBUTES_LINE, attributesText, hasLockMergeRule, approversText, CHECK_NAME, CODEOWNERS_FILE, codeownersText, defaultBranch, GUARD_FILE, missingOwnerLines, WORKFLOW_FILE, workflowText, writeAll } from './setup.mjs';
 import { loadConfig, loadLock, lockEntry, readOptional, writeLock } from './state.mjs';
@@ -312,7 +313,7 @@ export function runInit(io, options = {}) {
   const found = owners ? codeownersInTree(root) : null;
   const attributes = owners ? readOptional(root, ATTRIBUTES_FILE) : undefined;
   const tracked = trackedPaths(root);
-  const tests = testGlobs(tracked);
+  const tests = testGlobs(tracked, { pythonFiles: pythonFilesOf((path) => readOptional(root, path)) });
   // NB-53: the configurations of the tools, by path, then the optional globs.
   const detectedTools = detectJudge(root, tracked);
   const made = options.github ? madeMakefiles(root, tracked).filter(({ path }) => !detectedTools.paths.some((entry) => entry.path === path)) : [];
