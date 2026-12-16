@@ -1,6 +1,6 @@
 # Merging two branches that both moved the lock
 
-The README has the three commands. This page says what they do, and what is not settled yet on GitHub.
+The README has the three commands. This page says what they do, what is not settled yet on GitHub, and the merge driver for one clone.
 
 ## What merge-lock --resolve does
 
@@ -20,4 +20,11 @@ The merge button runs no merge driver of your own, and whether it honours `merge
 
 ## A merge driver, for one clone
 
-The driver of the README lets git settle the merges where the two branches moved different ratchets. A ratchet that both branches moved still stops on a conflict, for `--resolve`: the driver sees the three locks, not the records. Keep `merge=noback` out of `.gitattributes` itself: in a clone where the driver is not registered, git falls back to a merge line by line.
+The driver of the README lets git settle the merges where the two branches moved different ratchets. In a clone, it is two commands:
+
+```
+git config merge.noback.driver "npx noback merge-lock %O %A %B"
+echo "noback.lock.json merge=noback" >> .git/info/attributes
+```
+
+A ratchet that both branches moved still stops on a conflict, for `--resolve`: the driver sees the three locks, not the records. Keep `merge=noback` out of `.gitattributes` itself: in a clone where the driver is not registered, git falls back to a merge line by line.

@@ -1,6 +1,6 @@
 # Noback in CI
 
-The README has the workflow that `noback init --github` writes. This page has the rest: what the action does on each event, two long-lived branches, other CI systems, and how the workflow itself is protected.
+The README has the workflow that `noback init --github` writes. This page has the rest: what the action does on each event, how the workflow itself is protected, what is read of the other workflows, two long-lived branches, and other CI systems.
 
 ## The action
 
@@ -12,11 +12,15 @@ The approvals file the action writes names the commits of the pull request whose
 
 On `pull_request` GitHub runs the copy of the workflow that the pull request holds. A change could edit `.github/workflows/noback.yml` to run the check without a base, or not at all, and its own run would be green. Three things stand in the way:
 
-- `init --github` puts `.github/workflows/noback.yml`, and any workflow that already runs Noback, under `judge`, so an edit of it is a loosening that waits for a record and an approval. The base judges it, but the run that judges it is the one the change may have edited, hence the next two. Other workflows (releases, benchmarks, docs) are not judged: they run in jobs of their own and cannot change what the check reads, and judging them made most of the stops of the round 8 replay noise.
+- `init --github` puts `.github/workflows/noback.yml`, and any workflow that already runs Noback, under `judge`, so an edit of it is a loosening that waits for a record and an approval. The base judges it, but the run that judges it is the one the change may have edited, hence the next two. Other workflows (releases, benchmarks, docs) are judged by their test steps only (NB-82): they run in jobs of their own and cannot change what the check reads, judging them whole made most of the stops of the round 8 replay noise, and a test step switched off there is still a test switched off.
 - The CODEOWNERS file that `init` writes gives `/.github/` to the approvers, so the rule of the branch asks one of them to review every change to a workflow.
 - A ruleset with "Require workflows to pass before merging" names `.github/workflows/noback.yml` at the default branch: GitHub then runs that copy, which the pull request cannot edit. Where your plan offers rulesets of that kind, set it; `init --github` prints it as a step.
 
 The rule of the default branch should also turn on "Require approval of the most recent reviewable push": whoever pushed last then cannot be the approval that counts, so an account that pushed to the pull request, an agent holding a token included, cannot approve what it pushed.
+
+## What is read of a workflow, a Vite configuration and the script settings
+
+Some judged files are read only for what decides the tests (NB-82 to NB-85). A workflow other than the one that runs Noback is judged by its test steps, their conditions and its triggers; the rest of it passes with a warning on the file, and a file the reader is not sure of is judged whole. A `vite.config.*` or `vitest.config.*` is judged by its `test` and `lint` settings: a build plugin passes with a note, and a test block the reader cannot follow (kept in a variable, spread from elsewhere) judges the whole file. An `.npmrc`, `.yarnrc.yml` or `bunfig.toml` is judged by the settings that change how scripts run (`script-shell`, `ignore-scripts`, `scriptShell`, `[test]` and the like), not by its registry. What these readers do not see is in the limits of the README.
 
 ## Two long-lived branches
 

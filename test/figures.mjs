@@ -32,9 +32,11 @@ export function replayFigures(text = read('docs/replay/README.md')) {
   if (headings.length === 0) throw new Error('docs/replay/README.md has no "## Results" section');
   const last = headings.at(-1);
   const { header, rows } = firstTable(text, last.index);
-  const column = (row, name) => {
-    const at = header.indexOf(name);
-    if (at < 0) throw new Error(`the latest replay table has no column "${name}"`);
+  // Round 9, track F named the noise with the unsure verdicts "Noise, unsure as noise", beside "Noise,
+  // unsure as honest"; the tables of round 8 named it "Noise incl. unsure". Either is read.
+  const column = (row, name, ...also) => {
+    const at = [name, ...also].map((each) => header.indexOf(each)).find((index) => index >= 0);
+    if (at === undefined) throw new Error(`the latest replay table has no column "${name}"`);
     return row[at];
   };
   const all = rows.find((row) => row[0] === 'All five');
@@ -47,7 +49,7 @@ export function replayFigures(text = read('docs/replay/README.md')) {
   return [
     `In the latest run, ${last[1]}: ${column(all, 'Stops')} stops in ${commits} changes, ${column(all, 'Shortcut')} of them shortcuts a project made and the check caught;`,
     `${column(all, 'Records per 100')} records and ${column(all, 'Approvals per 100')} approvals asked of a person per 100 changes;`,
-    `${column(all, 'Noise stops per 20')} noise stops per 20 (${round((Number(column(all, 'Noise incl. unsure')) / commits) * 20)} with the unsure verdicts counted as noise).`,
+    `${column(all, 'Noise stops per 20')} noise stops per 20 (${round((Number(column(all, 'Noise, unsure as noise', 'Noise incl. unsure')) / commits) * 20)} with the unsure verdicts counted as noise).`,
     `The budget of one noise stop in 20 is ${said('noise')} over all five, and met in ${metIn('noise')} of ${repositories.length} repositories;`,
     `the budget of 5 records per 100 changes is ${said('records')} over all five, and met in ${metIn('records')} of ${repositories.length}.`,
   ].join(' ');
