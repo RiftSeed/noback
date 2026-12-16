@@ -18,7 +18,7 @@ const SLOT = '\u0000';
 const JS_FORMATS = new Set(['vitest-list', 'jest-json']);
 
 // An id as its file (or package), the titles that lead to the test, and its row of parameters.
-function parseId(format, id) {
+export function parseId(format, id) {
   if (JS_FORMATS.has(format)) {
     const [file, ...titles] = id.split(' > ');
     return titles.length === 0 ? null : { file, titles, params: '' };

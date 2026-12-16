@@ -13,6 +13,7 @@ import { globsOf, measureDetailed, measureRatchet } from './measure.mjs';
 import { goneKeys, hasFileKeys, lineMoves } from './moved.mjs';
 import { testMoves } from './testmoves.mjs';
 import { narrowTighten } from './narrow.mjs';
+import { removalClaim } from './removed.mjs';
 import { brief, optOutLine, renderHuman } from './render.mjs';
 import { assertCleanStart, trackedState } from './tree.mjs';
 import { renderAnnotations, renderSummary } from './summary.mjs';
@@ -98,7 +99,7 @@ export function runCheck(io, options) {
 
 // `since` is where a moved line is read from before the change: HEAD, or with --base the commit
 // where the branch left that ref (NB-62). `review`: the configuration is in mode review (NB-74).
-export function tightenOne(root, name, def, lockRaw, measured, since = headCommit(root), review = false) {
+export function tightenOne(root, name, def, lockRaw, measured, since = headCommit(root), review = false, ratchets = {}) {
   if (lockRaw === undefined) return { kept: measured, line: `locked ${esc(name)} at its measured value`, worse: false };
   const lock = lockValue(def.type, lockRaw, name);
   // NB-50: a line moved since then is no step back, and the lock takes the values per file.
@@ -112,6 +113,13 @@ export function tightenOne(root, name, def, lockRaw, measured, since = headCommi
   const narrow = worse.length > 0 && review ? narrowTighten(root, name, def, since, worse) : null;
   if (narrow === 'narrow') {
     return { kept: measured, line: `raised ${esc(name)}: ${brief(def.type, lock, true)} → ${brief(def.type, measured, true)}, narrow suppressions only: the approval of the pull request settles them, with no record`, worse: false };
+  }
+  // NB-296: in mode review a fall of tests or assertions that a feature removed with them explains takes
+  // the lock, and the check then waits for the approval of the pull request, which settles it with no record.
+  const removal = worse.length > 0 && review && def.better === 'higher' ? removalClaim(root, name, def, since, measured, lock, ratchets) : null;
+  if (removal !== null) {
+    const symbols = removal.symbols.map((symbol) => `\`${esc(symbol.name)}\``).join(', ');
+    return { kept: measured, line: `lowered ${esc(name)}: ${brief(def.type, lock, true)} → ${brief(def.type, measured, true)}, the change removes ${symbols} with the tests that called ${removal.symbols.length === 1 ? 'it' : 'them'}: the approval of the pull request settles it, with no record`, worse: false };
   }
   if (worse.length > 0) {
     const hint = narrow === 'committed' ? '; a rise of narrow suppressions committed on this branch is read with noback tighten --base <the branch it left>' : '';
@@ -149,7 +157,7 @@ export function runTighten(io, options = {}) {
   const lines = [];
   let worse = 0;
   names.forEach((name, index) => {
-    const step = tightenOne(root, name, config.ratchets[name], lockEntry(lock, name), measured[index], since, config.approval.mode === 'review');
+    const step = tightenOne(root, name, config.ratchets[name], lockEntry(lock, name), measured[index], since, config.approval.mode === 'review', config.ratchets);
     ratchets[name] = step.kept;
     lines.push(step.line);
     if (step.worse) worse += 1;
