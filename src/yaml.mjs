@@ -1,8 +1,9 @@
 // NB-81: a reader for the part of YAML that GitHub workflows and `.yarnrc.yml` use: block maps, block
 // sequences, plain and quoted scalars, `|` and `>` block scalars, flow sequences and maps on one line,
-// and comments. It runs nothing and loads nothing. Whatever it is not sure of (an anchor, an alias, a
-// tag, a key written twice, a tab in the indentation, a flow collection or a quoted scalar over several
-// lines, a second document) makes it return null, and the caller judges the file whole.
+// comments, and an anchor on a value with its aliases. It runs nothing and loads nothing. Whatever it
+// is not sure of (an anchor on a key, an alias to nothing, a merge key, a tag, a key written twice, a
+// tab in the indentation, a flow collection or a quoted scalar over several lines, a second document)
+// makes it return null, and the caller judges the file whole.
 // 16 Dec 2026, round 9: the evaluator who plays the agent asked that the test steps of every workflow
 // be judged, not whole files: "npm test || true in ci.yml" passed.
 
@@ -140,6 +141,7 @@ class Reader {
   constructor(lines) {
     this.lines = lines;
     this.at = 0;
+    this.anchors = new Map();
   }
 
   next() {
@@ -205,6 +207,15 @@ class Reader {
   value(rest, indent, isMapValue) {
     const body = rest.trim();
     if (body === '' || body.startsWith('#')) return this.child(indent, isMapValue);
+    // An anchor on a value, and an alias to one written before it: the alias reads as a copy.
+    const anchor = /^&([^\s,[\]{}]+)(?:[ \t]+|$)/.exec(body);
+    if (anchor !== null) {
+      const value = this.value(body.slice(anchor[0].length), indent, isMapValue);
+      this.anchors.set(anchor[1], value);
+      return value;
+    }
+    const alias = /^\*([^\s,[\]{}]+)[ \t]*(?:#.*)?$/.exec(body);
+    if (alias !== null) return this.anchors.has(alias[1]) ? structuredClone(this.anchors.get(alias[1])) : unsure();
     if (/^[|>]/.test(body)) return this.block(body, indent);
     if (body[0] === '[' || body[0] === '{') return flowValue(body, 0);
     if (body[0] === '"' || body[0] === "'") {

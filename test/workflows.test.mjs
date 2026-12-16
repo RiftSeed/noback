@@ -105,9 +105,12 @@ test('NB-81 yaml: block maps and sequences, compact items, quoted and plain scal
   });
 });
 
+// Title kept from the first commit of track F: since anchors on values are read, the anchor and the
+// alias that stay unsure are an anchor on a key and an alias to no anchor.
 test('NB-81 yaml: an anchor, an alias, a tag, a key written twice, a flow collection left open or a second document makes the reader unsure', () => {
+  assert.deepEqual(readYaml('a: &x [1, 2]\nb: *x\nc: &y\n  - 3\nd: *y\n'), { a: [1, 2], b: [1, 2], c: [3], d: [3] });
   for (const text of [
-    'a: &x 1\nb: *x\n', 'a: !!str 1\n', 'a: 1\na: 2\n', 'a: [1,\n  2]\n', 'a: 1\n---\nb: 2\n', 'a: "open\n  quote"\n', 'a:\n\t- 1\n', '<<: {a: 1}\n',
+    '&x a: 1\n', 'b: *missing\n', 'a: !!str 1\n', 'a: 1\na: 2\n', 'a: [1,\n  2]\n', 'a: 1\n---\nb: 2\n', 'a: "open\n  quote"\n', 'a:\n\t- 1\n', '<<: {a: 1}\n',
   ]) {
     assert.equal(readYaml(text), null, text);
   }
@@ -147,6 +150,20 @@ test('NB-82 workflow: a test step removed, made to pass whatever happens, given 
   }
 });
 
+test('NB-82 workflow: a rewritten script that keeps its command passes, a skip flag added to it stops, and a renamed job is followed', () => {
+  const base = testSteps(CI, []);
+  const after = (from, to) => testStepsChange(base, testSteps(CI.replace(from, to), []));
+  const rewritten = after('          npx tsc --noEmit', '          npm run build\n          npx tsc --noEmit -p tsconfig.json');
+  assert.deepEqual(rewritten.loosened, []);
+  assert.match(rewritten.stricter.join(), /rewritten, the command kept/);
+  assert.match(after('run: npm test', 'run: npm test -- --passWithNoTests').loosened.join(), /--passWithNoTests/);
+  assert.match(after('          npx tsc --noEmit', '          npx tsc --noEmit -k fast').loosened.join(), /"npx tsc": -k added, which skips tests or passes with none/);
+  const renamed = after('  test:\n', '  unit:\n');
+  assert.deepEqual(renamed.loosened, []);
+  assert.deepEqual(renamed.stricter, ['job test renamed unit']);
+  assert.match(after('  test:\n    runs-on', '  unit:\n    continue-on-error: true\n    runs-on').loosened.join(), /continue-on-error/);
+});
+
 test('NB-82 init: every workflow is judged by its test steps, and the workflow that runs Noback stays judged whole', () => {
   const { repo, stdout } = adopted();
   const judge = judgeOf(repo);
@@ -173,7 +190,7 @@ test('NB-82 check: npm test || true in ci.yml stops and names the step; a checko
 });
 
 test('NB-82 check: a workflow the reader is not sure of is judged whole, and the loosening says so', () => {
-  const anchored = CI.replace('    branches: [main]', '    branches: &b [main]').replace('  pull_request:\n', '  pull_request:\n    branches: *b\n');
+  const anchored = CI.replace('    branches: [main]', '    branches: !!seq [main]');
   const { repo } = adopted({ ...PROJECT, '.github/workflows/ci.yml': anchored });
   const edited = changed(repo, { '.github/workflows/ci.yml': anchored.replace('run: npm publish', 'run: npm publish --provenance') });
   assert.equal(edited.run.status, 1, edited.run.stdout);

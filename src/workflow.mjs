@@ -163,19 +163,44 @@ function fieldsChange(was, now, where, out, fields) {
 function stepsChange(id, was, now, out) {
   const left = [...now.steps];
   const before = out.loosened.length;
+  const rewritten = [];
   for (const step of was.steps.filter((candidate) => candidate.command !== null)) {
     const where = `job ${id}, the step that runs "${step.command}"`;
-    const at = left.findIndex((candidate) => candidate.run === step.run);
+    // The same script first; else a step that still runs the same command, with its script rewritten.
+    let at = left.findIndex((candidate) => candidate.run === step.run);
+    if (at < 0) at = left.findIndex((candidate) => candidate.command === step.command);
     if (at < 0) {
-      const same = left.find((candidate) => candidate.command === step.command && candidate.run !== null);
-      if (same !== undefined && escapes(same.run) && !escapes(step.run)) out.loosened.push(`${where}: made to pass whatever happens`);
-      else out.loosened.push(`${where}: removed, or changed so that it runs something else`);
+      out.loosened.push(`${where}: removed, or changed so that it runs something else`);
       continue;
     }
-    fieldsChange(step, left[at], where, out, ['shell', 'working-directory']);
+    const next = left[at];
+    if (next.run !== step.run) {
+      if (escapes(next.run) && !escapes(step.run)) out.loosened.push(`${where}: made to pass whatever happens`);
+      const skips = skipFlags(next.run).filter((flag) => !skipFlags(step.run).includes(flag));
+      if (skips.length > 0) out.loosened.push(`${where}: ${skips.join(', ')} added, which skips tests or passes with none`);
+      rewritten.push(step.command);
+    }
+    fieldsChange(step, next, where, out, ['shell', 'working-directory']);
     left.splice(at, 1);
   }
-  if (out.loosened.length === before && left.some((step) => step.command !== null && !was.steps.some((old) => old.run === step.run))) out.stricter.push(`job ${id}: test steps added`);
+  if (out.loosened.length > before) return;
+  if (rewritten.length > 0) out.stricter.push(`job ${id}: the script of the step that runs ${sortedList(rewritten)} rewritten, the command kept`);
+  if (left.some((step) => step.command !== null && !was.steps.some((old) => old.run === step.run))) out.stricter.push(`job ${id}: test steps added`);
+}
+
+const sortedList = (items) => [...new Set(items)].map((item) => `"${item}"`).join(', ');
+
+// Flags of the test runners that skip tests, or let a run with no test pass.
+const SKIP_FLAGS = /(?:^|\s)(--passWithNoTests|--pass-with-no-tests|--deselect|--ignore(?:-glob)?|--testPathIgnorePatterns|--exclude|--skip|--no-run|-k)(?=[\s=]|$)/g;
+const skipFlags = (run) => [...new Set([...String(run).matchAll(SKIP_FLAGS)].map((found) => found[1]))];
+
+// A job of the base that is gone, matched to a job new in the change that runs at least the same
+// commands: a job renamed is the same job.
+function renamedJob(was, before, after) {
+  const commands = was.steps.filter((step) => step.command !== null).map((step) => step.command);
+  return Object.keys(after.jobs).find((id) => before.jobs[id] === undefined && (was.uses === null
+    ? commands.every((command) => after.jobs[id].steps.some((step) => step.command === command))
+    : after.jobs[id].uses === was.uses)) ?? null;
 }
 
 // What the change loosened and what it made stricter in the test steps of a workflow read on both sides.
@@ -191,8 +216,15 @@ export function testStepsChange(before, after) {
   }
   const events = Object.keys(after.on).filter((event) => !Object.hasOwn(before.on, event));
   if (events.length > 0) out.stricter.push(`on: ${events.join(', ')} added`);
+  const taken = new Set();
   for (const id of before.judged) {
-    const [was, now] = [before.jobs[id], after.jobs[id]];
+    const was = before.jobs[id];
+    const renamed = after.jobs[id] === undefined ? renamedJob(was, before, after) : null;
+    const now = after.jobs[id] ?? (renamed === null ? undefined : after.jobs[renamed]);
+    if (renamed !== null) {
+      out.stricter.push(`job ${id} renamed ${renamed}`);
+      taken.add(renamed);
+    }
     if (now === undefined) {
       out.loosened.push(`job ${id}, which runs ${was.uses ?? was.steps.find((step) => step.command !== null).command}, removed`);
       continue;
@@ -204,7 +236,7 @@ export function testStepsChange(before, after) {
     matrixChange(was.strategy, now.strategy, where, out);
     stepsChange(id, was, now, out);
   }
-  if (after.judged.some((id) => !before.judged.includes(id) && before.jobs[id] === undefined)) out.stricter.push('jobs with test steps added');
+  if (after.judged.some((id) => !taken.has(id) && before.jobs[id] === undefined)) out.stricter.push('jobs with test steps added');
   return out;
 }
 

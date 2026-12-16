@@ -736,6 +736,7 @@
       "NB-82 check: a workflow the reader is not sure of is judged whole, and the loosening says so",
       "NB-82 check: npm test || true in ci.yml stops and names the step; a checkout bump passes with a warning on the file for the code owner",
       "NB-82 init: every workflow is judged by its test steps, and the workflow that runs Noback stays judged whole",
+      "NB-82 workflow: a rewritten script that keeps its command passes, a skip flag added to it stops, and a renamed job is followed",
       "NB-82 workflow: a test step removed, made to pass whatever happens, given continue-on-error or a changed if: is a loosening; steps added are not",
       "NB-82 workflow: the steps that run a test, type or lint command, or a judged script, are what the judge reads",
       "NB-83 check: a new workflow that posts a commit status passes with a warning that names the ruleset as the defence",
