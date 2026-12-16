@@ -25,6 +25,11 @@ function noLength() {
   process.exit(1);
 }
 
+// NB-204: Round 14, track P. 16 Dec 2026, an evaluator: a table after a blank line counted once, since a
+// pattern that starts with `^\s*` begins its match on the blank line, before the table. A match is weighed
+// where its text starts, past the white space it begins with.
+const startOf = (found) => found.index + (found[0].length - found[0].trimStart().length);
+
 // Counted one by one: a list of every match of a large file would be built only to be measured.
 function count(text) {
   const searched = text.replace(MARK, '');
@@ -32,7 +37,7 @@ function count(text) {
   let total = 0;
   for (const found of searched.matchAll(regex)) {
     if (found[0] === '') noLength();
-    total += weight(found.index);
+    total += weight(startOf(found));
   }
   return total;
 }
@@ -188,7 +193,7 @@ function identities(encoded) {
     // A match counted once per row is that many findings of the same identity.
     const identity = `${normalised(text.slice(start, end))}\n${end >= text.length ? '' : nextFilled(text, end + 1)}\n${said}`;
     const item = positions ? [identity, numberOf(match.index)] : identity;
-    for (let taken = weight(match.index); taken > 0; taken -= 1) found.push(item);
+    for (let taken = weight(startOf(match)); taken > 0; taken -= 1) found.push(item);
   }
   return found;
 }
