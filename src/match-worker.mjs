@@ -8,7 +8,7 @@
 import { createHash } from 'node:crypto';
 import { closeSync, fstatSync, openSync, readFileSync } from 'node:fs';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
-import { weightAt } from './rows.mjs';
+import { isInComment, weightAt } from './rows.mjs';
 
 // NB-50: with `texts` (base64 of contents, not paths) the output is, for each text, the identity of
 // each match: its line and the next line that is not empty. UTF-8 reading only. NB-91: each without
@@ -236,6 +236,48 @@ function lineNumbers(text) {
   };
 }
 
+// NB-295: Round 15, track W. 16 Dec 2026, replay of round 15: a block of tests moved to the end of another
+// test file, and a skip moved into a subtest with its loop variable renamed (`tt` to `tc`), changed the next
+// line of their last finding, so the move was a slip while the total held. A finding is also known by the
+// statement before it and its own line, read as tokens: the space between them does not count, every quote
+// reads as `"`, and a name that both lines use, other than a call or an attribute, reads as its place among
+// such names, so a local renamed the same way in both lines is the same finding. Null on a comment line.
+const TOKEN = /"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\]|\\.)*`|[A-Za-z_$][\w$]*|\d[\w.]*|\S/g;
+const WORD = /^[A-Za-z_$][\w$]*$/;
+const KEYWORDS = new Set(['if', 'else', 'elif', 'for', 'while', 'return', 'assert', 'not', 'in', 'is', 'and', 'or', 'true', 'false', 'True', 'False', 'None', 'null', 'undefined', 'await', 'async', 'const', 'let', 'var', 'def', 'func', 'function', 'new', 'this', 'self', 'with', 'as', 'range', 'go', 'defer', 'typeof', 'of', 'yield', 'lambda', 'raise', 'throw', 'try', 'catch', 'except', 'finally']);
+const tokensOf = (statement) => {
+  const tokens = (statement.match(TOKEN) ?? []).map((token) => (token[0] === "'" ? `"${token.slice(1, -1)}"` : token));
+  const kept = tokens.filter((token, at) => !(token === ',' && /^[)\]}]$/.test(tokens[at + 1] ?? '')));
+  return kept.at(-1) === ';' ? kept.slice(0, -1) : kept;
+};
+const isRenamable = (tokens, at) => WORD.test(tokens[at]) && !KEYWORDS.has(tokens[at]) && tokens[at - 1] !== '.' && tokens[at + 1] !== '(';
+function contextKey(before, own) {
+  const sides = [tokensOf(before), tokensOf(own)];
+  const names = sides.map((tokens) => new Set(tokens.filter((_, at) => isRenamable(tokens, at))));
+  const shared = [...names[0]].filter((name) => names[1].has(name));
+  const place = new Map();
+  for (const tokens of sides) for (const token of tokens) if (shared.includes(token) && !place.has(token)) place.set(token, place.size);
+  return sides.map((tokens) => tokens.map((token, at) => (place.has(token) && isRenamable(tokens, at) ? `\u0002${place.get(token)}` : token)).join(' ')).join('\u0001');
+}
+const COMMENT_LINE = /^[ \t]*(?:\/\/|#|\/\*|\*)/;
+// The statement that ends before `start`, past blank and comment lines, with the lines above it that its
+// brackets need, up to MAX_JOINED lines; empty where there is none.
+function previousStatement(text, start) {
+  const lines = text.slice(0, Math.max(0, start - 1)).split('\n');
+  const taken = [];
+  let depth = 0;
+  for (let at = lines.length - 1; at >= 0 && taken.length < MAX_JOINED; at -= 1) {
+    const line = lines[at];
+    if (taken.length === 0 && (line.trim() === '' || COMMENT_LINE.test(line))) continue;
+    taken.unshift(line);
+    for (const token of tokensOf(line)) depth += OPENERS.includes(token) ? 1 : CLOSERS.includes(token) ? -1 : 0;
+    if (depth >= 0) return taken.join('\n');
+  }
+  return taken.length > 0 && depth >= 0 ? taken.join('\n') : '';
+}
+// A finding that acts where it stands: a call at the start of its statement (`t.Skip(`, `pytest.skip(`).
+const CALL_STATEMENT = /^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*\s*\(/;
+
 function identities(encoded) {
   const text = Buffer.from(encoded, 'base64').toString('utf8').replace(MARK, '');
   const weight = rows ? weightAt(text) : () => 1;
@@ -251,7 +293,9 @@ function identities(encoded) {
     const next = block !== null ? block.next : end >= text.length ? '' : nextFilled(text, end + 1);
     // A match counted once per row is that many findings of the same identity.
     const identity = `${normalised(text.slice(from, to))}\n${next}\n${said}`;
-    const item = positions ? [identity, numberOf(match.index)] : identity;
+    const before = block === null && positions && !isInComment(text, match.index) ? previousStatement(text, start) : '';
+    const context = before === '' || !SAYS_MORE.test(before) ? null : { key: contextKey(before, text.slice(from, to)), call: CALL_STATEMENT.test(text.slice(from, to).trimStart()) };
+    const item = positions ? [identity, numberOf(match.index), context] : identity;
     for (let taken = weight(startOf(match)); taken > 0; taken -= 1) found.push(item);
   }
   return found;
