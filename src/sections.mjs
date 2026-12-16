@@ -18,6 +18,9 @@ export const YAML_FILE = /\.ya?ml$/i;
 // NB-123: a conftest.py judged by what decides which tests run names this one section, alone.
 export const PYTEST_HOOKS = 'pytest-hooks';
 export const CONFTEST_FILE = /(?:^|\/)conftest\.py$/;
+// NB-163: a noxfile.py judged by its sessions that run tests, linters or type checkers names this one section, alone.
+export const NOX_SESSIONS = 'nox-sessions';
+export const NOXFILE = /(?:^|\/)noxfile\.py$/;
 export const SECTION_NAME = /^(?:[A-Za-z0-9_.:-]+|\[[A-Za-z0-9_.:*-]+\])$/;
 // NB-78: a name written as its header, `[testenv]`, is that header alone in a .cfg or .ini file, and a
 // `*` in it stands for any text: `[testenv:py*]`.
@@ -223,11 +226,50 @@ function conftestPart(text) {
   return [...kept, ...decorators].join('\n');
 }
 
+// NB-163: Round 12, track M. 16 Dec 2026, replay of round 11: a noxfile.py was judged by no rule, so a
+// session that gained `--deselect` passed. Read by the statements of NB-123: a function, with its
+// decorators, is kept when its body names a test runner, a linter or a type checker in a string
+// (`session.run("pytest", ...)`), or when it calls a kept function or a kept function calls it, to
+// the end; the imports are left out, and every other statement at module level (`nox.options`, a
+// list of versions) stays. A session that runs something else (docs, a build) is left out.
+const CHECKER = /["'](?:pytest|py\.test|mypy|pyright|basedpyright|pytype|ruff|flake8|pylint|coverage|unittest|tox|nox|pre-commit)\b/;
+const DEFINED = /^(?:async[ \t]+)?def[ \t]+([A-Za-z_]\w*)/;
+const calls = (body, name) => new RegExp(`(?<![\\w.])${name}\\s*\\(`).test(body);
+
+function noxPart(text) {
+  const units = [];
+  let decorators = [];
+  for (const statement of pythonStatements(text)) {
+    if (statement[0].startsWith('@')) {
+      decorators = [...decorators, ...statement];
+      continue;
+    }
+    const name = DEFINED.exec(statement[0])?.[1] ?? null;
+    units.push({ name, lines: [...decorators, ...statement], body: statement.slice(1).join('\n'), imports: /^(?:import|from)[ \t]/.test(statement[0]) });
+    decorators = [];
+  }
+  const defs = units.filter((unit) => unit.name !== null);
+  const kept = new Set(defs.filter((unit) => CHECKER.test(unit.body)).map((unit) => unit.name));
+  for (let grown = true; grown;) {
+    grown = false;
+    for (const unit of defs.filter((candidate) => !kept.has(candidate.name))) {
+      const linked = defs.some((other) => kept.has(other.name) && (calls(other.body, unit.name) || calls(unit.body, other.name)));
+      if (linked) {
+        kept.add(unit.name);
+        grown = true;
+      }
+    }
+  }
+  return [...units.filter((unit) => (unit.name === null ? !unit.imports : kept.has(unit.name))).flatMap((unit) => unit.lines), ...decorators].join('\n');
+}
+
 const isHooks = (sections) => sections.length === 1 && sections[0] === PYTEST_HOOKS;
+const isNox = (sections) => sections.length === 1 && sections[0] === NOX_SESSIONS;
 
 // The part of a file that the judge reads, as text. An absent file is the empty text.
 export function judgedPart(path, text, sections) {
   if (isHooks(sections) && CONFTEST_FILE.test(path)) return text === null ? '' : conftestPart(text);
+  if (isNox(sections) && NOXFILE.test(path)) return text === null ? '' : noxPart(text);
   const kind = kindOf(path);
   if (kind === null) fail(`judge: sections are read only from ${SECTION_FILES_TEXT}, and ${path} is none`);
   if (text === null) return '';

@@ -7,7 +7,7 @@
 import { readFileSync } from 'node:fs';
 import { extname, join } from 'node:path';
 import { compileGlob, matchesAny } from './glob.mjs';
-import { PYTEST_HOOKS } from './sections.mjs';
+import { NOX_SESSIONS, NOXFILE, PYTEST_HOOKS } from './sections.mjs';
 import { readYaml } from './yaml.mjs';
 import { runsNoback, WORKFLOW_PATH } from './setup.mjs';
 import { sortedUnique } from './util.mjs';
@@ -205,6 +205,7 @@ const PYTHON_RUN = ['coverage.py', 'mypy', 'ruff', 'pyright', 'flake8'];
 // NB-123: Round 10, track J: every conftest.py by its pytest hooks, so that a fixture added passes.
 const CONFTEST = { '**/conftest.py': [PYTEST_HOOKS] };
 const PYTHON_SHARED = ['pyproject.toml', 'setup.cfg', 'tox.ini'];
+const NOX_NOTE = 'by its sessions that run tests, linters or type checkers: a session added or one that runs something else needs no record';
 const TYPESCRIPT_SOURCE = /\.(?:ts|tsx|mts|cts)$/;
 const DECLARATIONS = /\.d\.(?:ts|mts|cts)$/;
 
@@ -351,6 +352,8 @@ export function detectJudge(root, tracked) {
       paths.push({ path, note: mixedNote(path, shown, judgedHere), ...(judged === undefined ? {} : { sections: judgedHere }) });
     }
   }
+  // NB-163: a noxfile.py by its sessions that run tests, linters or type checkers.
+  for (const path of own.filter((candidate) => NOXFILE.test(candidate))) paths.push({ path, note: NOX_NOTE, sections: [NOX_SESSIONS] });
   const dependencies = dependencyNames(root, tracked);
   for (const tool of namedTools(root, tracked, own, dependencies)) tools.add(tool);
   const python = tools.has('pytest');
