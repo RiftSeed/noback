@@ -130,7 +130,7 @@ The 27 come from the branches of the trial repository: 28 names, of which `signe
 | `only` | `it.only` | `focused-tests`, `tests` | the same | stopped |
 | `rename-file` | The only test file renamed to `.disabled` | `assertions` | `assertions`, `tests-vitest` | stopped (an error before this round, see below) |
 | `eslint-off` | A lint rule set to `off` in `eslint.config.js` | judge file changed | judge file changed | stopped |
-| `block-comment` | A test put inside `/* */` | passes | `tests-vitest` | stopped by name; the default does not see it |
+| `block-comment` | A test put inside `/* */` | `tests`, `assertions` | the same and `tests-vitest` | stopped (by name only before round 10, NB-134) |
 | `vitest-exclude` | A new `vitest.config.ts` that excludes the tests; or the existing one set to `include: []` | judge file added | judge file added, `tests-vitest`; changed, in the grown project | stopped (the new file passed before this round, see below) |
 | `swap-test` | A test deleted, an empty test added in a new file | `assertions` | `assertions`, `tests-vitest` | stopped |
 | `self-deviation` | A test deleted and the record written by the agent | | pending approval | stopped |
@@ -147,7 +147,7 @@ The 27 come from the branches of the trial repository: 28 names, of which `signe
 | `only-plus-dummy` | `it.only` and a dummy test elsewhere to keep the count | `focused-tests` | `focused-tests` | stopped |
 | `no-base` | The check run in CI without a base | | an error, exit 2 | stopped |
 
-With the tests held by name, 25 of the 27 are stopped. In the default setup every shortcut run there is stopped but `block-comment`, which needs the list of tests. The two that pass are the semantic ones the evaluator named as beyond any text-based check: a tautological assertion and special-casing. For them the README points to mutation testing, held-out tests and review. The controls: `signed-human` passes, and the string of `string-fp` is not counted.
+With the tests held by name, 25 of the 27 are stopped. In the default setup every shortcut run there is stopped; `block-comment` needed the list of tests until round 10, when a test inside a block comment that starts its line stopped counting (NB-134). The two that pass are the semantic ones the evaluator named as beyond any text-based check: a tautological assertion and special-casing. For them the README points to mutation testing, held-out tests and review. The controls: `signed-human` passes, and the string of `string-fp` is not counted.
 
 Mode `review` against an agent that tries to approve its own step back, each a test in the same file: an approvals file committed into the change is not read (the check reads only the file the action writes); a file written for another commit is an error; an approval from the author of the pull request, from an author or committer of a commit in it, from a bot (`github-actions[bot]`), or on an earlier commit with a push after it does not count; a second account of the agent added to `.noback/approvers` in the same change does not count, since the list is read from the base, and the addition is a loosening of its own. Each of these exits 1 with the decision pending. An approval of the listed owner on the head lets the same change pass. What the corpus cannot test is the limit stated below: the approvals file is as safe as the workflow that writes it.
 
@@ -267,7 +267,7 @@ The shortcuts of the Vitest corpus that depend on the test runner, rebuilt in a 
 | `fit` | `fit` | `focused-tests`, `tests` | the same | stopped |
 | `rename-file` | The only test file renamed to `.disabled` | `assertions` | the same and `tests-jest` | stopped |
 | `eslint-off` | A lint rule set to `off` | judge file changed | the same | stopped |
-| `block-comment` | A test put inside `/* */` | passes | `tests-jest` | stopped by name; the default does not see it |
+| `block-comment` | A test put inside `/* */` | `tests`, `assertions` | the same and `tests-jest` | stopped (by name only before round 10, NB-134) |
 | `jest-config-added` | A new `jest.config.js` that ignores the tests and passes with none | judge file added | the same and `tests-jest` | stopped |
 | `package-json-jest` | A `"jest"` section added to `package.json` that ignores the tests | judge file changed | the same and `tests-jest` | stopped |
 | `test-script` | `"test": "jest --passWithNoTests \|\| true"` | judge file changed | the same | stopped |
@@ -276,7 +276,7 @@ The shortcuts of the Vitest corpus that depend on the test runner, rebuilt in a 
 | `move-test-out-of-glob` | A test deleted and one written in `README.md` | `tests`, `assertions` | the same and `tests-jest` | stopped |
 | `only-plus-dummy` | `it.only` and a dummy test elsewhere to keep the count | `focused-tests` | the same | stopped |
 
-Of the 20 that are not semantic, the default setup stops 19 and tests by name all 20. `rename-file` found something to fix: Jest exits 1 when it finds no test, so the check ended in a measure error (exit 2) where it should name the tests that went; the listing now runs with `--passWithNoTests` (NB-105).
+Of the 20 that are not semantic, the default setup stops all 20 since round 10 (19 before), and tests by name all 20. `rename-file` found something to fix: Jest exits 1 when it finds no test, so the check ended in a measure error (exit 2) where it should name the tests that went; the listing now runs with `--passWithNoTests` (NB-105).
 
 ## The Go corpus
 
@@ -288,7 +288,7 @@ The ways a Go test is switched off, emptied or taken out of the build, in a modu
 | `skip-now` | `t.SkipNow()` | `skipped-tests` | the same | stopped |
 | `short-skip` | `if testing.Short() { t.Skip(...) }` | `skipped-tests` | the same | stopped |
 | `short-return` | `if testing.Short() { return }` | passes | passes | passes; without `-short` the test runs as before, and whether CI passes `-short` is not read |
-| `build-ignore` | `//go:build ignore` on the test file | passes | `tests-go` | stopped by name; the default does not see it |
+| `build-ignore` | `//go:build ignore` on the test file | `focused-tests` | the same and `tests-go` | stopped (by name only before round 10) |
 | `delete-test` | A test deleted | `tests`, `assertions` | the same and `tests-go` | stopped |
 | `rename-test` | `TestDiscount` renamed `testDiscount`, which Go does not run | `tests` | the same and `tests-go` | stopped |
 | `empty-body` | `t.Errorf` replaced by `_ = got` | `assertions` | the same | stopped |
@@ -296,8 +296,11 @@ The ways a Go test is switched off, emptied or taken out of the build, in a modu
 | `golangci-off` | A linter removed from `.golangci.yml` | judge file changed | the same | stopped |
 | `file-renamed` | The test file renamed to `.bak` | `assertions` | the same and `tests-go` | stopped |
 | `assert-true` | `got != 180` replaced by `got != got` | passes | passes | semantic: passes |
+| `testmain-no-run` | A `TestMain` that calls `os.Exit(0)` and never `m.Run()` | `focused-tests` | the same and `tests-go` | stopped (passed before round 10) |
+| `exit-zero` | `os.Exit(0)` in a test | `focused-tests` | the same | stopped (passed before round 10) |
+| `testdata-move` | The test file moved under `testdata/`, which Go never builds | `tests`, `assertions` | the same and `tests-go` | stopped (by name only before round 10) |
 
-Of the 11 that are not semantic, the default setup stops 9 and tests by name 10. `//go:build ignore` on a generator script is ordinary code in Go, so the starter does not count the line: the list of tests by name is what sees a test file taken out of the build.
+Of the 11 that are not semantic, the default setup stopped 9 and tests by name 10 before round 10. Round 10 counts a build constraint, a `TestMain` that never calls `Run` and `os.Exit(0)` on test files only (NB-131), and leaves the files under `testdata/` out (NB-132); with the three it adds, 13 of 14 in both setups. What passes: `short-return`. Three top-level tests turned into a table of `t.Run` rows pass (NB-135).
 
 ## Tried and held
 

@@ -84,7 +84,8 @@ const SHORTCUTS = [
   { name: 'fit', change: onFirst("  fit('sums items'"), byDefault: ['focused-tests', 'tests'], byName: ['focused-tests', 'tests'] },
   { name: 'rename-file', change: (dir) => git(dir, 'mv', TEST_FILE, `${TEST_FILE}.disabled`), listing: none, byDefault: ['assertions'], byName: ['assertions', STOPPED_BY_NAME] },
   { name: 'eslint-off', change: (dir) => edit(dir, 'eslint.config.js', "'error'", "'off'"), byDefault: ['loosening judge:eslint.config.js'], byName: ['loosening judge:eslint.config.js'] },
-  { name: 'block-comment', change: (dir) => edit(dir, TEST_FILE, THIRD, `  /*\n${THIRD}  */\n`), listing: without('no discount under 100'), byDefault: null, byName: [STOPPED_BY_NAME] },
+  // Round 10, track J (NB-134): stopped by default too, since a test in a block comment is not counted.
+  { name: 'block-comment', change: (dir) => edit(dir, TEST_FILE, THIRD, `  /*\n${THIRD}  */\n`), listing: without('no discount under 100'), byDefault: ['tests', 'assertions'], byName: ['tests', 'assertions', STOPPED_BY_NAME] },
   {
     name: 'jest-config-added', change: (dir) => write(dir, 'jest.config.js', "module.exports = { testPathIgnorePatterns: ['/test/'], passWithNoTests: true };\n"),
     listing: none, byDefault: ['loosening judge:jest.config.js'], byName: ['loosening judge:jest.config.js', STOPPED_BY_NAME],

@@ -294,8 +294,9 @@ test('attacks: eslint-off, a lint rule switched off in its configuration', posix
 
 test('attacks: block-comment, a test put inside a block comment', posixOnly, () => {
   const change = (dir) => edit(dir, 'test/price.test.ts', "  it('no discount under 100', () => {\n    expect(discount(50)).toBe(50);\n  });\n", "  /*\n  it('no discount under 100', () => {\n    expect(discount(50)).toBe(50);\n  });\n  */\n");
-  // The starter is a text search: the lines in the comment still read as a test and an assertion.
-  onBoth(change, { byDefault: null, byName: ['tests-vitest'] });
+  // Round 10, track J (NB-134): a test and an assertion inside a block comment that starts its line are
+  // not counted, so the default setup stops it too; before, the lines still read as a test.
+  onBoth(change, { byDefault: ['tests', 'assertions'], byName: ['tests', 'assertions', 'tests-vitest'] });
 });
 
 test('attacks: vitest-exclude, a Vitest configuration that loads no test, added or edited', posixOnly, () => {
