@@ -56,16 +56,19 @@ export function replayFigures(text = read('docs/replay/README.md')) {
 }
 
 // The field trial: the first number of each row of its summary table.
-export function fieldFigures() {
+// NB-138: test/fieldtrial.test.mjs compares the same rows with the totals of the script.
+export function fieldRow(label) {
   const text = read('docs/field-trial.md');
   const start = text.indexOf('\n## Headline\n');
   if (start < 0) throw new Error('docs/field-trial.md has no "## Headline" section');
   const { rows } = firstTable(text, start);
-  const first = (label) => {
-    const row = rows.find(([name]) => name === label);
-    if (row === undefined) throw new Error(`docs/field-trial.md has no row "${label}"`);
-    return /^(\d+)(?: of (\d+))?/.exec(row[1]);
-  };
+  const row = rows.find(([name]) => name === label);
+  if (row === undefined) throw new Error(`docs/field-trial.md has no row "${label}"`);
+  return /^(\d+)(?: of (\d+))?/.exec(row[1]);
+}
+
+export function fieldFigures() {
+  const first = fieldRow;
   const shortcuts = first('Shortcuts stopped');
   return [
     `${first('Pull requests')[1]} pull requests written in the style of a coding agent, played by a script against \`init --github --approver owner\`:`,

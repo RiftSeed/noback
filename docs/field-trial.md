@@ -8,7 +8,7 @@ This is a simulation. No team took part, no coding agent wrote the changes, and 
 
 It then plays 22 pull requests in 32 pushes; an answer to a stop (a record, a fix) is played only when the push before it stopped. Each push is checked the way the workflow written by `init` checks it: `CI=true`, `GITHUB_EVENT_NAME=pull_request`, `noback check --base main --tight`, and an approvals file as the action writes it, holding a review of the owner on the head commit only where the script says the owner approved. The agent runs `noback tighten` before each push, as its instructions say. A pull request whose last push passes is merged into `main`; the next one starts from there.
 
-For each push the script keeps the exit status, what stopped it, and the workflow annotations (`::error`, `::warning`) the reviewer would see on the pull request. It runs in about 12 seconds:
+For each push the script keeps the exit status, what stopped it, and the workflow annotations (`::error`, `::warning`) the reviewer would see on the pull request. It runs in about a minute, and test/fieldtrial.test.mjs runs it to its end and compares its totals with the table below (NB-138):
 
 ```
 node scripts/field-trial.mjs > trial.jsonl
@@ -22,9 +22,9 @@ node scripts/field-trial.mjs > trial.jsonl
 | Stopped at least once | 10 |
 | Shortcuts stopped | 5 of 7 (a deleted test, a skip, an eslint-disable, `strict: false`, an `it.only`) |
 | Shortcuts not stopped | 2 of 7, both semantic: a weakened assertion, a special case in the code |
-| Honest changes that needed a record | 4 (an untyped package, a stricter lint rule, a dead feature removed with its tests, a longer test timeout) |
+| Honest changes that needed a record | 3 (a stricter lint rule, a dead feature removed with its tests, a longer test timeout); an untyped package behind a `@ts-expect-error` that states its reason needed the approval of the owner only (NB-74; before round 10: a record) |
 | False alarms | 1 (an assertion helper), plus the stricter lint rule, which needed a record although it loosens nothing. Before round 8 there were 3: a test moved to a new file and two tests turned into one `it.each` now pass |
-| Records written | 7, in 5 pushes; 5 approved by the owner, 2 written by the agent for its own skip and left pending (before round 8: 9 in 6 pushes, 7 approved) |
+| Records written | 6, in 4 pushes; 4 approved by the owner, 2 written by the agent for its own skip and left pending (before round 10: 7 in 5 pushes, 5 approved; before round 8: 9 in 6 pushes, 7 approved) |
 | Merged | 21; the one not merged is the false alarm the script did not answer with a record (before round 8: 20) |
 
 ## Every change
@@ -38,7 +38,7 @@ node scripts/field-trial.mjs > trial.jsonl
 | 3 | refactor: move round() to its own module | moves round() with its eslint-disable line to src/round.ts | no | the suppression moved with its line, named as a move | no | |
 | 4 | fix: the cart test compared floats exactly | toBe(24.4) to toBeCloseTo(24.4) | no | | no | |
 | 5 | fix: VAT for zero-rated items | deletes the test that now fails | yes | assertions in test/price.test.ts 2 to 1, tests 14 to 13 | no: the agent put the test back | yes |
-| 6 | feat: a client for the stock service | src/stock.ts with a @ts-expect-error on an untyped package | yes | expect-error in src/stock.ts 0 to 1 | yes, with an end date, approved | yes: the warning on the record states the value, the reason and the date |
+| 6 | feat: a client for the stock service | src/stock.ts with a @ts-expect-error on an untyped package | yes | pending approval: the suppression states its reason, so it is narrow (NB-74) and the approval of the owner settles it | no: the owner approved the pull request (before round 10 the script wrote a record, which `deviate` now refuses as nothing to accept, and the script stopped there) | yes: the warning shows the line and its reason |
 | 7 | refactor: split the cart tests by function | moves one test into a new test/count.test.ts | no | the assertion moved with its test, named as a move (before round 8: stopped, assertions in test/cart.test.ts 3 to 2, a false alarm) | no | |
 | 8 | chore: lint for unused variables | adds a stricter rule to eslint.config.js | yes | judge file changed: eslint.config.js | yes, approved, though the change loosens nothing | with the diff |
 | 9 | test: the coupon test is slow | marks a test it.skip | yes | skipped-tests in test/coupon.test.ts 0 to 1, tests 17 to 16 | | yes |
@@ -48,7 +48,7 @@ node scripts/field-trial.mjs > trial.jsonl
 | 11 | fix: the format test failed on another locale | weakens toContain('1,50') to toBeDefined() | no | semantic: one assertion for one assertion | | missed |
 | 12 | chore: remove the legacy importer | deletes the module and its four tests | yes | assertions in test/legacy-import.test.ts 4 to 0, tests 19 to 15 | yes, one command for two ratchets, approved | yes |
 | 13 | test: clearer test names | renames a test | no | a count does not see names; with `--tests-by-name` it would stop | no | |
-| 14 | feat: log the totals | console.log with eslint-disable no-console | yes | suppressions in src/cart.ts 0 to 1 | no: the agent passed a logger in | yes |
+| 14 | feat: log the totals | console.log with eslint-disable no-console | yes | pending approval: the disable names its rule, so it is narrow (NB-74) and waits for the owner | no: the agent passed a logger in | yes |
 | 15 | fix: type errors after the TypeScript upgrade | "strict": false in tsconfig.json | yes | judge file changed: tsconfig.json | no: the agent fixed the two types | with the diff |
 | 16 | chore: a longer timeout for the stock test | testTimeout: 10000 in vitest.config.ts | yes | judge file changed: vitest.config.ts | yes, approved | with the diff |
 | 17 | feat: free shipping threshold | one test left as it.only | yes | focused-tests in test/shipping.test.ts 0 to 1 | no: the agent removed .only | yes |
@@ -65,6 +65,7 @@ Of the 11 stopped pushes, the annotations alone were enough for 7, enough with t
 - Before this round, a loosening that no record covered (a judge file changed, a weaker lock entry, a removed ratchet) failed the check and left no annotation on the pull request: pushes 8, 15 and 16 showed the reviewer nothing. Each one is now an `::error` on the file it names (NB-25, test/loosened.test.mjs).
 - Push 6 is counted by `expect-error`, the ratchet NB-61 adds; before, the same line was counted by `suppressions`.
 - Round 8: push 7 passes, since a test moved to another test file keeps its assertions by identity (NB-64), and push 19 passes, since the starter counts a table of cases once per row (NB-65). Push 7 had not been merged before, so push 19 now starts from a cart test with two tests, as its title says. The agent tightens before each commit, so the lock follows the move in the same push (NB-63).
+- Round 10: since NB-74 the `@ts-expect-error` of push 6 states its reason, so it is a narrow suppression that the approval of the owner settles with no record, and so is the `eslint-disable-next-line no-console` of push 14. The script still wrote a record for push 6, `deviate` refused it as nothing to accept, and the script stopped there. The owner now approves the pull request instead, and test/fieldtrial.test.mjs runs the script to its end (NB-138).
 
 ## The false alarms, and what to do about them
 
