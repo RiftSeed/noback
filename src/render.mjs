@@ -368,7 +368,7 @@ export function renderHuman(result, { color }) {
     .map((item) => `note  deviation ${esc(item.id)} on ${item.ratchet ? esc(item.ratchet) : 'the judge'} ends on ${item.until}: ${esc(item.why)}`);
   // NB-52: on a push a lock that is behind is a warning: two merged pull requests may leave one.
   notes.push(...result.behind_warned.map((name) => `note  ${esc(name)}: the lock is behind what is measured; on a push this is a warning: run noback tighten in the next change`));
-  notes.push(...deferredNotes(result.ratchets), ...approvalNotes(result.approval), ...result.judge_changes.map((item) => `note  judge change: ${esc(item.message)}`), ...dated);
+  notes.push(...deferredNotes(result.ratchets), ...approvalNotes(result.approval), ...result.judge_changes.map((item) => `note  ${item.key === 'uncounted' ? 'tests not counted' : 'judge change'}: ${esc(item.message)}`), ...dated);
   // NB-21: a new record that does nothing is not left to sit there. Records are append-only.
   const idleRecords = result.idle.map((id) => [
     `${bad(color)} record ${esc(id)} in this change covers nothing and renews nothing`,

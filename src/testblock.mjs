@@ -82,6 +82,21 @@ function judgedValue(tokens, at, stop, imports) {
   return unsure();
 }
 
+// NB-157: the data of a judged value, for a block moved between a JSON module and the file: an object
+// literal read as data, or the module a name is imported from. Null when it is neither.
+function dataOf(tokens, at, stop, imports) {
+  if (stop === at + 1 && tokens[at].kind === 'word' && imports.has(tokens[at].text)) return { module: imports.get(tokens[at].text) };
+  // An escape is read by JavaScript and by JSON in different ways: such a value is not compared.
+  if (tokens.slice(at, stop).some((token) => token.kind === 'string' && token.text.includes('\\'))) return null;
+  try {
+    const [value, next] = literal(tokens, at);
+    return next === stop ? { value } : null;
+  } catch (error) {
+    if (error instanceof Unsure) return null;
+    throw error;
+  }
+}
+
 function readObject(tokens, at, found, imports) {
   const end = closing(tokens, at);
   let i = at + 1;
@@ -91,7 +106,10 @@ function readObject(tokens, at, found, imports) {
     const next = tokens[i + 1]?.text;
     if (next === ':') {
       const stop = valueEnd(tokens, i + 2);
-      if (JUDGED_KEYS.includes(key)) found.blocks.push(`${key}: ${judgedValue(tokens, i + 2, stop, imports)}`);
+      if (JUDGED_KEYS.includes(key)) {
+        found.blocks.push(`${key}: ${judgedValue(tokens, i + 2, stop, imports)}`);
+        if (found.data !== undefined) found.data.push([key, dataOf(tokens, i + 2, stop, imports)]);
+      }
       i = stop + 1;
     } else {
       // A shorthand, a method, a getter: fine for any other key, unsure for a judged one.
@@ -104,12 +122,51 @@ function readObject(tokens, at, found, imports) {
   return end + 1;
 }
 
-// The exported expression from `at`: an object, a wrapper around one, a merge of several, or an
-// imported name. Returns the index after it.
+// NB-155: 16 Dec 2026, round 10 replay: a `vite.config.ts` written as `defineConfig((env) => ({...}))`
+// stopped, judged whole, when a build plugin was added. A function whose body is one object literal,
+// returned by an arrow `=> ({...})` or by a lone `return {...};`, is read as that object. Its parameters
+// may hold no default value (`=`), which could change a value the test block reads. Any other body, a
+// branch or a statement before the return, stays unsure.
+const PARAMS = new Set(['(', ')', '{', '}', '[', ']', ',', ':', '.', '...', '<', '>', '|', '?']);
+function paramsEnd(tokens, at) {
+  if (tokens[at]?.kind === 'word' && tokens[at + 1]?.text === '=' && tokens[at + 2]?.text === '>') return at + 1;
+  if (tokens[at]?.text !== '(') return null;
+  const end = closing(tokens, at);
+  return tokens.slice(at, end + 1).every((token) => token.kind === 'word' || PARAMS.has(token.text)) ? end + 1 : unsure();
+}
+function functionObject(tokens, at) {
+  let i = tokens[at]?.text === 'async' ? at + 1 : at;
+  const named = tokens[i]?.text === 'function';
+  if (named) i += tokens[i + 1]?.kind === 'word' ? 2 : 1;
+  const params = paramsEnd(tokens, i);
+  if (params === null) return null;
+  i = params;
+  if (!named) {
+    if (tokens[i]?.text !== '=' || tokens[i + 1]?.text !== '>') return null;
+    i += 2;
+    if (tokens[i]?.text === '(' && tokens[i + 1]?.text === '{') {
+      const end = closing(tokens, i);
+      return closing(tokens, i + 1) === end - 1 ? { object: i + 1, end: end + 1 } : unsure();
+    }
+  }
+  if (tokens[i]?.text !== '{' || tokens[i + 1]?.text !== 'return' || tokens[i + 2]?.text !== '{') return unsure();
+  const body = closing(tokens, i);
+  const object = closing(tokens, i + 2);
+  const rest = tokens.slice(object + 1, body).map((token) => token.text);
+  return rest.length === 0 || (rest.length === 1 && rest[0] === ';') ? { object: i + 2, end: body + 1 } : unsure();
+}
+
+// The exported expression from `at`: an object, a wrapper around one, a merge of several, a function
+// that returns one (NB-155), or an imported name. Returns the index after it.
 function readExpression(tokens, at, found, imports) {
   const token = tokens[at];
   if (token === undefined) unsure();
   if (token.text === '{') return readObject(tokens, at, found, imports);
+  const fn = functionObject(tokens, at);
+  if (fn !== null) {
+    readObject(tokens, fn.object, found, imports);
+    return fn.end;
+  }
   if (token.kind !== 'word') unsure();
   if ((WRAPPERS.has(token.text) || token.text === MERGE) && tokens[at + 1]?.text === '(') {
     let i = at + 2;
@@ -149,6 +206,23 @@ export function testPart(text) {
 
 export const NO_TEST_PART = JSON.stringify({ refs: [], blocks: [] });
 
+// NB-157: the merged configurations and, for each judged key, its data (`{ value }`, `{ module }` with
+// the quoted module name, or null), or null when the reader is unsure.
+export function testData(text) {
+  const tokens = text === null ? null : scriptTokens(text);
+  if (tokens === null) return null;
+  try {
+    const starts = tokens.flatMap((token, i) => (token.text === 'export' && tokens[i + 1]?.text === 'default' ? [i + 2] : []));
+    if (starts.length !== 1) return null;
+    const found = { refs: [], blocks: [], data: [] };
+    readExpression(tokens, starts[0], found, importsOf(tokens));
+    return { refs: found.refs, data: found.data };
+  } catch (error) {
+    if (error instanceof Unsure) return null;
+    throw error;
+  }
+}
+
 // NB-116: an added Vite or Vitest configuration in a new package whose test block is a literal that
 // turns nothing off: `include` (some pattern), `environment`, `globals`, `setupFiles` that `exists`
 // finds, and `coverage` (its provider, reporters, folder, include and exclude, `all`, `thresholds`,
@@ -163,6 +237,7 @@ function literal(tokens, at) {
   if (token.kind === 'string') return [token.text.startsWith('`') && token.text.includes('${') ? unsure() : token.text.slice(1, -1), at + 1];
   if (token.kind === 'number') return [Number(token.text), at + 1];
   if (token.text === 'true' || token.text === 'false') return [token.text === 'true', at + 1];
+  if (token.text === 'null') return [null, at + 1];
   if (token.text === '[') {
     const out = [];
     let i = at + 1;

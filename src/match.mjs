@@ -6,6 +6,7 @@ import { NobackError, fail } from './errors.mjs';
 import { compileGlob, matchesAny } from './glob.mjs';
 import { blobsOf, listAt, listTrackedEntries } from './git.mjs';
 import { underRoot } from './paths.mjs';
+import { isDefaultTestGlob } from './starter.mjs';
 import { countsFromEntries } from './values.mjs';
 import { isPlainObject } from './util.mjs';
 
@@ -97,12 +98,22 @@ export const NOTHING_REACHED = 'its globs reach no file, so nothing was measured
 // A lock that holds findings, a glob that never reached a file, or no commit to look in keep the error.
 function isEmptied(ratchet, asked, idle, settled, { root, lockRaw, before, leftOut = [] }) {
   const holdsNothing = lockRaw === 0 || (isPlainObject(lockRaw) && Object.keys(lockRaw).length === 0);
-  if (before === null || !(ratchet.better === 'higher' || holdsNothing)) return false;
+  if (before === null || idle.length === 0 || !(ratchet.better === 'higher' || holdsNothing)) return false;
   if (idle.length !== asked.length || !idle.every((glob) => settled.includes(glob))) return false;
   const paths = listAt(root, before).map((entry) => entry.path);
   return idle.every((glob) => {
     const matcher = compileGlob(glob);
     return paths.some((path) => matcher.test(path) && !matchesAny(path, leftOut));
+  });
+}
+
+function quietDefaults(root, idle, before, leftOut) {
+  const defaults = idle.filter(isDefaultTestGlob);
+  if (defaults.length === 0 || before === null) return defaults;
+  const paths = listAt(root, before).map((entry) => entry.path);
+  return defaults.filter((glob) => {
+    const matcher = compileGlob(glob);
+    return !paths.some((path) => matcher.test(path) && !matchesAny(path, leftOut));
   });
 }
 
@@ -116,7 +127,11 @@ export function matchFiles(name, ratchet, root, settled = [], { lockRaw, before 
   // Each glob on its own: one typo among several globs must not read as "nothing to find there".
   // NB-132: what a glob reaches is what the globs with `!` do not leave out: a test file moved under
   // testdata/ leaves the glob of the test files idle, as a file deleted would.
-  const idle = asked.filter((glob, index) => !tracked.some((entry) => wanted[index].test(entry.path) && !matchesAny(entry.path, leftOut)));
+  const reachedNone = asked.filter((glob, index) => !tracked.some((entry) => wanted[index].test(entry.path) && !matchesAny(entry.path, leftOut)));
+  // NB-156: a place where a runner looks by default, written by Noback, that reached no file before the
+  // change either, is no typo and is not told; it counts the first test file put there.
+  const quiet = quietDefaults(root, reachedNone, before, leftOut);
+  const idle = reachedNone.filter((glob) => !quiet.includes(glob));
   const typo = idle.find((glob) => !settled.includes(glob));
   if (typo !== undefined && idle.length < asked.length) {
     fail(`ratchet "${name}": the glob "${typo}" reaches no tracked file (a glob takes **, * and ?, with no braces and no leading ./): fix it, or remove it from "in"`);
@@ -128,7 +143,7 @@ export function matchFiles(name, ratchet, root, settled = [], { lockRaw, before 
   const linkedDirectories = reached.filter((file) => file.real === LINKED_DIRECTORY).map((file) => file.rel);
   const found = reached.filter((file) => Buffer.isBuffer(file.real));
   // A glob that reaches nothing is a typo or a moved directory: it must not read as "zero matches".
-  if (found.length === 0 && !isEmptied(ratchet, asked, idle, settled, { root, lockRaw, before, leftOut })) fail(`ratchet "${name}": ${NOTHING_REACHED}`);
+  if (found.length === 0 && !isEmptied(ratchet, asked.filter((glob) => !quiet.includes(glob)), idle, settled, { root, lockRaw, before, leftOut })) fail(`ratchet "${name}": ${NOTHING_REACHED}`);
   const counts = countAll(name, ratchet, root, found.map((file) => file.real));
   const entries = found.map((file, index) => [file.rel, counts[index]]);
   const value = ratchet.type === 'number' ? entries.reduce((sum, [, count]) => sum + count, 0) : countsFromEntries(entries);

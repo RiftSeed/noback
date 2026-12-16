@@ -107,6 +107,27 @@ test('replay classify: a change that deletes the last file of a judge glob remov
   assert.deepEqual(found.at(-1), { commits: 2, stops: 1, records: 1, errors: 0 });
 });
 
+// Round 11, track L. 16 Dec 2026, round 10: a change of a held-out repository deleted nine judged files
+// at once, and the cap of five passes left every later check in an error.
+test('replay classify: a change that deletes the last files of seven judge globs at once removes all seven, and no check ends in an error', () => {
+  const packages = ['a', 'b', 'c', 'd', 'e', 'f', 'g'];
+  const repo = makeRepo({
+    'test/a.test.ts': tests(['one']),
+    ...Object.fromEntries(packages.flatMap((name) => [[`pkg-${name}/tsconfig.json`, '{ "compilerOptions": { "strict": true } }\n'], [`pkg-${name}/index.ts`, 'export const x = 1;\n']])),
+  });
+  for (const name of packages) git(repo, 'rm', '-q', `pkg-${name}/tsconfig.json`);
+  commitAll(repo, 'seven configurations deleted');
+  write(repo, 'pkg-a/index.ts', 'export const x = 2;\n');
+  commitAll(repo, 'the code alone');
+  const done = run(['run', repo, '2']);
+  assert.equal(done.status, 0, done.stderr);
+  const found = rows(done.stdout);
+  assert.deepEqual(found.filter((row) => row.error !== undefined), []);
+  const [stop] = found.filter((row) => row.commit !== undefined && row.ratchets !== undefined);
+  assert.deepEqual(stop.adapted, packages.map((name) => `removed the judge glob pkg-${name}/tsconfig.json, whose last file the change deleted`));
+  assert.deepEqual(found.at(-1), { commits: 2, stops: 1, records: 1, errors: 0 });
+});
+
 // 16 Dec 2026, round 8: the engineering lead recomputed the published replay numbers from the raw
 // data. The table of round 8 is held to the data it is made from, so that it cannot drift from it.
 // Round 8, track D: so is the table after it, with the noise stops counted again with the verdicts

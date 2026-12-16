@@ -8,9 +8,11 @@ import { actionBumps, addedNotes, floorOf, stricterNotes } from './stricter.mjs'
 import { NO_RENAMES, renamesSince } from './renames.mjs';
 import { toxEnvs } from './tox.mjs';
 import { isTestConfig, isViteConfig, NO_TEST_PART, testPart } from './testblock.mjs';
-import { postsStatus, testSteps, testStepsChange } from './workflow.mjs';
+import { postsStatus, runsTests, testSteps, testStepsChange } from './workflow.mjs';
 import { scriptsChange, stepScripts } from './stepscripts.mjs';
 import { freshNotes } from './fresh.mjs';
+import { goneWithDirectory, isLiteralGlob } from './gonedir.mjs';
+import { inlinedFrom, inlinedNotes } from './inlined.mjs';
 import { storedForm } from './stored.mjs';
 import { includesNothing } from './tsreach.mjs';
 import { loadBaseDeviations, loadWorkingDeviations } from './deviations.mjs';
@@ -192,8 +194,9 @@ function settingLoosenings(root, base, working) {
   const stricter = before.mode === 'record' && STRICTER_THAN_RECORD.includes(working.config.approval.mode);
   if (!deepEqual(before, working.config.approval) && !stricter) found.push(loosening('approval', 'the approval setting changed'));
   const judge = judgeMoves(base.config, working.config);
+  const gone = judge.gone.filter((glob) => !goneWithItsDirectory(root, base, glob));
   const weaker = [
-    ...(judge.gone.length > 0 ? [`removed from the judge globs: ${judge.gone.join(', ')}`] : []),
+    ...(gone.length > 0 ? [`removed from the judge globs: ${gone.join(', ')}`] : []),
     ...(judge.madeOptional.length > 0 ? [`made optional in the judge globs: ${judge.madeOptional.join(', ')}`] : []),
     ...(judge.sectioned.length > 0 ? [`judged by sections only from now on: ${judge.sectioned.join(', ')}`] : []),
     ...judge.fewerSections.map(({ glob, gone }) => `sections no longer judged in ${glob}: ${gone.join(', ')}`),
@@ -204,6 +207,27 @@ function settingLoosenings(root, base, working) {
     found.push(loosening('approvers', `added to ${approvers.path}: ${approvers.added.join(', ')}`));
   }
   return found;
+}
+
+// A judge file deleted that took nothing away: NB-157, a JSON module whose data a judged Vite
+// configuration now holds inline; NB-152, a configuration deleted with every tracked file of the
+// package it governed. Returns what the judge notes, or null.
+function deletionExcused(root, base, path, read) {
+  const configs = read.basePaths().filter((file) => isTestConfig(file) && read.judgedAtBase(file));
+  const inlined = inlinedFrom(path, configs, baseText(root, base), workingText(root));
+  if (inlined !== null) return { stricter: [inlined], inlined: true };
+  const gone = goneWithDirectory(path, read);
+  return gone === null ? null : { stricter: [], gone };
+}
+
+// NB-152, NB-157: a glob written as one path whose every file at the base the change deletes that way.
+// A pattern stays a loosening: it may reach files a later change adds.
+function goneWithItsDirectory(root, base, glob) {
+  if (!isLiteralGlob(glob)) return false;
+  const read = baseReader(root, base)();
+  const matcher = compileGlob(glob);
+  const files = read.basePaths().filter((path) => matcher.test(path));
+  return files.length > 0 && files.every((path) => !existsSync(join(root, path)) && deletionExcused(root, base, path, read) !== null);
 }
 
 // NB-17, NB-46: how the judge globs moved. A glob removed, or made optional, guards less; a glob
@@ -289,8 +313,12 @@ export function judgeChanges(root, base, working) {
   for (const { glob, added: names } of moreSections) found.push({ key: 'judge', message: `sections judged in ${glob} from now on: ${names.join(', ')}` });
   // NB-75, NB-76: a judge file made stricter passes, and says what moved; NB-79: so does one added.
   // NB-80: and so does one changed only in comments and whitespace.
-  for (const { path, stricter, added, comments, tests, workflow } of changedJudgeFiles(root, base).filter((entry) => entry.stricter !== null)) {
-    if (comments) found.push({ key: 'judge', message: `only comments or whitespace changed, no record needed: ${path}` });
+  const goneGlobs = judgeMoves(base.config, working.config).gone.filter((glob) => goneWithItsDirectory(root, base, glob));
+  if (goneGlobs.length > 0) found.push({ key: 'judge', message: `removed from the judge globs with the files they named, deleted with their package or moved inline: ${goneGlobs.join(', ')}` });
+  for (const { path, stricter, added, comments, tests, workflow, gone, inlined } of changedJudgeFiles(root, base).filter((entry) => entry.stricter !== null)) {
+    if (inlined) found.push({ key: 'judge', message: `test and lint settings read the same, no record needed: ${path}: ${stricter.join('; ')}` });
+    else if (gone !== undefined) found.push({ key: 'judge', message: `deleted with ${gone}, every tracked file of which the change deletes, no record needed: ${path}` });
+    else if (comments) found.push({ key: 'judge', message: `only comments or whitespace changed, no record needed: ${path}` });
     else if (tests) found.push({ key: 'judge', message: `${added ? 'added with no test or lint settings' : 'test and lint settings unchanged'}, no record needed: ${path}` });
     else if (workflow === undefined) found.push({ key: 'judge', message: `${added ? 'added' : 'made stricter'}, no record needed: ${path}: ${stricter.join('; ')}` });
     if (workflow !== undefined && !comments) found.push({ key: 'workflow', file: path, message: workflowNote(path, workflow, stricter) });
@@ -317,6 +345,8 @@ function sectionsOfPath(config, path) {
 }
 
 const textOrNull = (buffer) => (buffer === null ? null : buffer.toString('utf8'));
+const baseText = (root, base) => (path) => textOrNull(showAt(root, base.commit, path));
+const workingText = (root) => (path) => (existsSync(join(root, path)) && lstatSync(join(root, path)).isFile() ? readFileSync(join(root, path), 'utf8') : null);
 
 // NB-60: a file judged by sections whose sections read the same on both sides was not loosened.
 function sameSections(root, base, { path, bytes }, inTree, sections) {
@@ -334,7 +364,11 @@ function sameSections(root, base, { path, bytes }, inTree, sections) {
 function stricterOf(root, base, { path, bytes }, baseRead, sections, renames = () => NO_RENAMES) {
   const none = { stricter: null, added: false };
   if (signersMatcher(base.config).some((matcher) => matcher.test(path))) return none;
-  if (gitlinkAt(root, path) !== undefined || !existsSync(underRoot(root, bytes))) return none;
+  if (gitlinkAt(root, path) !== undefined) return none;
+  if (!existsSync(underRoot(root, bytes))) {
+    const excused = deletionExcused(root, base, path, baseRead());
+    return excused === null ? none : { ...excused, added: false };
+  }
   const before = textOrNull(showAt(root, base.commit, path));
   const after = storedForm(root, bytes).toString('utf8');
   // NB-84: a Vite configuration added with no test or lint settings, and one whose test and lint
@@ -352,8 +386,13 @@ function stricterOf(root, base, { path, bytes }, baseRead, sections, renames = (
   if (sections === null && isTestConfig(path) && isPlainOnBothSides(root, base, path, bytes)) {
     const was = testPart(before);
     if (was !== null && was === testPart(after)) return { stricter: [], added: false, tests: true };
+    // NB-157: a block moved between a JSON module and the file, with the same data.
+    const moved = inlinedNotes(path, before, after, baseText(root, base), workingText(root));
+    if (moved !== null) return { stricter: moved, added: false, inlined: true };
   }
-  return { stricter: stricterNotes(path, before, after, sections, { renames: renames() }), added: false };
+  const why = [];
+  const stricter = stricterNotes(path, before, after, sections, { ...baseRead(), renames: renames(), why });
+  return { stricter, added: false, ...(stricter === null && why.length > 0 ? { why } : {}) };
 }
 
 // NB-80: a link is read as the path it points to, where a space is no comment: only a plain file on
@@ -440,10 +479,8 @@ function configContext(root, base, baseRead) {
 }
 
 // NB-112: the scripts each package.json of the base must keep, from the test steps of the judged workflows.
-function derivedScripts(root, base) {
-  const paths = listAt(root, base.commit, undefined, { links: true }).map((entry) => entry.path);
-  const workflows = paths.filter((path) => stepsJudged(base.config, path)).map((path) => textOrNull(showAt(root, base.commit, path))).filter((text) => text !== null);
-  if (workflows.length === 0) return new Map();
+// The scripts of every package.json of the base, by path.
+function baseManifests(root, base, paths) {
   const manifests = new Map();
   for (const path of paths.filter((candidate) => PACKAGE.test(candidate))) {
     try {
@@ -453,7 +490,33 @@ function derivedScripts(root, base) {
       // A package.json that does not parse is judged as its globs say.
     }
   }
-  return stepScripts(manifests, workflows, judgedScripts(base.config));
+  return manifests;
+}
+
+// NB-82, NB-154: the scripts a workflow step may run that the judge reads: those the base judges, and
+// any script of a package.json of the base whose text runs a test runner, whatever its name
+// (`npm run verify` where `verify` is `vitest run`).
+const scriptsCache = new Map();
+function baseScripts(root, base) {
+  const key = `${root}\0${base.commit}`;
+  if (!scriptsCache.has(key)) scriptsCache.set(key, { paths: listAt(root, base.commit, undefined, { links: true }).map((entry) => entry.path) });
+  return scriptsCache.get(key);
+}
+function stepScriptNames(root, base) {
+  const found = baseScripts(root, base);
+  if (found.names === undefined) {
+    found.manifests = baseManifests(root, base, found.paths);
+    const running = [...found.manifests.values()].flatMap((scripts) => Object.entries(scripts).filter(([, text]) => runsTests(text)).map(([name]) => name));
+    found.names = sortedUnique([...judgedScripts(base.config), ...running]);
+  }
+  return found;
+}
+
+function derivedScripts(root, base) {
+  const workflows = baseScripts(root, base).paths.filter((path) => stepsJudged(base.config, path)).map((path) => textOrNull(showAt(root, base.commit, path))).filter((text) => text !== null);
+  if (workflows.length === 0) return new Map();
+  const { manifests, names } = stepScriptNames(root, base);
+  return stepScripts(manifests, workflows, names);
 }
 
 // NB-82: a workflow judged by its test steps.
@@ -471,6 +534,7 @@ const NO_STEPS = { on: {}, jobs: {}, judged: [] };
 
 function workflowNote(path, workflow, stricter) {
   const more = stricter.length > 0 ? ` (${stricter.join('; ')})` : '';
+  if (workflow.offline) return `${workflow.deleted ? 'deleted' : 'changed'}, it ran only on a schedule or by hand, so its test steps decided nothing about a change, for the code owner to review: ${path}${more}`;
   if (workflow.deleted) return `deleted, it ran no test step, for the code owner to review: ${path}`;
   if (workflow.added) return `added, for the code owner to review: ${path}${more}`;
   if (workflow.whole) return `changed, read whole, for the code owner to review: ${path}${more}`;
@@ -483,7 +547,7 @@ function workflowOf(root, base, { path, bytes }, context) {
   const before = textOrNull(showAt(root, base.commit, path));
   const inTree = gitlinkAt(root, path) === undefined && existsSync(underRoot(root, bytes));
   const after = inTree ? storedForm(root, bytes).toString('utf8') : null;
-  const scripts = judgedScripts(base.config);
+  const { names: scripts } = stepScriptNames(root, base);
   const was = before === null ? NO_STEPS : testSteps(before, scripts);
   // A file deleted takes its jobs with it; its triggers are no concern once nothing runs on them.
   const now = after === null ? { ...NO_STEPS, on: was?.on ?? {} } : testSteps(after, scripts);
@@ -496,7 +560,7 @@ function workflowOf(root, base, { path, bytes }, context) {
     return bumps === null ? { stricter: null, added: false, workflow: unread } : { stricter: bumps, added: false, workflow: { ...unread, loosened: [] } };
   }
   const change = testStepsChange(was, now, context);
-  const found = { ...workflow, loosened: change.loosened };
+  const found = { ...workflow, loosened: change.loosened, offline: change.offline === true };
   return { stricter: change.loosened.length > 0 ? null : change.stricter, added: before === null, workflow: found };
 }
 

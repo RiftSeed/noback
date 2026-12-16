@@ -7,6 +7,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { cli, commitAll, git, makeRepo, posixOnly, tmp, write } from './helpers.mjs';
+import { agentWarning, listsKey } from '../src/signed.mjs';
 
 const read = (dir, rel) => readFileSync(join(dir, rel), 'utf8');
 
@@ -141,4 +142,54 @@ test('NB-94 deviate --sign: a warning when the key is loaded in ssh-agent, and n
     assert.match(byPub.stdout + byPub.stderr, /loaded in ssh-agent/);
   });
   if (!ran) t.skip('no ssh-agent here');
+});
+
+// Round 11, track L. 16 Dec 2026: Windows skips the tests above, which make keys with ssh-keygen and run
+// ssh-agent, and NB-29 counts no skipped test. A public key written as text needs neither.
+const TEXT_KEY = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOv3s0m1xQbqL9cYy8n1d0V2bK3h9z8xg5u0fJr2wqZt dev@laptop';
+function textKeys() {
+  const dir = tmp();
+  write(dir, 'id.pub', `${TEXT_KEY}\n`);
+  write(dir, 'id', '-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAA\n-----END OPENSSH PRIVATE KEY-----\n');
+  write(dir, 'note.pub', 'not a key at all\n');
+  return { pub: join(dir, 'id.pub'), private: join(dir, 'id'), bad: join(dir, 'note.pub') };
+}
+
+test('NB-93 init --signed: a public key read as text sets mode signed and writes its line to the signers file, on every system', () => {
+  const keys = textKeys();
+  const repo = project();
+  const made = cli(repo, ['init', '--signed', '--key', keys.pub]);
+  assert.equal(made.status, 0, made.stdout + made.stderr);
+  assert.deepEqual(JSON.parse(read(repo, 'noback.json')).approval, { mode: 'signed', signers: '.noback/allowed_signers' });
+  assert.equal(read(repo, '.noback/allowed_signers'), `dev@example.com namespaces="noback" ${TEXT_KEY.split(' ').slice(0, 2).join(' ')}\n`);
+  assert.match(made.stdout, /ssh-add -c/);
+});
+
+test('NB-93 init --signed: a private key, a text that is no key, and --approver beside it are refused before anything is written, on every system', () => {
+  const keys = textKeys();
+  for (const [args, message] of [
+    [['--signed', '--key', keys.private], /is a private key: give the public half/],
+    [['--signed', '--key', keys.bad], /is not an OpenSSH public key/],
+    [['--signed', '--key', keys.pub, '--approver', 'alice'], /--signed excludes --record and --approver/],
+  ]) {
+    const repo = project();
+    const { status, stderr } = cli(repo, ['init', ...args]);
+    assert.equal(status, 2, args.join(' '));
+    assert.match(stderr, message);
+    assert.ok(!existsSync(join(repo, 'noback.json')), args.join(' '));
+  }
+});
+
+test('NB-94 deviate --sign: the listing of ssh-agent is read for the type and blob of the public key, on every system', () => {
+  const [type, blob] = TEXT_KEY.split(' ');
+  assert.equal(listsKey(`ssh-rsa AAAAB3Nza other\n${type} ${blob} someone@else\n`, TEXT_KEY), true);
+  assert.equal(listsKey(`${type} ${blob}`, `${TEXT_KEY}\n`), true);
+  assert.equal(listsKey(`${type} ${blob.slice(0, -1)}X dev@laptop\n`, TEXT_KEY), false);
+  assert.equal(listsKey(`ssh-rsa ${blob}\n`, TEXT_KEY), false);
+  assert.equal(listsKey('The agent has no identities.\n', TEXT_KEY), false);
+  assert.equal(listsKey('', ''), false);
+  // No agent set, or no public half beside the key: nothing to warn of.
+  const keys = textKeys();
+  assert.equal(agentWarning({}, keys.pub), null);
+  assert.equal(agentWarning({ SSH_AUTH_SOCK: join(tmp(), 'no-agent.sock') }, join(tmp(), 'missing')), null);
 });

@@ -184,6 +184,9 @@ export function renderAnnotations(result) {
   // NB-82: a workflow changed outside its test steps, on its file, for the code owner.
   const workflows = result.judge_changes.filter((item) => item.key === 'workflow')
     .map((item) => `::warning ${PLAIN_FILE.test(item.file ?? '') ? `file=${item.file},line=1,` : ''}title=noback workflow change to review::${escapeAnnotation(item.message)}\n`);
+  // NB-156: test files the change adds that a ratchet of the tests does not read.
+  const uncounted = result.judge_changes.filter((item) => item.key === 'uncounted')
+    .map((item) => `::warning title=noback tests not counted::${escapeAnnotation(item.message)}\n`);
   const invalid = result.invalid.map((entry) => {
     const where = PLAIN_PATH.test(entry.path) ? `file=${entry.path},line=1,` : '';
     return `::error ${where}title=noback::${escapeAnnotation(`deviation record ${entry.path} is not valid: ${entry.reason}`)}\n`;
@@ -214,5 +217,5 @@ export function renderAnnotations(result) {
   const unlinked = hasUnlinked(result.approval) ? [`::warning title=noback commit without login::${escapeAnnotation(unlinkedText(result.approval.unlinked_commits))}\n`] : [];
   // NB-52
   const warned = result.behind_warned.map((name) => `::warning title=noback lock behind::${escapeAnnotation(`the lock of "${name}" is behind what is measured: run noback tighten in the next change`)}\n`);
-  return [...errors, ...loose, ...movedBehind, ...invalid, ...idle, ...pending, ...unowned, ...decisions, ...settled, ...deferred, ...unlinked, ...warned, ...judge, ...workflows].join("");
+  return [...errors, ...loose, ...movedBehind, ...invalid, ...idle, ...pending, ...unowned, ...decisions, ...settled, ...deferred, ...unlinked, ...warned, ...judge, ...workflows, ...uncounted].join("");
 }

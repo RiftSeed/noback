@@ -57,6 +57,14 @@ function reach(path, value, paths, readBase) {
   return source.filter((candidate) => files.has(candidate) || (matchesAny(candidate, wanted) && !outside(candidate)));
 }
 
+// NB-151: the paths among `paths` that `include` entries of the configuration at `path` reach, read as
+// TypeScript reads them (a name with no wildcard and no dot in its last part is a directory).
+export function includedBy(path, entries, paths) {
+  const dir = posix.dirname(path);
+  const wanted = entries.map((entry) => compileGlob(asGlob(dir, entry)));
+  return paths.filter((candidate) => matchesAny(candidate, wanted));
+}
+
 // The note for an added configuration, or null. `context` gives baseFile(path), judgedAtBase(path),
 // basePaths() and workingPaths().
 export function reachNote(path, text, context) {

@@ -1,9 +1,12 @@
 // NB-81: a reader for the part of YAML that GitHub workflows and `.yarnrc.yml` use: block maps, block
-// sequences, plain and quoted scalars, `|` and `>` block scalars, flow sequences and maps on one line,
+// sequences, plain and quoted scalars, `|` and `>` block scalars, flow sequences and maps (NB-153: over lines),
 // comments, and an anchor on a value with its aliases. It runs nothing and loads nothing. Whatever it
 // is not sure of (an anchor on a key, an alias to nothing, a merge key, a tag, a key written twice, a
-// tab in the indentation, a flow collection or a quoted scalar over several lines, a second document)
+// tab in the indentation, a quoted scalar over several lines, a second document)
 // makes it return null, and the caller judges the file whole.
+// NB-153: 16 Dec 2026, round 10 replay: a matrix list written over several lines, `dir:` and then `[`
+// on its own line as prettier formats a long one, judged two workflows whole, and every edit of them
+// stopped. A flow collection may now span lines, each further in than the key it belongs to.
 // 16 Dec 2026, round 9: the evaluator who plays the agent asked that the test steps of every workflow
 // be judged, not whole files: "npm test || true in ci.yml" passed.
 
@@ -122,6 +125,28 @@ function flowValue(text, at) {
   return value;
 }
 
+// NB-153: a flow collection over several lines. The brackets are counted outside quotes, a comment
+// after ` #` is cut from each line, and a quote left open at the end of a line is unsure.
+function flowDepth(text) {
+  let depth = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    const char = text[i];
+    if (char === '"' || char === "'") i = quoted(text, i)[1] - 1;
+    else if (char === '[' || char === '{') depth += 1;
+    else if (char === ']' || char === '}') depth -= 1;
+  }
+  return depth;
+}
+function flowLine(text) {
+  for (let i = 0; i < text.length; i += 1) {
+    const char = text[i];
+    if (char === '"' || char === "'") i = quoted(text, i)[1] - 1;
+    else if (char === '#' && (i === 0 || /[ \t]/.test(text[i - 1]))) return text.slice(0, i).trim();
+  }
+  return text.trim();
+}
+const CLOSERS_ONLY = /^[\]}]+[ \t,]*$/;
+
 // The lines of the text, each with its indentation and its text; tabs in the indentation are unsure.
 function linesOf(text) {
   const raw = text.replace(/^﻿/, '').split(/\r?\n/);
@@ -160,6 +185,10 @@ class Reader {
 
   node(indent) {
     const line = this.next();
+    if (/^[[{]/.test(line.text)) {
+      this.at += 1;
+      return this.flow(line.text, indent - 1);
+    }
     if (isItem(line.text)) return this.sequence(indent);
     if (keyOf(line.text) !== null) return this.mapping(indent);
     return this.plainLines(indent - 1, '');
@@ -217,13 +246,29 @@ class Reader {
     const alias = /^\*([^\s,[\]{}]+)[ \t]*(?:#.*)?$/.exec(body);
     if (alias !== null) return this.anchors.has(alias[1]) ? structuredClone(this.anchors.get(alias[1])) : unsure();
     if (/^[|>]/.test(body)) return this.block(body, indent);
-    if (body[0] === '[' || body[0] === '{') return flowValue(body, 0);
+    if (body[0] === '[' || body[0] === '{') return this.flow(body, indent);
     if (body[0] === '"' || body[0] === "'") {
       const [value, end] = quoted(body, 0);
       if (!restIsEmpty(body, end)) unsure();
       return value;
     }
     return this.plainLines(indent, cutComment(body));
+  }
+
+  // NB-153: a flow collection that starts on `first` and may go on over the lines deeper than `indent`;
+  // a line of closing brackets alone may stand at `indent`.
+  flow(first, indent) {
+    let text = flowLine(first);
+    while (flowDepth(text) > 0) {
+      const line = this.lines[this.at];
+      if (line === undefined) unsure();
+      this.at += 1;
+      if (line.text.trim() === '' || line.text.trimStart().startsWith('#')) continue;
+      const part = flowLine(line.text);
+      if (line.indent <= indent && !(line.indent === indent && CLOSERS_ONLY.test(part))) unsure();
+      text = `${text} ${part}`;
+    }
+    return flowValue(text, 0);
   }
 
   // A plain scalar, and the lines deeper than `indent` that go on with it.

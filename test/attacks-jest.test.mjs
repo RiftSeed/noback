@@ -125,6 +125,11 @@ test('NB-106 attacks jest: the corpus holds the runner shortcuts of the Vitest c
   assert.ok(read(bases.byName, 'noback.json').includes('"tests-jest"'));
 });
 
+// Round 11, track L: the table read as data, on every system (Windows skips the runs, NB-29).
+test('NB-106 attacks jest: ATTACKS.md states one verdict for each case of the Jest corpus, read as data on every system', () => {
+  checkTable('## The Jest corpus', SHORTCUTS);
+});
+
 for (const shortcut of SHORTCUTS) {
   test(`attacks jest: ${shortcut.name}`, posixOnly, () => onBoth(bases, shortcut, RUN));
 }

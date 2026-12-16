@@ -84,6 +84,17 @@ export function switchToSigned(root, key) {
   return [`moved ${CONFIG_FILE} to mode signed (${from}) and wrote ${SIGNERS_FILE}`, ...signedLines(signerEmail(root), key.given), `next: commit ${CONFIG_FILE} and ${SIGNERS_FILE}`];
 }
 
+// NB-94: whether the listing of `ssh-add -L` holds the key of a public key file: the same type and blob
+// on one of its lines, whatever comment follows.
+export function listsKey(listing, publicText) {
+  const [type, blob] = String(publicText).trim().split(/\s+/);
+  if (!type || !blob) return false;
+  return String(listing).split(/\r?\n/).some((row) => {
+    const [rowType, rowBlob] = row.trim().split(/\s+/);
+    return rowType === type && rowBlob === blob;
+  });
+}
+
 // NB-94: a key whose public half ssh-agent lists can sign for any process of this user. Whether the
 // agent asks before each use (ssh-add -c) or the key asks for a touch cannot be read from outside, so
 // the warning states the rule. Null when no agent is set or the key is not listed in it.
@@ -96,13 +107,8 @@ export function agentWarning(env, keyFile) {
   } catch {
     return null;
   }
-  const [type, blob] = text.trim().split(/\s+/);
   const listed = spawnSync('ssh-add', ['-L'], { env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000 });
   if (listed.status !== 0 || typeof listed.stdout !== 'string') return null;
-  const held = listed.stdout.split('\n').some((row) => {
-    const [rowType, rowBlob] = row.trim().split(/\s+/);
-    return rowType === type && rowBlob === blob;
-  });
-  if (!held) return null;
+  if (!listsKey(listed.stdout, text)) return null;
   return 'warning: this key is loaded in ssh-agent (SSH_AUTH_SOCK), so any process of this user, an agent included, can sign with it without its passphrase. That is safe only if it was added with ssh-add -c, which asks before each use, or is a hardware key that asks for a touch; otherwise remove it from the agent (ssh-add -d) and sign with the passphrase';
 }

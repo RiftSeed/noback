@@ -54,7 +54,8 @@ test('NB-54 init: on test files only, focused-tests counts a test marked only an
   assert.deepEqual(Object.keys(ratchets), ['suppressions', 'expect-error', 'skipped-tests', 'focused-tests', 'tests', 'assertions']);
   assert.deepEqual([ratchets['focused-tests'].type, ratchets['focused-tests'].better, ratchets.assertions.type, ratchets.assertions.better], ['counts', 'lower', 'counts', 'higher']);
   const globs = ratchets.assertions.match.in.filter((glob) => !glob.startsWith('!'));
-  assert.deepEqual(globs, ['**/*.test.ts', '**/test_*.py', '**/*_test.go', 'tests/**/*.rs'], 'only the globs that reach a tracked file');
+  // NB-156: with a test file, each extension of JavaScript or TypeScript present has every default place.
+  assert.deepEqual(globs, ['**/*.test.ts', '**/*.spec.ts', '**/test/**/*.ts', '**/tests/**/*.ts', '**/__tests__/**', '**/test_*.py', '**/*_test.go', 'tests/**/*.rs'], 'the globs that reach a tracked file, and the default places of the extensions present');
   assert.deepEqual(ratchets['focused-tests'].match.in, ratchets.assertions.match.in);
   const lock = lockOf(repo);
   assert.deepEqual(lock['focused-tests'], { 'src/app.test.ts': 3 });

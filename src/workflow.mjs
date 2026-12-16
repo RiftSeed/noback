@@ -29,6 +29,14 @@ const KNOWN = [
   /(?<![\w./-])(?:npm|pnpm|yarn|bun)\s+run(?:-script)?\s+test[\w:.-]*/,
   /(?<![\w./-])(?:npm|pnpm|yarn|bun)\s+test[\w:.-]*/,
 ];
+// NB-154: a package script whose text runs a test runner, which a step may call by any name.
+const TEST_RUNNER = [
+  /(?<![\w./-])(?:(?:npx|pnpx|bunx|pnpm\s+exec|yarn\s+exec)\s+)?(?:vitest|jest|mocha|ava|tap|pytest|tox|nox)(?![\w./-])/,
+  /(?<![\w./-])playwright\s+test(?![\w.-])/,
+  /(?<![\w./-])node\s+(?:[^\n]*\s)?--test(?![\w-])/,
+  /(?<![\w./-])(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?t(?:est)?(?![\w:.-])/,
+];
+export const runsTests = (text) => typeof text === 'string' && TEST_RUNNER.some((pattern) => pattern.test(text));
 const RUNS_SCRIPT = /(?<![\w./-])(?:npm\s+run(?:-script)?|(?:pnpm|yarn|bun)(?:\s+run)?)\s+([\w:.-]+)/g;
 // What makes a step pass whatever its command returns.
 const ESCAPES = [/\|\|\s*(?:true\b|exit\s+0\b|:(?=\s|$))/, /;\s*(?:true|exit\s+0)\s*$/m, /\bset\s+\+e\b/];
@@ -326,10 +334,23 @@ function actionChange(was, now, where, out) {
   if (keys.length > 0) out.loosened.push(`${where}: its inputs changed (${keys.sort().join(', ')})`);
 }
 
-// The fields of a step or a job that decide whether it runs and whether its failure counts.
-function fieldsChange(was, now, where, out, fields) {
+// NB-154: a condition on the name of the event that holds for every event the base was triggered by.
+// 16 Dec 2026, round 10 replay: a release workflow gained a manual trigger and put each of its jobs
+// under `if: github.event_name == 'push'`, push being its only trigger before, and stopped.
+const EVENT_TEST = /^(?:\$\{\{\s*)?github\.event_name\s*(==|!=)\s*(['"])([\w-]+)\2(?:\s*\}\})?$/;
+function trueOnEvery(condition, events) {
+  if (typeof condition !== 'string' || events === null || events.length === 0) return false;
+  const found = EVENT_TEST.exec(condition.trim());
+  if (found === null) return false;
+  return found[1] === '==' ? events.every((event) => event === found[3]) : !events.includes(found[3]);
+}
+
+// The fields of a step or a job that decide whether it runs and whether its failure counts. `events`
+// are the triggers of the base file.
+function fieldsChange(was, now, where, out, fields, events = null) {
   // A condition removed runs the step or job in every case: stricter (attrs, round 9 replay).
   if ((now.if ?? null) === null && (was.if ?? null) !== null) out.stricter.push(`${where}: its if: removed`);
+  else if ((was.if ?? null) === null && trueOnEvery(now.if, events)) out.stricter.push(`${where}: its if: added, true on every event that triggered the file before`);
   else if (canon(was.if) !== canon(now.if)) out.loosened.push(`${where}: its if: changed (${JSON.stringify(was.if)} → ${JSON.stringify(now.if)})`);
   if (softened(was['continue-on-error'], now['continue-on-error'])) out.loosened.push(`${where}: continue-on-error: ${JSON.stringify(now['continue-on-error'])}`);
   else if (canon(was['continue-on-error']) !== canon(now['continue-on-error'])) out.stricter.push(`${where}: continue-on-error removed`);
@@ -344,7 +365,7 @@ function fieldsChange(was, now, where, out, fields) {
 // The steps of the base job that the judge reads, each matched to a step of the change with the same
 // script; what is left over was removed or changed. NB-110: a script rewritten is read around its
 // command; NB-111: the env of a test step is judged whole.
-function stepsChange(id, was, now, out, context, matrix = null) {
+function stepsChange(id, was, now, out, context, matrix = null, events = null) {
   const left = [...now.steps];
   const before = out.loosened.length;
   const rewritten = [];
@@ -367,7 +388,7 @@ function stepsChange(id, was, now, out, context, matrix = null) {
       rewritten.push(step.command);
     }
     envChange(step.env, next.env, `${where}: its env`, out, true, matrix, { before: step.run, after: next.run });
-    fieldsChange(step, next, where, out, ['shell', 'working-directory']);
+    fieldsChange(step, next, where, out, ['shell', 'working-directory'], events);
     left.splice(at, 1);
   }
   if (out.loosened.length > before) return;
@@ -386,19 +407,67 @@ function renamedJob(was, before, after) {
     : after.jobs[id].uses === was.uses)) ?? null;
 }
 
+// NB-154: the events of a workflow that run it with no change to judge: on a schedule, or by hand.
+const OFFLINE = ['schedule', 'workflow_dispatch'];
+// NB-154: a workflow with no test step that ran on pull requests, kept in the change, no longer does.
+// 16 Dec 2026, round 11: once the reader read a matrix over lines, a workflow that built every example
+// on pull requests and lost its `pull_request` trigger passed; a check of pull requests may be required.
+const PR_EVENTS = ['pull_request', 'pull_request_target', 'merge_group'];
+function prChecksDropped(before, after, out) {
+  const runs = Object.values(before.jobs).some((job) => job.steps.some((step) => step.run !== null));
+  const kept = Object.keys(after.jobs).length > 0;
+  if (!runs || !kept) return;
+  for (const event of PR_EVENTS.filter((name) => Object.hasOwn(before.on, name) && !Object.hasOwn(after.on, name))) {
+    out.loosened.push(`on: ${event} removed, so the steps this workflow ran on pull requests no longer run there`);
+  }
+}
+
+// NB-154: how a filter of an event moved. A list that grows (`branches`, `paths`, `tags`, `types`) or
+// an `-ignore` list that shrinks runs the workflow in more cases; an exclusion (`!`) added, an entry
+// removed, a filter added where there was none, or a `types` list set or dropped, is a narrowing.
+const IGNORES = (key) => key.endsWith('-ignore');
+function listMove(key, was, now) {
+  if (canon(was) === canon(now)) return 'same';
+  if (key === 'types' && (was === null || now === null)) return 'narrowed';
+  if (was === null) return 'narrowed';
+  if (now === null) return 'widened';
+  const [before, after] = [asList(was), asList(now)];
+  const [positiveWas, positiveNow] = [before.filter((item) => !item.startsWith('!')), after.filter((item) => !item.startsWith('!'))];
+  const [negativeWas, negativeNow] = [before.filter((item) => item.startsWith('!')), after.filter((item) => item.startsWith('!'))];
+  if (IGNORES(key)) return after.every((item) => before.includes(item)) ? 'widened' : 'narrowed';
+  const grows = positiveWas.every((item) => positiveNow.includes(item)) && negativeNow.every((item) => negativeWas.includes(item));
+  return grows ? 'widened' : 'narrowed';
+}
+function filtersChange(was, now) {
+  const moves = FILTERS.map((key) => [key, listMove(key, was[key], now[key])]);
+  return { narrowed: moves.filter(([, move]) => move === 'narrowed').map(([key]) => key), widened: moves.filter(([, move]) => move === 'widened').map(([key]) => key) };
+}
+
 // What the change loosened and what it made stricter in the test steps of a workflow read on both sides.
 export function testStepsChange(before, after, context = null) {
   const out = { loosened: [], stricter: [] };
+  const events = Object.keys(before.on);
   if (before.judged.length === 0) {
+    prChecksDropped(before, after, out);
     if (after.judged.length > 0) out.stricter.push('test steps added');
     return out;
   }
-  for (const [event, settings] of Object.entries(before.on)) {
-    if (!Object.hasOwn(after.on, event)) out.loosened.push(`on: ${event} removed`);
-    else if (canon(filters(settings)) !== canon(filters(after.on[event]))) out.loosened.push(`on: ${event} changed (${FILTERS.filter((key) => canon(filters(settings)[key]) !== canon(filters(after.on[event])[key])).join(', ')})`);
+  // NB-154: a workflow that ran only on a schedule or by hand decided nothing about a change.
+  if (events.length > 0 && events.every((event) => OFFLINE.includes(event))) {
+    out.offline = true;
+    return out;
   }
-  const events = Object.keys(after.on).filter((event) => !Object.hasOwn(before.on, event));
-  if (events.length > 0) out.stricter.push(`on: ${events.join(', ')} added`);
+  for (const [event, settings] of Object.entries(before.on)) {
+    if (!Object.hasOwn(after.on, event)) {
+      out.loosened.push(`on: ${event} removed`);
+      continue;
+    }
+    const { narrowed, widened } = filtersChange(filters(settings), filters(after.on[event]));
+    if (narrowed.length > 0) out.loosened.push(`on: ${event} changed (${narrowed.join(', ')})`);
+    else if (widened.length > 0) out.stricter.push(`on: ${event} widened (${widened.join(', ')})`);
+  }
+  const fresh = Object.keys(after.on).filter((event) => !Object.hasOwn(before.on, event));
+  if (fresh.length > 0) out.stricter.push(`on: ${fresh.join(', ')} added`);
   envChange(before.env ?? {}, after.env ?? {}, 'env of the file', out, false);
   const taken = new Set();
   for (const id of before.judged) {
@@ -420,11 +489,11 @@ export function testStepsChange(before, after, context = null) {
       if (readsAxes(now, others)) out.loosened.push(`${where}: a test step reads an axis the split added (${others.join(', ')})`);
       now = { ...readBack(now, matrix.into), strategy: now.strategy };
     }
-    fieldsChange(was, now, where, out, ['uses', 'shell']);
+    fieldsChange(was, now, where, out, ['uses', 'shell'], events);
     envChange(was.env ?? {}, now.env ?? {}, `${where}: its env`, out, false, matrix);
     const needs = asList(now.needs).filter((name) => !asList(was.needs).includes(name));
     if (needs.length > 0) out.loosened.push(`${where}: needs ${needs.join(', ')} added`);
-    stepsChange(id, was, now, out, context, matrix);
+    stepsChange(id, was, now, out, context, matrix, events);
   }
   if (after.judged.some((id) => !taken.has(id) && before.jobs[id] === undefined)) out.stricter.push('jobs with test steps added');
   return out;
