@@ -20,7 +20,7 @@ const lower = (path) => (/^[A-Za-z]:\//.test(path) ? `${path[0].toLowerCase()}${
 function throughLinks(path) {
   for (let folder = path, rest = ''; folder !== dirname(folder); rest = folder.slice(dirname(folder).length) + rest, folder = dirname(folder)) {
     try {
-      return slashes(realpathSync.native(folder)) + slashes(rest);
+      return slashes(realpathSync.native(folder)).replace(/^\/\/\?\//, '') + slashes(rest);
     } catch {
       // not there: try the folder above
     }
@@ -33,7 +33,7 @@ function throughLinks(path) {
 function relative(format, file, roots) {
   const path = slashes(file);
   if (!ABSOLUTE.test(path)) return path.replace(/^(?:\.\/)+/, '');
-  const bases = roots.map((candidate) => lower(slashes(candidate)).replace(/\/+$/, ''));
+  const bases = [...new Set(roots.flatMap((candidate) => [candidate, throughLinks(slashes(candidate))]).map((candidate) => lower(slashes(candidate)).replace(/\/+$/, '')))];
   for (const candidate of [path, throughLinks(path)]) {
     for (const root of bases) {
       if (lower(candidate).startsWith(`${root}/`)) return candidate.slice(root.length + 1);
