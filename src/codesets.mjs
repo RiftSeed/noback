@@ -116,7 +116,9 @@ export function selectionChange(tool, before, after) {
       if (baseHere && !nowHere) lost.push(`${code} in ${pattern}`);
     }
   }
-  if (lost.length > 0) return { notes: null, lost };
+  // A sample cut from a selector lost with it is not named again: PLW0108 lost says PLW01080 is.
+  const named = lost.filter((item) => !lost.some((other) => other !== item && item.startsWith(other.split(' in ')[0]) && item.endsWith(other.slice(other.split(' in ')[0].length))));
+  if (lost.length > 0) return { notes: null, lost: named };
   const gained = now.ignore.filter((code) => !was.ignore.includes(code));
   const said = gained.length > 0 ? `, newly ignored codes the base did not enforce: ${gained.slice(0, 8).join(', ')}${gained.length > 8 ? ', ...' : ''}` : '';
   return { notes: [`the rule set: every code the base enforced is still enforced${said}`], lost: [] };

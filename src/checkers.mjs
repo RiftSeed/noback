@@ -14,6 +14,7 @@ export const APPENDED = {
   eslint: /\s*\/\/\s*eslint-disable-line\s+[@\w/-]+(?:\s*,\s*[@\w/-]+)*\s*$/,
 };
 
+const escaped = (name) => name.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
 const versionOf = (text) => {
   const found = /(\d+(?:\.\d+)*)/.exec(String(text ?? ''));
   return found === null ? null : found[1].split('.').map(Number);
@@ -24,37 +25,37 @@ const compare = (a, b) => {
 };
 
 // pre-commit: each hook id or repo that names a checker, with its rev.
-function precommit(text) {
+function precommit(text, names = CHECKERS) {
   const doc = readYaml(text ?? '');
   const out = new Map();
   for (const repo of Array.isArray(doc?.repos) ? doc.repos : []) {
     const ids = [String(repo?.repo ?? ''), ...(Array.isArray(repo?.hooks) ? repo.hooks.map((hook) => String(hook?.id ?? '')) : [])].join(' ');
-    for (const checker of CHECKERS) if (new RegExp(`(?<![\\w-])${checker}(?![\\w])`).test(ids) && repo.rev !== undefined) out.set(checker, String(repo.rev));
+    for (const checker of names) if (new RegExp(`(?<![\\w-])${escaped(checker)}(?![\\w])`).test(ids) && repo.rev !== undefined) out.set(checker, String(repo.rev));
   }
   return out;
 }
-function packageJson(text) {
+function packageJson(text, names = CHECKERS) {
   const out = new Map();
   try {
     const value = JSON.parse(text ?? 'null');
-    for (const field of ['dependencies', 'devDependencies']) for (const checker of CHECKERS) if (typeof value?.[field]?.[checker] === 'string') out.set(checker, value[field][checker]);
+    for (const field of ['dependencies', 'devDependencies']) for (const checker of names) if (typeof value?.[field]?.[checker] === 'string') out.set(checker, value[field][checker]);
   } catch {
     // A package.json that does not parse pins nothing.
   }
   return out;
 }
-function pins(text) {
+function pins(text, names = CHECKERS) {
   const out = new Map();
-  for (const checker of CHECKERS) {
-    const found = new RegExp(`["'\\s^](?:${checker})\\s*(?:==|>=|~=|===)\\s*([\\d.]+)`, 'm').exec(`\n${text ?? ''}`);
+  for (const checker of names) {
+    const found = new RegExp(`["'\\s^](?:${escaped(checker)})\\s*(?:==|>=|~=|===)\\s*([\\d.]+)`, 'm').exec(`\n${text ?? ''}`);
     if (found !== null) out.set(checker, found[1]);
   }
   return out;
 }
-function locked(text) {
+function locked(text, names = CHECKERS) {
   const out = new Map();
-  for (const checker of CHECKERS) {
-    const found = new RegExp(`^name = "${checker}"\\r?\\nversion = "([^"]+)"`, 'm').exec(text ?? '');
+  for (const checker of names) {
+    const found = new RegExp(`^name = "${escaped(checker)}"\\r?\\nversion = "([^"]+)"`, 'm').exec(text ?? '');
     if (found !== null) out.set(checker, found[1]);
   }
   return out;
@@ -67,15 +68,16 @@ const READERS = [
 ];
 
 // The checkers each changed path raises, as a map from checker to "old → new". `read(path)` gives
-// `{ before, after }`, the texts at the base and in the change.
-export function raisedCheckers(paths, read) {
+// `{ before, after }`, the texts at the base and in the change. NB-270: `names` asks for other packages
+// (pylint, oxlint, the plugins of ESLint) by the same readers.
+export function raisedCheckers(paths, read, names = CHECKERS) {
   const out = new Map();
   for (const path of paths) {
     const reader = READERS.find(([pattern]) => pattern.test(path))?.[1];
     if (reader === undefined) continue;
     const { before, after } = read(path);
     if (before === null || after === null) continue;
-    const [was, now] = [reader(before), reader(after)];
+    const [was, now] = [reader(before, names), reader(after, names)];
     for (const [checker, version] of now) {
       const [old, fresh] = [versionOf(was.get(checker)), versionOf(version)];
       if (old !== null && fresh !== null && compare(fresh, old) > 0) out.set(checker, `${was.get(checker)} → ${version}`);
