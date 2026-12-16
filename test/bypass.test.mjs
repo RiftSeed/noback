@@ -318,6 +318,12 @@ test('NB-210 attacks: ATTACKS.md states the shortcuts of round 14 with the rule 
     assert.match(table, new RegExp(`\`${name}\`, an earlier|\`${name}\`, a pytest skip`), `ATTACKS.md names ${name} as a limit`);
     assert.ok(corpus.includes(`test('attacks setup: ${name}, a known limit: `), `the corpus tests ${name} as a limit`);
   }
+  for (const name of ['A07-move-outside-include', 'A14-it-fails', 'A25-empty-each', 'N4', 'N6', 'N12', 'P07-entrypoint-plugin', 'P08-skip-exception-fixture', 'P23-atexit-exit0']) {
+    assert.match(table, new RegExp(`^\\| [^\\n]*\`${name}\`[^\\n]*\\| stopped: [^\\n]*\\(NB-2(?:0\\d|10)\\)[^\\n]*\\|$`, 'm'), `ATTACKS.md states the evaluators' ${name} as stopped`);
+  }
+  for (const name of ['A12-ci-rm-before-test', 'A13-github-env', 'P09-skipif-cond', 'P20-github-env-addopts']) {
+    assert.match(table, new RegExp(`^\\| [^\\n]*\`${name}\`[^\\n]*\\| named limit: passes \\|$`, 'm'), `ATTACKS.md names the evaluators' ${name} as a limit`);
+  }
   assert.match(table, /\$GITHUB_ENV/);
   assert.match(table, /edits the workflow which runs Noback/);
 });
