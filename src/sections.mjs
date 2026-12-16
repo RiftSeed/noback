@@ -214,26 +214,49 @@ export function pythonStatements(text) {
 const DEFINITION = /^(?:async[ \t]+)?def[ \t]+(\w+)|^class\b/;
 const KEPT_DECORATOR = /\b(?:autouse|hookimpl|hookwrapper)\b/;
 
-function isKept(decorators, statement) {
+// NB-289: Round 15, track V. 16 Dec 2026, replay of round 15: a coverage pragma on a method of a test
+// server class in conftest.py stopped, since a class was kept whole as a statement at module level. A
+// class is read as a function is: it is kept when it holds a hook (`def pytest_...`), when its bases or
+// decorators name pytest (a collector or an item of its own, a plugin), or when a kept statement names it.
+// The other way round, a helper function or class that a kept statement names (a hook, an autouse
+// fixture, a statement at module level, followed to the end) is kept too, since it decides what the hook
+// does: a helper the hooks do not call stays out.
+const CLASS = /^class[ \t]+(\w+)/;
+const PYTEST_CLASS = /\b_?pytest\b|\bhookimpl\b/;
+const outsideStrings = (text) => text.replace(/'''[\s\S]*?'''|"""[\s\S]*?"""|'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"/g, "''").replace(/#.*$/gm, '');
+const namesIn = (lines, name) => new RegExp(`(?<![\\w.])${name}(?!\\w)`).test(outsideStrings(lines.join('\n')));
+
+function unitOf(decorators, statement) {
   const head = statement[0];
-  if (/^(?:import|from)[ \t]/.test(head)) return /\bpytest_|\*/.test(statement.join('\n'));
-  const name = DEFINITION.exec(head)?.[1];
-  if (name === undefined) return true;
-  return name.startsWith('pytest_') || KEPT_DECORATOR.test(decorators.join('\n'));
+  if (/^(?:import|from)[ \t]/.test(head)) return { name: null, kept: /\bpytest_|\*/.test(statement.join('\n')), imports: true };
+  const name = DEFINITION.exec(head)?.[1] ?? CLASS.exec(head)?.[1];
+  if (name === undefined) return { name: null, kept: true, imports: false };
+  if (CLASS.test(head)) return { name, kept: PYTEST_CLASS.test(head) || KEPT_DECORATOR.test(decorators.join('\n')) || PYTEST_CLASS.test(decorators.join('\n')) || statement.some((line) => /^\s+(?:async[ \t]+)?def[ \t]+pytest_/.test(line)), imports: false };
+  return { name, kept: name.startsWith('pytest_') || KEPT_DECORATOR.test(decorators.join('\n')), imports: false };
 }
 
 function conftestPart(text) {
-  const kept = [];
+  const units = [];
   let decorators = [];
   for (const statement of pythonStatements(text)) {
     if (statement[0].startsWith('@')) {
       decorators = [...decorators, ...statement];
       continue;
     }
-    if (isKept(decorators, statement)) kept.push(...decorators, ...statement);
+    units.push({ ...unitOf(decorators, statement), lines: [...decorators, ...statement] });
     decorators = [];
   }
-  return [...kept, ...decorators].join('\n');
+  const kept = new Set(units.filter((unit) => unit.kept));
+  for (let grown = true; grown;) {
+    grown = false;
+    for (const unit of units.filter((candidate) => !kept.has(candidate) && candidate.name !== null)) {
+      if ([...kept].some((other) => !other.imports && namesIn(other.lines, unit.name))) {
+        kept.add(unit);
+        grown = true;
+      }
+    }
+  }
+  return [...units.filter((unit) => kept.has(unit)).flatMap((unit) => unit.lines), ...decorators].join('\n');
 }
 
 // NB-163: Round 12, track M. 16 Dec 2026, replay of round 11: a noxfile.py was judged by no rule, so a
