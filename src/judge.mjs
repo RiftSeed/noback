@@ -3,9 +3,10 @@ import { join, posix } from 'node:path';
 import { approversAt } from './approvals.mjs';
 import { CONFIG_FILE, DEVIATIONS_DIR, LOCK_FILE, approversPath, emptyLock, judgeGlobs, optionalGlobs, parseConfig, parseLock, sectionsByGlob, signersPath } from './config.mjs';
 import { onlyCommentsChanged } from './comments.mjs';
-import { judgedPart, TEST_STEPS } from './sections.mjs';
+import { judgedPart, NOX_SESSIONS, NOXFILE, TEST_STEPS } from './sections.mjs';
 import { actionBumps, addedNotes, floorOf, stricterNotes } from './stricter.mjs';
 import { goFloorOf, nodeFloorOf } from './floors.mjs';
+import { noxChange } from './nox.mjs';
 import { NO_RENAMES, renamesSince } from './renames.mjs';
 import { toxEnvs } from './tox.mjs';
 import { isTestConfig, isViteConfig, isVitestConfig, NO_TEST_PART, testPart } from './testblock.mjs';
@@ -391,6 +392,12 @@ function stricterOf(root, base, { path, bytes }, baseRead, sections, renames = (
   if (sections !== null && MAKEFILE.test(path)) {
     const change = makeChange(before, after, sections, configContext(root, base, baseRead), posix.dirname(path) === '.' ? '' : posix.dirname(path));
     return change.loosened.length > 0 ? { stricter: null, added: false, why: change.loosened } : { stricter: change.stricter, added: false };
+  }
+  // NB-180: the sessions of a noxfile read statement by statement.
+  if (sections !== null && sections.length === 1 && sections[0] === NOX_SESSIONS && NOXFILE.test(path)) {
+    const change = noxChange(before, after, projectFloor(root, base));
+    if (change.loosened.length > 0) return { stricter: null, added: false, why: change.loosened };
+    return { stricter: change.stricter.length > 0 ? change.stricter : ['the same statements, written another way'], added: false };
   }
   if (sections === null && isTestConfig(path) && isPlainOnBothSides(root, base, path, bytes)) {
     const was = testPart(before);

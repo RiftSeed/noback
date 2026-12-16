@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { validateConfig } from '../src/config.mjs';
+import { noxChange } from '../src/nox.mjs';
 import { judgedPart } from '../src/sections.mjs';
 import { testCommand } from '../src/workflow.mjs';
 import { cli, commitAll, git, makeRepo, write } from './helpers.mjs';
@@ -79,4 +80,56 @@ test('NB-163 init and check: a tracked noxfile.py is judged by its sessions; one
   assert.equal(docs.run.status, 0, docs.run.stdout);
   const dropped = changed(repo, { '.github/workflows/ci.yml': PROJECT['.github/workflows/ci.yml'].replace('-s tests lint', '-s lint') });
   assert.equal(dropped.run.status, 1, dropped.run.stdout);
+});
+
+// Round 13, track N. 16 Dec 2026, replay of round 12: a noxfile reformatted by a formatter, a run of mypy
+// added at the end of a session, and a list of versions that follows the support floor each stopped.
+const nox = (from, to, floor = null) => noxChange(from, to, floor);
+const REFORMATTED = NOX.replace("nox.options.sessions = [\"tests\", \"lint\"]", "nox.options.sessions = [\n    'tests',\n    'lint',  # both\n]").replace('    session.run("ruff", "check", ".")', '    session.run(\n        "ruff",\n        "check",\n        ".",\n    )');
+test('NB-180 nox: a noxfile reformatted, a docstring, session.notify, tags or reuse_venv, a checker run appended to a session, a constant added or written another way, and versions below the floor taken out pass with a note', () => {
+  for (const [to, floor, note] of [
+    [REFORMATTED, null, null],
+    [NOX.replace('def tests(session):\n', 'def tests(session):\n    """Run the tests."""\n'), null, /docstring or session\.notify/],
+    [NOX.replace('    session.run("ruff", "check", ".")\n', '    session.run("ruff", "check", ".")\n    session.notify("tests")\n'), null, /docstring or session\.notify/],
+    [NOX.replace('@nox.session(python=PYTHONS)', '@nox.session(python=PYTHONS, tags=["ci"], reuse_venv=True)'), null, /tags changed, which decides no check/],
+    [NOX.replace('    session.run("ruff", "check", ".")\n', '    session.run("ruff", "check", ".")\n    session.run("mypy", "--warn-unused-ignores", TYPED)\n').replace('PYTHONS = ["3.10", "3.12"]', 'PYTHONS = ["3.10", "3.12"]\nTYPED = "tests/typing"'), null, /lint: a run of mypy added at its end.*|TYPED: a constant added/],
+    [NOX.replace('PYTHONS = ["3.10", "3.12"]', 'PYTHONS = ["3.11", "3.12", "3.13t"]'), { before: [3, 10], after: [3, 11] }, /PYTHONS: 3\.10 below the support floor taken out, 3\.11, 3\.13t added/],
+    [NOX.replace('PYTHONS = ["3.10", "3.12"]', "PYTHONS = ['3.10', '3.12']\nLATEST = PYTHONS[-1]").replace('@nox.session(python=PYTHONS)', '@nox.session(python=LATEST)'), null, null],
+  ]) {
+    const found = nox(NOX, to, floor);
+    if (note === null && to.includes('LATEST')) {
+      assert.match(found.loosened.join('; '), /python= changed/, 'a list narrowed to its last version');
+      continue;
+    }
+    assert.deepEqual(found.loosened, [], to);
+    if (note !== null) assert.match(found.stricter.join('; '), note);
+  }
+  const latest = 'import nox\n\nSUPPORTED = ["3.12", "3.13"]\nLATEST = SUPPORTED[-1]\n\n\n@nox.session(python=LATEST)\ndef tests(session):\n    session.run("pytest")\n';
+  assert.deepEqual(nox(latest, latest.replace('LATEST = SUPPORTED[-1]', 'LATEST = "3.13"')).stricter, ['LATEST: written another way, the same value']);
+});
+
+test('NB-180 attack: a session.run argument changed beside a docstring, a run added before others or one that fixes, an install changed, a version above the floor taken out, or a module setting changed stays a loosening', () => {
+  for (const [to, floor] of [
+    [NOX.replace('def tests(session):\n', 'def tests(session):\n    """Run the tests."""\n').replace('"pytest", *pytest_args(session)', '"pytest", "-k", "not slow", *pytest_args(session)'), null],
+    [NOX.replace('    session.run("ruff", "check", ".")\n', '    session.run("ruff", "check", "--fix", ".")\n    session.run("ruff", "check", ".")\n'), null],
+    [NOX.replace('    session.run("ruff", "check", ".")\n', '    session.run("ruff", "check", ".")\n    session.run("ruff", "format", ".")\n'), null],
+    [NOX.replace('    session.run("ruff", "check", ".")\n', '    session.run("ruff", "check", ".")\n    session.run("python", "-c", "print(1)")\n'), null],
+    [NOX.replace('session.install("-e", ".[test]")', 'session.install("-e", ".[test]", "pytest-skip-slow")'), null],
+    [NOX.replace('PYTHONS = ["3.10", "3.12"]', 'PYTHONS = ["3.12"]'), { before: [3, 10], after: [3, 10] }],
+    [NOX.replace('nox.options.sessions = ["tests", "lint"]', 'nox.options.sessions = ["lint"]'), null],
+    [NOX.replace('@nox.session(python=PYTHONS)', '@nox.session(python=PYTHONS, venv_backend="none")'), null],
+    [NOX.replace('    return ["-q", *session.posargs]', '    """Arguments."""\n    return ["-q", "-x", *session.posargs]'), null],
+    [NOX.replace('PYTHONS = ["3.10", "3.12"]', 'PYTHONS = ["3.10", "3.12"]\nnox.options.error_on_missing_interpreters = False'), null],
+  ]) {
+    assert.notDeepEqual(nox(NOX, to, floor).loosened, [], to);
+  }
+});
+
+test('NB-180 check: a noxfile reformatted, or a checker run appended to a test session, passes with a note; a session.run argument changed beside it stops', () => {
+  const { repo } = adopted();
+  const formatted = changed(repo, { 'noxfile.py': REFORMATTED });
+  assert.equal(formatted.run.status, 0, formatted.run.stdout);
+  assert.ok(formatted.report.judge_changes.some((item) => /noxfile\.py: the same statements, written another way/.test(item.message)), JSON.stringify(formatted.report.judge_changes));
+  const both = changed(repo, { 'noxfile.py': REFORMATTED.replace('"pytest", *pytest_args(session)', '"pytest", "--lf", *pytest_args(session)') });
+  assert.equal(both.run.status, 1, both.run.stdout);
 });

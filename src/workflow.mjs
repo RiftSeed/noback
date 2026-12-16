@@ -291,17 +291,17 @@ function matrixRows(strategy) {
 // NB-165: a name of tox without a dot (`py312`, `pypy310`) is the version it spells: the first digit is
 // the major one.
 const VERSION = /^(pypy-?|py(?=\d))?v?(\d+(?:\.\d+)*)(?:\.x)?(t)?$/;
-const versionOf = (value) => {
+export const versionOf = (value) => {
   const found = VERSION.exec(String(value));
   if (found === null) return null;
   if (found[1] !== undefined && !found[1].endsWith('-') && !found[2].includes('.')) return found[2].length === 1 ? [Number(found[2])] : [Number(found[2][0]), Number(found[2].slice(1))];
   return found[2].split('.').map(Number);
 };
-const flavourOf = (value) => {
+export const flavourOf = (value) => {
   const found = VERSION.exec(String(value));
   return found === null ? null : found[1]?.startsWith('pypy') ? 'pypy' : found[3] ? 'free-threaded' : 'plain';
 };
-const compareVersions = (a, b) => {
+export const compareVersions = (a, b) => {
   for (let at = 0; at < Math.max(a.length, b.length); at += 1) if ((a[at] ?? 0) !== (b[at] ?? 0)) return (a[at] ?? 0) - (b[at] ?? 0);
   return 0;
 };
