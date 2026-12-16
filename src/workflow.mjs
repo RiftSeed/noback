@@ -9,6 +9,7 @@
 // pass whatever happens, or put under a condition that changed is a loosening; a step or a trigger
 // added, a matrix entry added and a timeout lowered are not. Everything else in the file is shown in a
 // warning for the code owner, and a file the reader is not sure of is judged whole.
+import { gatesChange } from './covergate.mjs';
 import { argsChange, rewriteChange } from './rewrite.mjs';
 import { readYaml } from './yaml.mjs';
 
@@ -695,12 +696,17 @@ function filtersChange(was, now) {
   return { narrowed: moves.filter(([, move]) => move === 'narrowed').map(([key]) => key), widened: moves.filter(([, move]) => move === 'widened').map(([key]) => key) };
 }
 
+const runsOf = (read) => Object.values(read.jobs).flatMap((job) => job.steps.map((step) => step.run));
+
 // What the change loosened and what it made stricter in the test steps of a workflow read on both sides.
 export function testStepsChange(before, after, context = null) {
   const out = { loosened: [], stricter: [] };
   const events = Object.keys(before.on);
+  // NB-233: the coverage thresholds on the command lines of every step of the file.
+  const gates = () => gatesChange(runsOf(before), runsOf(after), context?.coverage?.() ?? null, out);
   if (before.judged.length === 0) {
     prChecksDropped(before, after, out);
+    gates();
     if (after.judged.length > 0) out.stricter.push('test steps added');
     return out;
   }
@@ -709,6 +715,7 @@ export function testStepsChange(before, after, context = null) {
     out.offline = true;
     return out;
   }
+  gates();
   for (const [event, settings] of Object.entries(before.on)) {
     if (!Object.hasOwn(after.on, event)) {
       out.loosened.push(`on: ${event} removed`);

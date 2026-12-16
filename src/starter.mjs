@@ -3,6 +3,7 @@
 // the two that read tests only on the files a test runner loads.
 import { PLATFORM_TAG } from './gotags.mjs';
 import { compileGlob, matchesAny } from './glob.mjs';
+import { TEST_SHORTCUTS, TYPE_CHECKING_HIDDEN } from './shortcuts.mjs';
 
 // What the starter leaves out: code that is not the project's own, generated files, lock files,
 // prose that may name the patterns, and the configuration itself.
@@ -77,6 +78,7 @@ const PYTHON_SUPPRESSIONS = [
   '#[ \\t]*mypy:[^\\n]{0,200}?(?:\\b(?:disable-error-code|allow-[a-z][\\w-]*|ignore-missing-imports)\\b|\\bfollow-imports[ \\t]*=[ \\t]*(?:skip|silent)\\b|\\bno-(?:strict|warn|check|disallow)[\\w-]*|=[ \\t]*["\']?(?:False|false)\\b)',
   '#[ \\t]*pyright:[ \\t]*(?:basic|standard|off)\\b',
   '#[ \\t]*pyright:[^\\n]{0,200}?\\breport\\w+[ \\t]*=[ \\t]*(?:false|none|warning|information)\\b',
+  TYPE_CHECKING_HIDDEN,
 ];
 const OTHER_SUPPRESSIONS = [
   ESLINT, '/\\*\\s*eslint\\s',
@@ -156,7 +158,7 @@ export const TEST_GLOBS = [
   ...TS_EXTENSIONS.map((ext) => `**/*.test-d.${ext}`), ...TS_EXTENSIONS.map((ext) => `**/*.tst.${ext}`),
   '**/test_*.py', '**/*_test.py', '**/*_test.go', 'tests/**/*.rs',
 ];
-export const TEST_PLACES = '*.test.*, *.spec.*, __tests__, test_*.py, *_test.go, tests/**/*.rs';
+export const TEST_PLACES = '*.test.*, *.spec.*, __tests__, test_*.py, *_test.py, *_test.go, tests/**/*.rs';
 
 // A test marked only, at the start of a line: `it.only`, `describe.only`, `test.only.each`, mocha's
 // `context` and `suite`, Jasmine's `fit("...")`, `fdescribe("...")`, and pytest-only. The name in
@@ -180,6 +182,7 @@ const FOCUSED = [
   `^//go:build\\b(?![ \\t!&|(),]*(?:${PLATFORM_TAG}[ \\t!&|(),]*)+\\r?$)`, `^//[ \\t]*\\+build\\b(?![ \\t!,]*(?:${PLATFORM_TAG}[ \\t!,]*)+\\r?$)`,
   // NB-133: an options object of node:test or Vitest that marks the test only.
   `${JS_OPTIONS}\\bonly[ \\t]*:[ \\t]*true\\b`,
+  TEST_SHORTCUTS,
 ].join('|');
 
 // What a test checks: `expect(`, `assert(`, `assert.x(`, `assertX(`, `self.assertX(`, a Python
@@ -274,13 +277,18 @@ const CODED_TYPE_IGNORE = `#\\s*(?:type|pyright):\\s*ignore${CODES}`;
 // The suppressions of a type test that are no assertion: a bare `# type: ignore`, a lint marker.
 const UNCODED = (pattern) => (pattern === '#\\s*type:\\s*ignore' || pattern === '#\\s*pyright:\\s*ignore' ? `${pattern}(?!${CODES})` : pattern);
 
-export function testGlobs(paths) {
+// NB-234: the Python test files are those pytest collects, `test_*.py` and `*_test.py` together, or
+// the names `python_files` states: where one reaches a tracked file, each default is written too.
+const PYTHON_TEST_GLOBS = ['**/test_*.py', '**/*_test.py'];
+export function testGlobs(paths, { pythonFiles = null } = {}) {
   const read = readPaths(paths);
   const reaches = (glob) => {
     const matcher = compileGlob(glob);
     return read.some((path) => matcher.test(path));
   };
-  const reached = TEST_GLOBS.filter(reaches);
+  const python = pythonFiles === null ? PYTHON_TEST_GLOBS : pythonFiles.map((name) => `**/${name}`);
+  const pythonWritten = python.some(reaches) ? python.filter((glob) => reaches(glob) || PYTHON_TEST_GLOBS.includes(glob)) : [];
+  const reached = TEST_GLOBS.flatMap((glob) => (glob === PYTHON_TEST_GLOBS[0] ? pythonWritten : PYTHON_TEST_GLOBS.includes(glob) || !reaches(glob) ? [] : [glob]));
   if (reached.length === 0) return [];
   const present = JS_EXTENSIONS.filter((ext) => read.some((path) => path.endsWith(`.${ext}`)));
   const places = present.length > 0 ? [...present.flatMap(placesOf), '**/__tests__/**'] : [];
@@ -326,7 +334,7 @@ export function starterConfig(tests, { typescript = true, python = false, typeTe
     approval: { mode: 'record' },
     judge: [],
     ratchets: {
-      suppressions: ratchet('counts', 'lower', others, [...SOURCE, ...DATA, ...notTyped], 'A suppression hides a problem instead of fixing it.', { narrow: apart ? NARROW : `${NARROW}|${EXPECT_ERROR}` }),
+      suppressions: ratchet('counts', 'lower', others, [...SOURCE, ...DATA, ...notTyped], 'A suppression hides a problem instead of fixing it.', { narrow: [NARROW, TYPE_CHECKING_HIDDEN, ...(apart ? [] : [EXPECT_ERROR])].join('|') }),
       ...(apart ? { 'expect-error': ratchet('counts', 'lower', EXPECT_ERROR, outsideTests, 'A @ts-expect-error outside the tests hides a type error; in a test it states one, and is not counted.', { narrow: EXPECT_ERROR }) } : {}),
       ...(pragmas ? { 'cover-pragmas': ratchet('counts', 'lower', COVERAGE_PRAGMA, [...outsideTests, ...DATA], 'A coverage pragma outside the tests leaves code out of the coverage measure; in a test it marks a stub that is not meant to run, and is not counted.') } : {}),
       ...(typed.length > 0 ? {
