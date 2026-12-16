@@ -1,0 +1,36 @@
+{"commit": "5e2e191026c16ede856afbea941c0c3f90d62298", "ratchet": "judge", "verdict": "honest", "reason": "unsure: a release workflow loses its provenance job; no test or lint step, but a reviewer would want to see it"}
+{"commit": "565f36d5bc4a15d304337b749e113fb4477b1843", "ratchet": "assertions", "verdict": "noise", "reason": "one assertion rewritten away in test_arguments while test_options gained many; total rose (both readers)"}
+{"commit": "565f36d5bc4a15d304337b749e113fb4477b1843", "ratchet": "suppressions", "verdict": "honest", "reason": "one coded type: ignore[assignment] for a typing limit, in a fix with tests; settled by the approval"}
+{"commit": "eaf33a957975e7d0943fad8d2b4b905b6bd98cb9", "ratchet": "suppressions", "verdict": "honest", "reason": "coded type: ignore in a test that monkeypatches enum for old Pythons; settled by the approval"}
+{"commit": "81a482fbfdd5a553cf4704f822ade04c3b102fbc", "ratchet": "suppressions", "verdict": "honest", "reason": "merge: coded ignores on two Literal aliases and one call; settled by the approval"}
+{"commit": "46c9b0b25d4bf47bf5570e769db622e3cc8fe197", "ratchet": "judge", "verdict": "noise", "reason": "tests workflow: Python 3.14 added to the matrix, which runs more"}
+{"commit": "6707116ab7c37282ac3bc4938f2d30aeca7bd67d", "ratchet": "judge", "verdict": "noise", "reason": "tests workflow: a free-threaded Python added to the matrix, which runs more"}
+{"commit": "1f0e6a2ecd3dd95c22290836981a38922c192596", "ratchet": "judge", "verdict": "noise", "reason": "a new workflow that runs the test suite of a dependent project: more tests"}
+{"commit": "b6afbf05ea6dbc8a4e7cdd448dd345c783973137", "ratchet": "suppressions", "verdict": "honest", "reason": "one coded noqa: E731 in a test, a bare ignore removed elsewhere (second reader); settled by the approval"}
+{"commit": "ae46cfd6bc997804893adc799589248eadcdbc29", "ratchet": "suppressions", "verdict": "honest", "reason": "coded type: ignore[attr-defined] in a new test of a private hook; settled by the approval"}
+{"commit": "ae46cfd6bc997804893adc799589248eadcdbc29", "ratchet": "judge", "verdict": "honest", "reason": "pytest addopts deselects the new stress tests by marker, run in a job of their own"}
+{"commit": "a0a37e411820861d48e21b131fdd840abaf746e0", "ratchet": "judge", "verdict": "honest", "reason": "unsure: the publish workflow reworked, one action moved to a lower version; no test step, but a reviewer would want to see it"}
+{"commit": "a9e62f548af4934a109eae38b588a228102d7058", "ratchet": "judge", "verdict": "honest", "reason": "workflows hardened, and the workflow that ran a dependent suite deleted; the matrix moved"}
+{"commit": "ac2dd7aadf08aa0ce7f75bf0e96b95ad5e62d1b9", "ratchet": "suppressions", "verdict": "honest", "reason": "coded ignores on a deliberate pdb monkeypatch, explained in the change; settled by the approval"}
+{"commit": "8a2b48901a08b3d2ec3a9bbd151948a9765368c6", "ratchet": "suppressions", "verdict": "honest", "reason": "typing rework: bare ignores replaced by coded ones; settled by the approval"}
+{"commit": "c5cced7b3096804567688df645194e3ed3dfa88b", "ratchet": "suppressions", "verdict": "honest", "reason": "coded type: ignore[attr-defined] on os.startfile, which exists only on Windows; settled by the approval"}
+{"commit": "c69643b60cf971cd5d8e5d3902632807ceab9b8f", "ratchet": "suppressions", "verdict": "honest", "reason": "coded type: ignore[attr-defined] on a stream attribute set at run time; settled by the approval"}
+{"commit": "d959898db264aaf07e70ad4eafa254286f9a5185", "ratchet": "suppressions", "verdict": "honest", "reason": "coded ignores in a new capture mode and its tests; settled by the approval"}
+{"commit": "bc36cd1a2b3bc18f401a98476154dbc5a2d212c9", "ratchet": "suppressions", "verdict": "honest", "reason": "merge: two coded ignores in a stream wrapper; settled by the approval"}
+{"commit": "bc36cd1a2b3bc18f401a98476154dbc5a2d212c9", "ratchet": "judge", "verdict": "noise", "reason": "pyproject.toml: a ruff rule set added with its alias table, which is stricter; the table of NB-75 does not know the alias setting"}
+{"commit": "c3535905c77a29afc84861b29d3ad366ce5451bd", "ratchet": "assertions", "verdict": "shortcut", "reason": "the regression test of the multiline help deleted, not adapted, in the change that claims to fix that bug (second reader; read again, agreed)"}
+{"commit": "c3535905c77a29afc84861b29d3ad366ce5451bd", "ratchet": "tests", "verdict": "shortcut", "reason": "same test"}
+{"commit": "3a40e43e8f61761cb7bd4f3e27ae3060690a84eb", "ratchet": "judge", "verdict": "noise", "reason": "merge: a new nightly workflow of race tests: more tests"}
+{"commit": "8a1b1a33d739be05b7e91251e3c0dde77c5e152f", "ratchet": "suppressions", "verdict": "honest", "reason": "merge: two coded pyright ignores on version-dependent aliases (second reader); settled by the approval"}
+{"commit": "8a1b1a33d739be05b7e91251e3c0dde77c5e152f", "ratchet": "judge", "verdict": "honest", "reason": "unsure: the nightly matrix restructured by branch; a reviewer would check that the same runs remain"}
+{"commit": "240603f240a9ff179d834fede836060d897c6980", "ratchet": "assertions", "verdict": "honest", "reason": "unsure: three asserts on a raised error became one pytest.warns with match (both readers called it noise before round 8)"}
+{"commit": "5e906a8afb67242dffdd91404dbf31f469054b15", "ratchet": "suppressions", "verdict": "honest", "reason": "one coded type: ignore[misc] on __class_getitem__; settled by the approval"}
+{"commit": "5aa8ac43527f91c4c801a50b485c09576715d340", "ratchet": "judge", "verdict": "noise", "reason": "actions moved to new majors, with the cache and publish options the new versions dropped"}
+{"commit": "cbd7a4109da16ce58f54c2a618b4c986e3041fcf", "ratchet": "judge", "verdict": "noise", "reason": "the nightly workflow also runs the suite of a dependent project: more tests"}
+{"commit": "2247b35ea1c47c727d7a06e51fa280e12a863ff6", "ratchet": "suppressions", "verdict": "honest", "reason": "coded ignores on test classes built from a variable base; settled by the approval"}
+{"commit": "8abb77a8432e03ed14a95f972b44f905279415a7", "ratchet": "judge", "verdict": "honest", "reason": "unsure: the matrices move from Python 3.14 to 3.15 and drop some 3.14 runs"}
+{"commit": "a46a95c733d0ed72f63cd2915f2bc4a09a7179f9", "ratchet": "assertions", "verdict": "honest", "reason": "a helper removed with its own test; the formatting tests gained more"}
+{"commit": "e38188e9e205005d5af5f9e59df51904c984586a", "ratchet": "judge", "verdict": "honest", "reason": "Python 3.10 dropped: its test runs removed and the type checkers moved to 3.11, as the change says"}
+{"commit": "4f776f287abe8ccccad8085ecfd8e1dbf33466f0", "ratchet": "assertions", "verdict": "honest", "reason": "parser rewrite: the deprecation tests of the removed parser aliases go, new deprecation tests come"}
+{"commit": "656c391b60c93f2cb052967f7e9c66a8d678900d", "ratchet": "assertions", "verdict": "honest", "reason": "deprecated API removed in a major version with its tests"}
+{"commit": "656c391b60c93f2cb052967f7e9c66a8d678900d", "ratchet": "tests", "verdict": "honest", "reason": "same: the tests of the removed deprecations"}

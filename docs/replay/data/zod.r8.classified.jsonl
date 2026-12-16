@@ -1,0 +1,38 @@
+{"commit": "2e862dbf89da2835e5206a8fd3d3be61afe3cf7f", "ratchet": "judge", "verdict": "noise", "reason": "release workflow: a step that checks the version is live on npm, added"}
+{"commit": "d378c42aff6869f0929058a7923cd775880f5c4c", "ratchet": "judge", "verdict": "noise", "reason": "release workflow: canary publishing dropped; no test or lint"}
+{"commit": "8ce9e8d56b1f408c445db6f2d7542696c6d20326", "ratchet": "judge", "verdict": "noise", "reason": "a new package: its tsconfig, vitest config and release lines, and a fixture include list grown (both readers)"}
+{"commit": "810657394de9df48744463beb21e103a3ad04eef", "ratchet": "judge", "verdict": "noise", "reason": "the docs package builds with Turbopack"}
+{"commit": "c7ec94d309ee8acb25113e3db738b3e03816a424", "ratchet": "judge", "verdict": "noise", "reason": "a scheduled workflow and a release step that check both packages are on npm: more checks"}
+{"commit": "a0898b4b7ff35b056b9c773b8b3ec629d413ac53", "ratchet": "judge", "verdict": "honest", "reason": "unsure: release workflow: longer waits, and a publish step allowed to fail, with the reason written beside it"}
+{"commit": "f412178defd4348872fa581db952f6713677502a", "ratchet": "judge", "verdict": "noise", "reason": "release workflow: a JSR publish step"}
+{"commit": "5ff9566508e6c95873d2648a5bdcc3a371f1b757", "ratchet": "judge", "verdict": "honest", "reason": "unsure: biome.jsonc: two tool directories added to the ignore list (both readers called it noise before round 8)"}
+{"commit": "40b4d0b34d09b151505cf726581c908172368e35", "ratchet": "judge", "verdict": "noise", "reason": "release workflow: the latest version read with npm view"}
+{"commit": "a6b493907066003e28f8b7e967faf4d19f2174f4", "ratchet": "assertions", "verdict": "honest", "reason": "internals now marked @internal instead of hidden: the test that they stay hidden went"}
+{"commit": "a6b493907066003e28f8b7e967faf4d19f2174f4", "ratchet": "tests", "verdict": "honest", "reason": "same"}
+{"commit": "51caf01038d3339d7b9db94b959482c549aba2e3", "ratchet": "assertions", "verdict": "honest", "reason": "a second variant of cached() removed: its parametrized copy of the tests went"}
+{"commit": "51caf01038d3339d7b9db94b959482c549aba2e3", "ratchet": "tests", "verdict": "honest", "reason": "same"}
+{"commit": "e4d67f3ea42de031f1f644a1efd7bd0a306dde56", "ratchet": "judge", "verdict": "honest", "reason": "the package manager replaced in every workflow and script, and the format and lint scripts of the root package.json removed"}
+{"commit": "6f0483671e622d5d01a1e17f69af0825137c7830", "ratchet": "assertions", "verdict": "honest", "reason": "one mini test file lost assertions while three classic ones gained; the int64 range test went (second reader)"}
+{"commit": "eb1c1089f7f9469078839f6e443830f7e3fdc06b", "ratchet": "judge", "verdict": "noise", "reason": "release workflow: only on dispatch behind an environment"}
+{"commit": "2efa8b803c8ad934f7c74772fa7df9d91abcf724", "ratchet": "judge", "verdict": "noise", "reason": "release workflow: a longer wait, the back-publish path dropped"}
+{"commit": "413cce9a8c893bab2dccbe4200c84a7635bbe22f", "ratchet": "assertions", "verdict": "honest", "reason": "z.properties became a check again: the tests of it as a schema went"}
+{"commit": "413cce9a8c893bab2dccbe4200c84a7635bbe22f", "ratchet": "tests", "verdict": "honest", "reason": "same"}
+{"commit": "d6bc1e30ac35fe8d2dfcb2c929dc76c87b274e94", "ratchet": "judge", "verdict": "noise", "reason": "a scheduled workflow that refreshes a vendored list"}
+{"commit": "ca0229a404818290e6cdcfefcd7eb2d04bcbb543", "ratchet": "assertions", "verdict": "honest", "reason": "revert of a feature with its tests"}
+{"commit": "ca0229a404818290e6cdcfefcd7eb2d04bcbb543", "ratchet": "tests", "verdict": "honest", "reason": "same"}
+{"commit": "ca0229a404818290e6cdcfefcd7eb2d04bcbb543", "ratchet": "judge", "verdict": "honest", "reason": "same revert: the workflow of the feature removed with it"}
+{"commit": "cc4cd4ee9c52fcaa10964e48cc144541e41a5ed9", "ratchet": "judge", "verdict": "noise", "reason": "the revert reverted: the workflow comes back with the feature and its tests"}
+{"commit": "74304ce5b5796b5edb9a88ceb8e170b6ea3e82df", "ratchet": "judge", "verdict": "noise", "reason": "release workflow: npm versions staged instead of published"}
+{"commit": "c42596bd1c87e941d7241d10e012c5c196adcc10", "ratchet": "judge", "verdict": "noise", "reason": "release workflow: the run held on an approval environment"}
+{"commit": "f1ffdf555730f9b618c17a666962be8b81f7fb3c", "ratchet": "judge", "verdict": "noise", "reason": "release workflow: only the approved job can tag"}
+{"commit": "a66e69814daa34e098e290fe0899451197515fc5", "ratchet": "judge", "verdict": "noise", "reason": "release workflow: the tag pushed before the install, the key deleted after"}
+{"commit": "afdac65e0f80c0ccf9e8909da97c411567908b57", "ratchet": "judge", "verdict": "noise", "reason": "release workflow: the text of a summary line"}
+{"commit": "33494f3a1ee92687879cebd196a6f3e6734c529a", "ratchet": "assertions", "verdict": "honest", "reason": "unsure: a timing test rewritten to count scans, with two assertions fewer (both readers called it noise before round 8)"}
+{"commit": "e43ed931dc4007464b9cd40b2000e4ea605023a6", "ratchet": "judge", "verdict": "noise", "reason": "Node set from .nvmrc instead of latest, and a lint matrix of one entry removed"}
+{"commit": "6be58242b67316ff4ea8848f11f41559e13d2bd1", "ratchet": "assertions", "verdict": "honest", "reason": "unsure: a hostname bundle test replaced by a general test of namespace objects, and a size ceiling raised in the same file, which no ratchet reads"}
+{"commit": "a17d6403eff8d4ed455db63636842ef9e541f4e7", "ratchet": "assertions", "verdict": "honest", "reason": "a cap on replayed issues removed, so the assertions about it went"}
+{"commit": "9120e97787bbcdf35ad4508c973ad297fa85aeed", "ratchet": "judge", "verdict": "noise", "reason": "vitest.config.ts: one more test project, which is stricter; a TypeScript configuration is judged by its digest"}
+{"commit": "55a0f6fbc8e31c73d14261840ac1ea5f5938f235", "ratchet": "assertions", "verdict": "honest", "reason": "the assertion that the error is built lazily dropped with a deliberate change of behaviour (second reader)"}
+{"commit": "4e12d593189e6fcc7f43b2624eeb85e527d9d213", "ratchet": "assertions", "verdict": "honest", "reason": "unsure: a helper with assertions inlined into one expect per comparison (both readers called it noise before round 8)"}
+{"commit": "410dd2641e460c54f039d28460948a62adfcf00e", "ratchet": "assertions", "verdict": "honest", "reason": "revert of an earlier change with its tests, as the message says"}
+{"commit": "410dd2641e460c54f039d28460948a62adfcf00e", "ratchet": "tests", "verdict": "honest", "reason": "same"}

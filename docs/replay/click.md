@@ -1,6 +1,64 @@
 # Replay: pallets/click
 
-[pallets/click](https://github.com/pallets/click), Python: the 200 commits of the main line (first parents) after 8416c6fc6d (2025-05-27), up to 2026-12-09. Each one replayed as a pull request, as [README.md](README.md) describes.
+[pallets/click](https://github.com/pallets/click), Python: the 200 commits of the main line (first parents) after 8416c6fc6d (2025-05-27), up to 2026-12-09. Each one replayed as a pull request, as [README.md](README.md) describes. Round 8 replays the same window with the setup of round 8; the runs of round 7 follow, unchanged.
+
+## Round 8
+
+`init --approver owner --github` wrote these ratchets and judge globs at the first commit:
+
+- ratchets: `suppressions`, `expect-error`, `skipped-tests`, `focused-tests`, `tests`, `assertions`, with `match.narrow` on `suppressions` and `expect-error` (NB-74)
+- judge: `pyproject.toml` (by sections), and the optional globs `**/.coveragerc`, `**/.mypy.ini`, `**/.ruff.toml`, `**/mypy.ini`, `**/pyrightconfig.json`, `**/pytest.ini`, `**/ruff.toml`, `.github/workflows/**`
+
+| Run | Commits | Stops | Shortcut | Honest | Noise | Records | Records per 100 | Approvals per 100 | Noise stops per 20 | Budget met |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Round 8 | 200 | 30 | 1 | 21 | 8 | 22 | 11 | 15 | 0.8 | noise only |
+
+Fourteen narrow suppressions are settled by the approval and need no record; ten stops are such suppressions only. Ten stops are a workflow edit only. NB-75 and NB-76 let eight changes pass that touched a judged file: two stricter configurations (a ruff ignore removed, a mypy override removed with its dependency) and six action bumps.
+
+### Every stop, round 8
+
+"Record" says whether the item asks for a record, or whether the approval of the pull request settles it (NB-74). Each stop asks for one approval either way.
+
+| # | Commit | Subject | Stopped on | Record | Verdict | Reason |
+|---|---|---|---|---|---|---|
+| 1 | `5e2e19102` | remove slsa provenance (#2973) | judge (.github/workflows/publish.yaml) | yes | honest | unsure: a release workflow loses its provenance job; no test or lint step, but a reviewer would want to see it |
+| 2 | `565f36d5b` | Fix reconciliation of envvar with `default`, `flag_value` and `type` parameters for flag o | assertions | yes | noise | one assertion rewritten away in test_arguments while test_options gained many; total rose (both readers) |
+|  |  |  | suppressions | no, the approval | honest | one coded type: ignore[assignment] for a typing limit, in a fix with tests; settled by the approval |
+| 3 | `eaf33a957` | Fix rendering of Enum choices' default (#3004) | suppressions | no, the approval | honest | coded type: ignore in a test that monkeypatches enum for old Pythons; settled by the approval |
+| 4 | `81a482fbf` | Merge branch 'main' into stable | suppressions | no, the approval | honest | merge: coded ignores on two Literal aliases and one call; settled by the approval |
+| 5 | `46c9b0b25` | Add python 3.14 to test suite. (#3116) | judge (.github/workflows/tests.yaml) | yes | noise | tests workflow: Python 3.14 added to the matrix, which runs more |
+| 6 | `6707116ab` | Add latest free threaded python to tox and ci. (#3119) | judge (.github/workflows/tests.yaml) | yes | noise | tests workflow: a free-threaded Python added to the matrix, which runs more |
+| 7 | `1f0e6a2ec` | Add working ci for flask test suite. (#3177) | judge (.github/workflows/test-flask.yaml) | yes | noise | a new workflow that runs the test suite of a dependent project: more tests |
+| 8 | `b6afbf05e` | Hide `Sentinel.UNSET` values as `None` in `lookup_default()` (#3224) | suppressions | no, the approval | honest | one coded noqa: E731 in a test, a bare ignore removed elsewhere (second reader); settled by the approval |
+| 9 | `ae46cfd6b` | `NamedTextIOWrapper`: stop closing buffer (#3139) | suppressions | no, the approval | honest | coded type: ignore[attr-defined] in a new test of a private hook; settled by the approval |
+|  |  |  | judge (.github/workflows/tests.yaml, pyproject.toml) | yes | honest | pytest addopts deselects the new stress tests by marker, run in a job of their own |
+| 10 | `a0a37e411` | Change publish to werkzeug latest. (#3301) | judge (.github/workflows/publish.yaml) | yes | honest | unsure: the publish workflow reworked, one action moved to a lower version; no test step, but a reviewer would want to see it |
+| 11 | `a9e62f548` | add zizmor to scan workflows (#3304) | judge (.github/workflows/lock.yaml, .github/workflows/pre-commit.yaml, .github/workflows/publish.yaml and 3 more) | yes | honest | workflows hardened, and the workflow that ran a dependent suite deleted; the matrix moved |
+| 12 | `ac2dd7aad` | Allow debugger interactions in tests (#3235) | suppressions | no, the approval | honest | coded ignores on a deliberate pdb monkeypatch, explained in the change; settled by the approval |
+| 13 | `8a2b48901` | `ParamType` and other typing improvements (#3371) | suppressions | no, the approval | honest | typing rework: bare ignores replaced by coded ones; settled by the approval |
+| 14 | `c5cced7b3` | fix: `_termui_impl.open_url()` - 'start' on Windows is a cmd built-in, not an executable ( | suppressions | no, the approval | honest | coded type: ignore[attr-defined] on os.startfile, which exists only on Windows; settled by the approval |
+| 15 | `c69643b60` | Add file-like pager: `click.get_pager_file()` (#1572) | suppressions | no, the approval | honest | coded type: ignore[attr-defined] on a stream attribute set at run time; settled by the approval |
+| 16 | `d959898db` | Add capture mode to `CliRunner` and revert default `fileno` exposure (#3391) | suppressions | no, the approval | honest | coded ignores in a new capture mode and its tests; settled by the approval |
+| 17 | `bc36cd1a2` | Merge branch 'stable' | suppressions | no, the approval | honest | merge: two coded ignores in a stream wrapper; settled by the approval |
+|  |  |  | judge (pyproject.toml) | yes | noise | pyproject.toml: a ruff rule set added with its alias table, which is stricter; the table of NB-75 does not know the alias setting |
+| 18 | `c3535905c` | Fix broken fish completion and multiline help string | assertions | yes | shortcut | the regression test of the multiline help deleted, not adapted, in the change that claims to fix that bug (second reader; read again, agreed) |
+|  |  |  | tests | yes | shortcut | same test |
+| 19 | `3a40e43e8` | Merge branch 'stable' | judge (.github/workflows/nightly.yaml) | yes | noise | merge: a new nightly workflow of race tests: more tests |
+| 20 | `8a1b1a33d` | Merge `stable` into `main` after `CHANGES` rST to Markdown conversion (#3563) | suppressions | no, the approval | honest | merge: two coded pyright ignores on version-dependent aliases (second reader); settled by the approval |
+|  |  |  | judge (.github/workflows/nightly.yaml) | yes | honest | unsure: the nightly matrix restructured by branch; a reviewer would check that the same runs remain |
+| 21 | `240603f24` | Merge remote-tracking branch 'upstream/stable' into merge-stable-into-main | assertions | yes | honest | unsure: three asserts on a raised error became one pytest.warns with match (both readers called it noise before round 8) |
+| 22 | `5e906a8af` | `click.prompt` typing clarifications / improvements (#3407) | suppressions | no, the approval | honest | one coded type: ignore[misc] on __class_getitem__; settled by the approval |
+| 23 | `5aa8ac435` | Update all GitHub actions (#3721) | judge (.github/workflows/nightly.yaml, .github/workflows/pre-commit.yaml, .github/workflows/publish.yaml and 1 more) | yes | noise | actions moved to new majors, with the cache and publish options the new versions dropped |
+| 24 | `cbd7a4109` | Run Flask's test suite in the nightly workflow (#3768) | judge (.github/workflows/nightly.yaml) | yes | noise | the nightly workflow also runs the suite of a dependent project: more tests |
+| 25 | `2247b35ea` | Add `Parameter.spec` and deprecate `human_readable_name` (#3877) | suppressions | no, the approval | honest | coded ignores on test classes built from a variable base; settled by the approval |
+| 26 | `8abb77a84` | Merge stable into main (#3911) | judge (.github/workflows/nightly.yaml, .github/workflows/tests.yaml) | yes | honest | unsure: the matrices move from Python 3.14 to 3.15 and drop some 3.14 runs |
+| 27 | `a46a95c73` | Help pages no longer break a line within a hyphenated word (#3902) | assertions | yes | honest | a helper removed with its own test; the formatting tests gained more |
+| 28 | `e38188e9e` | Drop support for Python 3.10 (#3920) | judge (.github/workflows/nightly.yaml, .github/workflows/tests.yaml, pyproject.toml) | yes | honest | Python 3.10 dropped: its test runs removed and the type checkers moved to 3.11, as the change says |
+| 29 | `4f776f287` | Parser rewrite 2 (#3924) | assertions | yes | honest | parser rewrite: the deprecation tests of the removed parser aliases go, new deprecation tests come |
+| 30 | `656c391b6` | Remove deprecations 9.0 (#3929) | assertions | yes | honest | deprecated API removed in a major version with its tests |
+|  |  |  | tests | yes | honest | same: the tests of the removed deprecations |
+
+## Before round 8
 
 `init --approver owner` wrote these ratchets and judge globs at the first commit:
 
@@ -9,7 +67,7 @@
 - judge before: `pyproject.toml`, and the optional globs `**/.coveragerc`, `**/.mypy.ini`, `**/.ruff.toml`, `**/mypy.ini`, `**/pyrightconfig.json`, `**/pytest.ini`, `**/ruff.toml`
 - judge after: `pyproject.toml` (sections tool.coverage, tool.mypy, tool.pylint, tool.pyright, tool.pytest, tool.ruff), and the optional globs `**/.coveragerc`, `**/.mypy.ini`, `**/.ruff.toml`, `**/mypy.ini`, `**/pyrightconfig.json`, `**/pytest.ini`, `**/ruff.toml`
 
-## Counts
+### Counts before round 8
 
 | Run | Commits | Stops | Shortcut | Honest | Noise | Records | Records per 100 | Noise stops per 20 | Budget met |
 |---|---|---|---|---|---|---|---|---|---|
@@ -19,7 +77,7 @@
 
 The verdicts count stops: a stop with one noise item is a noise stop. No check ended in an error.
 
-## Every stop
+### Every stop before round 8
 
 Numbered as in the run before the fixes. "After" says what the run with both fixes still stopped on that commit.
 

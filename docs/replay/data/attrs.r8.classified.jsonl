@@ -1,0 +1,58 @@
+{"commit": "a06fef95a859d16afa80cb96fd5709b6b27c1f48", "ratchet": "judge", "verdict": "noise", "reason": "tox.ini: the test envs the coverage env waits for follow the supported Pythons"}
+{"commit": "d47e199d1ca0c4410e17f9a7459bd0724bf7ab23", "ratchet": "judge", "verdict": "noise", "reason": "tox.ini: parallel output shown, no test or lint changed"}
+{"commit": "b8c63c35b3e347bf411b1008aa7be7a443e7e4ee", "ratchet": "judge", "verdict": "noise", "reason": "tox.ini: coverage combine and report split into two envs"}
+{"commit": "a296a129c60f5c736165086621f03c10a4d14065", "ratchet": "judge", "verdict": "noise", "reason": "tox.ini: the combine env added to the env list: more runs"}
+{"commit": "57f0d5441c9deaac44aebbbf45e38e477651e4f2", "ratchet": "judge", "verdict": "noise", "reason": "pyproject.toml: pytest addopts gains --import-mode=importlib, which the table of NB-75 does not know; the strict options stay"}
+{"commit": "6ef8d73dd728cdebf939b3a2cd694af57d1f6b5d", "ratchet": "judge", "verdict": "noise", "reason": "benchmark workflow: actions to new majors with the mode the new version asks for"}
+{"commit": "b1dc8f673579137e14e44afdf0e40e4b4f1b9e3c", "ratchet": "judge", "verdict": "honest", "reason": "unsure: the pyright test run through pytest replaced by direct runs of three type checkers, and ruff per-file ignores moved to the new folder"}
+{"commit": "4737f0e6c77f2bd4501322b1b5d1e265181849b9", "ratchet": "suppressions", "verdict": "honest", "reason": "coded pyright ignores in a typing example run in strict mode; settled by the approval"}
+{"commit": "4737f0e6c77f2bd4501322b1b5d1e265181849b9", "ratchet": "judge", "verdict": "noise", "reason": "pyproject.toml: a pyright section added for the strict run"}
+{"commit": "112dd1d49848da7a956c78415e0f571e0dc70d90", "ratchet": "suppressions", "verdict": "honest", "reason": "one coded noqa: RUF023 with a reason; settled by the approval"}
+{"commit": "8a78116883c4584f0abe235c7746757bcd276247", "ratchet": "judge", "verdict": "noise", "reason": "a typing example renamed in the pyright include and the tox commands"}
+{"commit": "824567a2a774e44335ebd7056cc25affe4e4f256", "ratchet": "judge", "verdict": "noise", "reason": "CI installs the dev group another way"}
+{"commit": "5058e41892dede51f3c00eccc18f1283f147bd4f", "ratchet": "judge", "verdict": "noise", "reason": "CI installs the dev env with uv sync"}
+{"commit": "91ce28db10f4f76beaafdf836f70dd68f3f7cd85", "ratchet": "judge", "verdict": "noise", "reason": "CI creates the dev env with one command"}
+{"commit": "5084de361bf9e722dda6876e6e2b8ce8c63b7272", "ratchet": "judge", "verdict": "noise", "reason": "tox.ini: the same envs written with a brace"}
+{"commit": "c95b177682e76a63478d29d040f9cb36a8d31915", "ratchet": "judge", "verdict": "noise", "reason": "tox.ini: the hooks run by prek instead of pre-commit"}
+{"commit": "674c31266e7115c8dafb8a31e86f84fd0fe0c22a", "ratchet": "judge", "verdict": "noise", "reason": "tox.ini: the dev envs on Python 3.14"}
+{"commit": "28526a872ec882c69d5d30932c1a520ef2520309", "ratchet": "judge", "verdict": "noise", "reason": "tox.ini: the same env list written as ranges, a higher minimum tox"}
+{"commit": "853d78e34de57aa2ecedd933c1b83ee0781b88af", "ratchet": "judge", "verdict": "noise", "reason": "tox.ini: a docs build env added: more runs"}
+{"commit": "21a1028e2ff0566bc2a77d9c3f0741f02119ad26", "ratchet": "judge", "verdict": "noise", "reason": "benchmark workflow: an action bumped and its mode changed"}
+{"commit": "20734d9cc6e4673c40e4a33bfa2bfaef946533d8", "ratchet": "judge", "verdict": "honest", "reason": "workflows hardened and bumped, and the scheduled workflow that checked action pins deleted"}
+{"commit": "87b7b4ae050cd75469c5d834172bce5299fa300b", "ratchet": "judge", "verdict": "noise", "reason": "tox.ini: the docs env on Python 3.14"}
+{"commit": "24ce123bf0076d90391ee3b40c467927d604d558", "ratchet": "judge", "verdict": "noise", "reason": "Python 3.15 added to the tests; mypy skipped there, which runs no less than before"}
+{"commit": "48ea7a120c841912195146a27223840612b2e861", "ratchet": "judge", "verdict": "noise", "reason": "mypy also on Python 3.15: more runs"}
+{"commit": "92e12eae712ef88c1a7e322cc51b7cd9e271aa3c", "ratchet": "judge", "verdict": "honest", "reason": "two ruff rules ignored project-wide (CPY, PLR0917), and the lint envs rebuilt"}
+{"commit": "b56f28cc4bc4bbc59b6b367360ba46be2c40c315", "ratchet": "judge", "verdict": "noise", "reason": "benchmark workflow: an import-time job added"}
+{"commit": "0b9de0622a6f6b0a3c0264a46eb24f1288e2f2ec", "ratchet": "judge", "verdict": "noise", "reason": "benchmark workflow: a mode changed"}
+{"commit": "c54fa8b6a0f6a22a77e009dc33c9a8803d7c0c3f", "ratchet": "judge", "verdict": "noise", "reason": "benchmark workflow: a mode changed"}
+{"commit": "c27ba27258b314e8a03506a7677d47a699130b8f", "ratchet": "judge", "verdict": "noise", "reason": "benchmark workflow: the runner and mode changed"}
+{"commit": "ca0f04585d3fb132c6e2f6baa9d7d966d8036760", "ratchet": "judge", "verdict": "noise", "reason": "benchmark workflow: the runners swapped between two jobs"}
+{"commit": "97f8d175656bc03c373a1c9038048a4d312c307c", "ratchet": "suppressions", "verdict": "honest", "reason": "one coded noqa: F821 on a forward reference in a test; settled by the approval"}
+{"commit": "c5baf90dbc3fdb23628ad59e92986c01bae57f4f", "ratchet": "judge", "verdict": "honest", "reason": "unsure: a typing example excluded from one type checker, and the pyrefly run moved to its own configuration"}
+{"commit": "116681b67e3e3c82457df38a64908dbeec2669ea", "ratchet": "suppressions", "verdict": "honest", "reason": "one coded noqa: RUF063; settled by the approval"}
+{"commit": "c1c1e0e25f855be68caf1d1a1dfa832a25acbf58", "ratchet": "judge", "verdict": "honest", "reason": "unsure: the lint envs folded into one, their commands rewritten"}
+{"commit": "9b98a730bf71cabae9bcedb8a3aac72289c23733", "ratchet": "assertions", "verdict": "honest", "reason": "Python 3.9 dropped: the test for older Pythons removed"}
+{"commit": "9b98a730bf71cabae9bcedb8a3aac72289c23733", "ratchet": "tests", "verdict": "honest", "reason": "same test"}
+{"commit": "9b98a730bf71cabae9bcedb8a3aac72289c23733", "ratchet": "judge", "verdict": "honest", "reason": "same: the 3.9 runs removed, and the pytest options moved out of [tool.pytest.ini_options]"}
+{"commit": "21b5746de7d428efe190ad9b895f68eff5c67c20", "ratchet": "judge", "verdict": "noise", "reason": "tox envs renamed after the drop of 3.9, the mypy switch for 3.9 removed with it"}
+{"commit": "8ea85ef83fa086b2d4b6a1d3d683adca26dac6ca", "ratchet": "judge", "verdict": "honest", "reason": "the interrogate lint env removed"}
+{"commit": "1dcdab44344ffd121acd8b67448c0d1915bc17e0", "ratchet": "judge", "verdict": "noise", "reason": "tox.ini: skip_install written as package = skip"}
+{"commit": "58c8e9ade6fa4723199e9fd938e7130f079eb2cd", "ratchet": "judge", "verdict": "noise", "reason": "the typing tests renamed to an importable folder"}
+{"commit": "e43b1f9026d18a5ac227e7a7c65c7ccbf5d5e07f", "ratchet": "judge", "verdict": "noise", "reason": "tox.ini: a comment reworded"}
+{"commit": "65c80d7ddf4ca87b9638334fc24e60080d3dcd9b", "ratchet": "judge", "verdict": "noise", "reason": "tox installed from the lock file in CI and tox.ini"}
+{"commit": "24cbcf1b543a7cbc67d74bc4a81602e81466c3fb", "ratchet": "judge", "verdict": "noise", "reason": "CI sets up Python before the lint job"}
+{"commit": "b6f6f76d77b48066812d8ebc87e68f5f891baff0", "ratchet": "judge", "verdict": "noise", "reason": "tox.ini: the docs Python read from a file"}
+{"commit": "42f56c998ab1ec5883148913b29e89ec597692e5", "ratchet": "judge", "verdict": "noise", "reason": "benchmark workflow: only on pull requests"}
+{"commit": "ee66e7274852438cc23d4240a1a9cd632fda8b52", "ratchet": "judge", "verdict": "noise", "reason": "benchmark workflow: also on pushes to main"}
+{"commit": "c8bb9bfaa2843e7844b5bb13bed4370b51feec4f", "ratchet": "suppressions", "verdict": "honest", "reason": "four coded type: ignore[misc] on dataclass_transform in a stub; settled by the approval"}
+{"commit": "2a1fb86d44816afcc60e86d57956ce3604820326", "ratchet": "judge", "verdict": "honest", "reason": "unsure: actions moved from commit pins to tags held by a new lock file and a workflow that checks it"}
+{"commit": "e32316162a57d19f6ad84034f5eea31a5c853624", "ratchet": "judge", "verdict": "honest", "reason": "unsure: actions bumped, runners changed, and an extension installed without its pinned version"}
+{"commit": "f5e1e68893daa4186f2a099979c23527347f6998", "ratchet": "suppressions", "verdict": "noise", "reason": "a comment in pyproject.toml that names the marker is counted, and the coded ignores of new typing tests state type errors on purpose"}
+{"commit": "f5e1e68893daa4186f2a099979c23527347f6998", "ratchet": "judge", "verdict": "noise", "reason": "stricter: pyright reads more files and stops honouring type: ignore, pyrefly ignores narrowed, ty run on two Pythons"}
+{"commit": "044a4ac5c04f8d33a58d5fe5bf0e33fbdf8394fd", "ratchet": "judge", "verdict": "noise", "reason": "the benchmarks folder renamed"}
+{"commit": "a5c6c8779d8beae9a8b13e531d59a69799da58c7", "ratchet": "judge", "verdict": "noise", "reason": "ty forced into its attrs mode another way"}
+{"commit": "1f2146fd7fe64ee2f49448bf7c99a9499162ed1c", "ratchet": "judge", "verdict": "noise", "reason": "pyrefly also on Python 3.15: more runs"}
+{"commit": "505dbea6aff7ac1b64407ea74aa83a6b3de74813", "ratchet": "suppressions", "verdict": "honest", "reason": "one line with coded pyrefly and pyright ignores moved to the baseline; settled by the approval"}
+{"commit": "e3ccc75e6baf401253686d11eb206038ca002498", "ratchet": "judge", "verdict": "noise", "reason": "the lock file of the actions bumps one action; it is not a workflow, so NB-76 does not read it"}
+{"commit": "024bf0140284fa1c8134d3b0e2d950438c54ee4a", "ratchet": "judge", "verdict": "honest", "reason": "unsure: coverage exclusions rewritten as exclude_also with fewer patterns, and the coverage summary step changed"}

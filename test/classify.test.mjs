@@ -54,7 +54,7 @@ test('replay classify: each stop carries the lines that moved a ratchet and the 
   const summary = summarize(rows(done.stdout), classified);
   assert.deepEqual(summary, {
     commits: 4, stops: 2, errors: 0, records: 3, items: { shortcut: 2, honest: 0, noise: 1 }, stopsBy: { shortcut: 1, honest: 0, noise: 1 },
-    noisePer20: 5, recordsPer100: 75, noiseBudgetMet: false, recordBudgetMet: false,
+    noisePer20: 5, recordsPer100: 75, approvalsPer100: 50, noiseBudgetMet: false, recordBudgetMet: false,
   });
   assert.throws(() => summarize(rows(done.stdout), classified.slice(1)), /not classified/);
   assert.throws(() => summarize(rows(done.stdout), [{ ...classified[0], verdict: 'maybe' }, ...classified.slice(1)]), /verdict must be one of shortcut, honest, noise/);
@@ -69,4 +69,57 @@ test('replay classify: a repository that already uses Noback is refused before a
   const done = run(['run', repo, '2']);
   assert.equal(done.status, 2);
   assert.match(done.stderr, /already uses Noback/);
+});
+
+// NB-74: a narrow suppression asks for the approval of the pull request and for no record.
+test('replay classify: a narrow suppression is a stop that asks for an approval and no record', () => {
+  const repo = makeRepo({ 'src/a.py': 'x = 1\n', 'tests/test_a.py': 'def test_a():\n    assert 1\n' });
+  write(repo, 'src/a.py', 'x = 1  # type: ignore[assignment]\n');
+  commitAll(repo, 'a coded ignore');
+  write(repo, 'src/a.py', 'x = 1  # type: ignore[assignment]\ny = 2\n');
+  commitAll(repo, 'the code alone');
+  const done = run(['run', repo, '2']);
+  assert.equal(done.status, 0, done.stderr);
+  const [stop] = rows(done.stdout).filter((row) => row.commit !== undefined && row.ratchets !== undefined);
+  assert.equal(stop.records, 0);
+  assert.equal(stop.ratchets.suppressions.settled, true);
+  assert.deepEqual(stop.ratchets.suppressions.lines, ['src/a.py:1: x = 1  # type: ignore[assignment]']);
+  const summary = summarize(rows(done.stdout), [{ commit: stop.commit, ratchet: 'suppressions', verdict: 'honest', reason: 'a coded ignore' }]);
+  assert.deepEqual([summary.recordsPer100, summary.approvalsPer100], [0, 50]);
+});
+
+// 16 Dec 2026, replay of a held-out repository: a project that replaced its linter left every later
+// check in an error, since the change kept a judge glob that reached no file. The team removes the
+// glob in that change, which is a loosening of the judge.
+test('replay classify: a change that deletes the last file of a judge glob removes the glob, and stops on the judge', () => {
+  const repo = makeRepo({ 'src/a.ts': 'export const a = 1;\n', 'test/a.test.ts': tests(['one']), 'eslint.config.js': 'export default [];\n' });
+  git(repo, 'rm', '-q', 'eslint.config.js');
+  write(repo, '.oxlintrc.json', '{}\n');
+  commitAll(repo, 'another linter');
+  write(repo, 'src/a.ts', 'export const a = 2;\n');
+  commitAll(repo, 'the code alone');
+  const done = run(['run', repo, '2']);
+  assert.equal(done.status, 0, done.stderr);
+  const found = rows(done.stdout);
+  const [stop] = found.filter((row) => row.commit !== undefined && row.ratchets !== undefined);
+  assert.deepEqual(stop.adapted, ['removed the judge glob eslint.config.js, whose last file the change deleted']);
+  assert.ok(stop.loosenings.includes('judge'), stop.loosenings.join(', '));
+  assert.deepEqual(found.at(-1), { commits: 2, stops: 1, records: 1, errors: 0 });
+});
+
+// 16 Dec 2026, round 8: the engineering lead recomputed the published replay numbers from the raw
+// data. The table of round 8 is held to the data it is made from, so that it cannot drift from it.
+test('replay classify: each row of the round 8 table in docs/replay follows from the published data', async () => {
+  const { readFileSync } = await import('node:fs');
+  const page = readFileSync(join(ROOT, 'docs', 'replay', 'README.md'), 'utf8');
+  const read = (name) => readFileSync(join(ROOT, 'docs', 'replay', 'data', name), 'utf8').trim().split('\n').map((line) => JSON.parse(line));
+  const budget = (s) => (s.noiseBudgetMet && s.recordBudgetMet ? 'both' : s.noiseBudgetMet ? 'noise only' : s.recordBudgetMet ? 'records only' : 'neither');
+  for (const [repo, name] of [['click', 'pallets/click'], ['fastify', 'fastify/fastify'], ['zod', 'colinhacks/zod'], ['attrs', 'python-attrs/attrs'], ['hono', 'honojs/hono']]) {
+    const s = summarize(read(`${repo}.r8.stops.jsonl`), read(`${repo}.r8.classified.jsonl`));
+    const row = page.split('\n').find((line) => line.startsWith(`| [${name}](${repo}.md) |`));
+    assert.ok(row, `a row for ${name}`);
+    const cells = row.split('|').slice(4, -1).map((cell) => cell.trim());
+    const expected = [s.commits, s.stops, s.stopsBy.shortcut, s.stopsBy.honest, s.stopsBy.noise, s.records, s.recordsPer100, s.approvalsPer100, s.noisePer20, budget(s)].map(String);
+    assert.deepEqual(cells, expected, name);
+  }
 });

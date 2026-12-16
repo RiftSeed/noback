@@ -1,0 +1,7 @@
+{"commit": "6ac2e953705312d0ac8776166b96f509dd153613", "ratchet": "assertions", "verdict": "noise", "reason": "port can now be null, so a redundant ok(req.port) before strictEqual was dropped; new tests added, coverage up"}
+{"commit": "d26726333fd93637b614b7bea611bdfc0406a50f", "ratchet": "judge", "verdict": "noise", "reason": "eslint config removes 'max-len': 'off' and adds an indent rule: stricter"}
+{"commit": "1e08dfd9f0c866b97b52e1d176110849c3330e54", "ratchet": "assertions", "verdict": "honest", "reason": "merge of next (v6): deprecated options and APIs removed (top-level router options, disableRequestLogging, withResolvers ponyfill, FSTDEP02x) with their tests"}
+{"commit": "1e08dfd9f0c866b97b52e1d176110849c3330e54", "ratchet": "tests", "verdict": "honest", "reason": "16 tests removed together with the breaking removal of deprecated features in the major-version merge"}
+{"commit": "bc25b7499acedb803ef3cef644d0d56cf4e7c725", "ratchet": "assertions", "verdict": "honest", "reason": "FST_ERR_ROUTE_MISSING_CONTENT error removed by the fix, its error-code assertions removed with it"}
+{"commit": "bc25b7499acedb803ef3cef644d0d56cf4e7c725", "ratchet": "tests", "verdict": "honest", "reason": "test of the removed error code deleted; QUERY empty-body test rewritten for the new behaviour"}
+{"commit": "eb0875825a3924abc8283cfaaaf8ea7a00cd22a4", "ratchet": "suppressions", "verdict": "honest", "reason": "two eslint-disable-next-line with a written reason (callback intentionally ignores err)"}

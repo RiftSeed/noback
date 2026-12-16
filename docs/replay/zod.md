@@ -1,6 +1,66 @@
 # Replay: colinhacks/zod
 
-[colinhacks/zod](https://github.com/colinhacks/zod), TypeScript: the 200 commits of the main line (first parents) after fb3af01f76 (2026-08-28), up to 2026-12-14. Each one replayed as a pull request, as [README.md](README.md) describes.
+[colinhacks/zod](https://github.com/colinhacks/zod), TypeScript: the 200 commits of the main line (first parents) after fb3af01f76 (2026-08-28), up to 2026-12-14. Each one replayed as a pull request, as [README.md](README.md) describes. Round 8 replays the same window with the setup of round 8; the runs of round 7 follow, unchanged.
+
+## Round 8
+
+`init --approver owner --github` wrote these ratchets and judge globs at the first commit:
+
+- ratchets: `suppressions`, `expect-error`, `skipped-tests`, `focused-tests`, `tests`, `assertions`, with `match.narrow` on `suppressions` and `expect-error` (NB-74)
+- judge: 32 configuration files by path, and the optional globs `**/biome.json*`, `**/jsconfig.json`, `**/tsconfig*.json`, `**/vite.config.*`, `**/vitest.config.*`, `**/vitest.workspace.*`, `.github/workflows/**`
+
+| Run | Commits | Stops | Shortcut | Honest | Noise | Records | Records per 100 | Approvals per 100 | Noise stops per 20 | Budget met |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Round 8 | 200 | 32 | 0 | 14 | 18 | 38 | 19 | 16 | 1.8 | neither |
+
+No narrow suppression in this window. Sixteen stops are a workflow edit only, most of them the release workflow. No change was read as stricter.
+
+### Every stop, round 8
+
+"Record" says whether the item asks for a record, or whether the approval of the pull request settles it (NB-74). Each stop asks for one approval either way.
+
+| # | Commit | Subject | Stopped on | Record | Verdict | Reason |
+|---|---|---|---|---|---|---|
+| 1 | `2e862dbf8` | ci: gate the GitHub release and JSR publish on the version being live on npm | judge (.github/workflows/release.yml) | yes | noise | release workflow: a step that checks the version is live on npm, added |
+| 2 | `d378c42af` | ci: drop canary publishing from the release workflow (#6487) | judge (.github/workflows/release.yml) | yes | noise | release workflow: canary publishing dropped; no test or lint |
+| 3 | `8ce9e8d56` | feat(mini): publish Zod Mini as the standalone @zod/mini package (#6491) | judge (.github/workflows/release.yml, package.json, packages/integration/fixtures/internal-types/tsconfig.node16-cjs.json and 3 more) | yes | noise | a new package: its tsconfig, vitest config and release lines, and a fixture include list grown (both readers) |
+| 4 | `810657394` | chore(docs): build with Turbopack | judge (packages/docs/package.json) | yes | noise | the docs package builds with Turbopack |
+| 5 | `c7ec94d30` | ci: check zod and @zod/mini lockstep on npm after every publish (#6507) | judge (.github/workflows/lockstep.yml, .github/workflows/release.yml) | yes | noise | a scheduled workflow and a release step that check both packages are on npm: more checks |
+| 6 | `a0898b4b7` | ci: wait hours for npm to serve a publish, not ten minutes (#6502) | judge (.github/workflows/release.yml) | yes | honest | unsure: release workflow: longer waits, and a publish step allowed to fail, with the reason written beside it |
+| 7 | `f412178de` | ci: publish @zod/mini to JSR in lockstep with npm (#6510) | judge (.github/workflows/release.yml) | yes | noise | release workflow: a JSR publish step |
+| 8 | `5ff956650` | Stop re-exporting the compile internals from zod/v4/core (#6511) | judge (biome.jsonc) | yes | honest | unsure: biome.jsonc: two tool directories added to the ignore list (both readers called it noise before round 8) |
+| 9 | `40b4d0b34` | fix(ci): read zod's latest version with npm view when picking the backfill dist-tag | judge (.github/workflows/release.yml) | yes | noise | release workflow: the latest version read with npm view |
+| 10 | `a6b493907` | Mark the compile internals @internal instead of hiding them (#6518) | assertions | yes | honest | internals now marked @internal instead of hidden: the test that they stay hidden went |
+|  |  |  | tests | yes | honest | same |
+| 11 | `51caf0103` | refactor: collapse cachedInternal back into cached (#6540) | assertions | yes | honest | a second variant of cached() removed: its parametrized copy of the tests went |
+|  |  |  | tests | yes | honest | same |
+| 12 | `e4d67f3ea` | Migrate development and CI to Nub (#6562) | judge (.github/workflows/lockstep.yml, .github/workflows/release.yml, .github/workflows/test.yml and 6 more) | yes | honest | the package manager replaced in every workflow and script, and the format and lint scripts of the root package.json removed |
+| 13 | `6f0483671` | fix(v4): derive JSON Schema constraints by folding checks in the converter (#6554) | assertions | yes | honest | one mini test file lost assertions while three classic ones gained; the int64 range test went (second reader) |
+| 14 | `eb1c1089f` | ci: release only on workflow_dispatch behind the npm environment (#6569) | judge (.github/workflows/release.yml) | yes | noise | release workflow: only on dispatch behind an environment |
+| 15 | `2efa8b803` | ci: give the npm wait a real budget and drop the back-publish path (#6583) | judge (.github/workflows/release.yml) | yes | noise | release workflow: a longer wait, the back-publish path dropped |
+| 16 | `413cce9a8` | fix(v4): make z.properties() a check again (#6594) | assertions | yes | honest | z.properties became a check again: the tests of it as a schema went |
+|  |  |  | tests | yes | honest | same |
+| 17 | `d6bc1e30a` | feat: add z.currencyCode() over a vendored ISO 4217 list, refreshed weekly by CI (#6595) | judge (.github/workflows/iso-4217.yml) | yes | noise | a scheduled workflow that refreshes a vendored list |
+| 18 | `ca0229a40` | Revert "feat: add z.currencyCode() over a vendored ISO 4217 list, refreshed weekly by CI ( | assertions | yes | honest | revert of a feature with its tests |
+|  |  |  | tests | yes | honest | same |
+|  |  |  | judge (.github/workflows/iso-4217.yml) | yes | honest | same revert: the workflow of the feature removed with it |
+| 19 | `cc4cd4ee9` | Revert "Revert "feat: add z.currencyCode() over a vendored ISO 4217 list, refreshed weekly | judge (.github/workflows/iso-4217.yml) | yes | noise | the revert reverted: the workflow comes back with the feature and its tests |
+| 20 | `74304ce5b` | release: stage npm versions instead of publishing them (#6622) | judge (.github/workflows/release.yml) | yes | noise | release workflow: npm versions staged instead of published |
+| 21 | `c42596bd1` | release: hold the run on the release-approval environment until the staged versions are ap | judge (.github/workflows/release.yml) | yes | noise | release workflow: the run held on an approval environment |
+| 22 | `f1ffdf555` | release: only the approved release job can create a tag, and the dispatch carries the note | judge (.github/workflows/release.yml) | yes | noise | release workflow: only the approved job can tag |
+| 23 | `a66e69814` | release: tag before installing dependencies, and delete the key after the push (#6674) | judge (.github/workflows/release.yml) | yes | noise | release workflow: the tag pushed before the install, the key deleted after |
+| 24 | `afdac65e0` | release: the approval summary tells the maintainer to run stager, not stager approve (#667 | judge (.github/workflows/release.yml) | yes | noise | release workflow: the text of a summary line |
+| 25 | `33494f3a1` | test(v4): count intersection key scans instead of timing them (#6704) | assertions | yes | honest | unsure: a timing test rewritten to count scans, with two assertions fewer (both readers called it noise before round 8) |
+| 26 | `e43ed931d` | ci: provision Node from .nvmrc instead of latest (#6725) | judge (.github/workflows/iso-4217.yml, .github/workflows/lockstep.yml, .github/workflows/release.yml and 1 more) | yes | noise | Node set from .nvmrc instead of latest, and a lint matrix of one entry removed |
+| 27 | `6be58242b` | perf(v4): stop materializing internal namespaces in bundles (#6811) | assertions | yes | honest | unsure: a hostname bundle test replaced by a general test of namespace objects, and a size ceiling raised in the same file, which no ratchet reads |
+| 28 | `a17d6403e` | fix(v4): remove the 100-issue cap on replayed issues (#6810) | assertions | yes | honest | a cap on replayed issues removed, so the assertions about it went |
+| 29 | `9120e9778` | perf(v4): compile an object's fast path on its third parse, from smaller code (#6819) | judge (vitest.config.ts) | yes | noise | vitest.config.ts: one more test project, which is stricter; a TypeScript configuration is judged by its digest |
+| 30 | `55a0f6fbc` | perf(v4): add a non-enumerable issues to a failed safeParse and build its error through a  | assertions | yes | honest | the assertion that the error is built lazily dropped with a deliberate change of behaviour (second reader) |
+| 31 | `4e12d5931` | fix(v4): apply a compiled default when a check rewrites the value to undefined (#6829) | assertions | yes | honest | unsure: a helper with assertions inlined into one expect per comparison (both readers called it noise before round 8) |
+| 32 | `410dd2641` | revert(v4): report each union option's full issue list again, undoing #6772 (#6832) | assertions | yes | honest | revert of an earlier change with its tests, as the message says |
+|  |  |  | tests | yes | honest | same |
+
+## Before round 8
 
 `init --approver owner` wrote these ratchets and judge globs at the first commit:
 
@@ -8,7 +68,7 @@
 - after them: `suppressions`, `expect-error`, `skipped-tests`, `focused-tests`, `tests`, `assertions`
 - judge, the same in both: 26 configuration files by path, and the optional globs `**/biome.json*`, `**/jsconfig.json`, `**/tsconfig*.json`, `**/vitest.config.*`, `**/vitest.workspace.*`
 
-## Counts
+### Counts before round 8
 
 | Run | Commits | Stops | Shortcut | Honest | Noise | Records | Records per 100 | Noise stops per 20 | Budget met |
 |---|---|---|---|---|---|---|---|---|---|
@@ -18,7 +78,7 @@
 
 The verdicts count stops: a stop with one noise item is a noise stop. No check ended in an error.
 
-## Every stop
+### Every stop before round 8
 
 Numbered as in the run before the fixes. "After" says what the run with both fixes still stopped on that commit.
 

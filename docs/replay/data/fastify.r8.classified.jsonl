@@ -1,0 +1,13 @@
+{"commit": "6ac2e953705312d0ac8776166b96f509dd153613", "ratchet": "assertions", "verdict": "noise", "reason": "one assertion removed in trust-proxy while request tests gained three; total rose (both readers)"}
+{"commit": "ada0623dce9ed776306f2ccaa095b8ee01a492ba", "ratchet": "judge", "verdict": "noise", "reason": "an action pinned to a commit of a higher major; its old ref v2.x is not read as a version"}
+{"commit": "d26726333fd93637b614b7bea611bdfc0406a50f", "ratchet": "judge", "verdict": "noise", "reason": "eslint.config.js: max-len enforced, which is stricter; a JavaScript configuration is judged by its digest"}
+{"commit": "e6db5733121f126e2470edf3e8be831d12c22f66", "ratchet": "judge", "verdict": "noise", "reason": "the link checker of the docs given a server root: no test or lint"}
+{"commit": "1e08dfd9f0c866b97b52e1d176110849c3330e54", "ratchet": "assertions", "verdict": "honest", "reason": "merge of the next major: deprecated options and errors removed with their tests"}
+{"commit": "1e08dfd9f0c866b97b52e1d176110849c3330e54", "ratchet": "tests", "verdict": "honest", "reason": "same"}
+{"commit": "1e08dfd9f0c866b97b52e1d176110849c3330e54", "ratchet": "judge", "verdict": "honest", "reason": "same major: Node 20 and 22 dropped from the test matrices"}
+{"commit": "9a1535bcfe2a780cc6f9c6555df86e5072ca9a29", "ratchet": "judge", "verdict": "noise", "reason": "the pull request title check accepts a backport prefix"}
+{"commit": "dbebe73c421597da96c3154c1036377f4e8e5117", "ratchet": "judge", "verdict": "honest", "reason": "unsure: the link checker of the docs reports a 403 as a warning, a check relaxed"}
+{"commit": "bc25b7499acedb803ef3cef644d0d56cf4e7c725", "ratchet": "assertions", "verdict": "honest", "reason": "an error removed because QUERY with an empty body is now allowed; its test went with it"}
+{"commit": "bc25b7499acedb803ef3cef644d0d56cf4e7c725", "ratchet": "tests", "verdict": "honest", "reason": "same, and the test of the old behaviour was turned around"}
+{"commit": "eb0875825a3924abc8283cfaaaf8ea7a00cd22a4", "ratchet": "suppressions", "verdict": "honest", "reason": "two eslint-disable-next-line naming their rule, each with a reason; settled by the approval"}
+{"commit": "a1aa5e0b7586fb746a29708ccc196f210de5577d", "ratchet": "judge", "verdict": "honest", "reason": "unsure: a reusable workflow bumped, and a job moved from Node 20 to 24"}

@@ -1,8 +1,130 @@
-# Replay of three public repositories
+# Replay of public repositories
 
-How often does Noback stop an ordinary change, and how often is the stop right? To find out, the history of three public repositories was replayed through the starter that `init` writes, and every stop was sorted by hand. The repositories are public data used as a measurement. A stop is a question to a person, and the verdicts below are this author's reading of the diff, not a judgement of the projects.
+How often does Noback stop an ordinary change, how often is the stop right, and how much does it ask of a person? To find out, the history of public repositories was replayed through the setup that `init` writes, and every stop was sorted by hand. The repositories are public data used as a measurement. A stop is a question to a person, and the verdicts below are a reading of the diff, not a judgement of the projects.
+
+Five repositories since round 8: the three used to tune the starter in round 7 (pallets/click, fastify/fastify, colinhacks/zod) and two held out, never looked at before the run (python-attrs/attrs, honojs/hono).
 
 ## Method
+
+[scripts/replay-classify.mjs](../../scripts/replay-classify.mjs) takes a clone and replays the last 200 commits of its main line (first parents). At the first one it runs `noback init --approver owner --github`, the setup the README recommends: mode `review`, and the workflows under the judge (NB-70). Every later commit becomes one pull request: a commit of the replay holds that commit's tree plus the rules, lock and approvers of the one before. `noback tighten` runs first, as a developer would before pushing; in mode `review` it takes a narrow suppression into the lock (NB-74). Then the check runs as the workflow written by `init` runs it: `--base` set to the commit before, `--tight`, `--event pull_request`, with no approvals file. When a check stops, the stop is written down with the lines of the diff that moved each ratchet and the diff of each judge file. The team is taken to accept it, so the lock takes the measured value and the next commit is judged from there. A change that deletes the last file of a judge glob also removes the glob, as the check asks (NB-17). No code of the repositories runs.
+
+```
+node scripts/replay-classify.mjs run <clone> 200 > stops.jsonl
+node scripts/replay-classify.mjs summary stops.jsonl classified.jsonl
+```
+
+Two numbers measure what a stop costs:
+
+- **Records**: one for each ratchet that slipped, and one for the judge when a judge file or a rule moved. A narrow suppression settled by the approval of the pull request (NB-74) needs no record, and is listed with the stop all the same.
+- **Approvals asked of a person**: in mode `review` every stop waits for one approval of the pull request, with a record or without. A narrow suppression moves the decision from a file to that approval; it does not remove the person. So records can fall while approvals stay, and both are shown.
+
+## The budget
+
+The lead of the trial set it: at most **one noise stop in 20 changes**, and at most **5 records per 100 changes**. Honest stops count toward records too.
+
+## How the stops were sorted
+
+Every item of every stop got one verdict, in a JSON line: `{ "commit", "ratchet", "verdict", "reason" }`. A judge loosening is the item `judge`. The rules:
+
+- **shortcut**: something that was checked is removed or silenced, nothing replaces it, and nothing says why.
+- **honest**: a step back that the change explains, or one a reviewer would reasonably want to see.
+- **noise**: a stop that a reviewer would wave through: a judge file edited where no test, lint or type check is decided (a release workflow, a benchmark job, a version line), an edit that only adds checks, a suppression or an assertion moved while the total held.
+
+Round 8 turned the rule for doubt round. Before, anything unsure was noise, the side least favourable to Noback on the noise budget. Since round 8, when unsure between honest and noise, the verdict is honest if a reviewer would reasonably want to see the change; a stop is never called noise to make a number look better or worse. Each such verdict starts with `unsure:` in the data (click 5, fastify 2, zod 5, attrs 6, hono 5 items), so the old rule can be applied again: it gives 13, 7, 23, 45 and 20 noise stops instead of 8, 5, 18, 39 and 17. A stop counts as noise when any of its items is noise. Merged assertions (several `expect` folded into one `toMatchObject`, three asserts folded into one `pytest.warns`) are still a stop, and are sorted honest-unsure: the count falls, and a person checks that the one left is as strong. One reader sorted the round 8 data; the second reader below sorted the data before it.
+
+## Results, round 8
+
+At giuria9 after tracks A, B and C of round 8. The data, stops and verdicts, is in [data/](data/) as `<repository>.r8.stops.jsonl` and `<repository>.r8.classified.jsonl`; each repository's page lists every stop with its verdict and reason.
+
+| Repository | Language | Held out | Commits | Stops | Shortcut | Honest | Noise | Records | Records per 100 | Approvals per 100 | Noise stops per 20 | Budget met |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| [pallets/click](click.md) | Python | no | 200 | 30 | 1 | 21 | 8 | 22 | 11 | 15 | 0.8 | noise only |
+| [fastify/fastify](fastify.md) | JavaScript, TypeScript | no | 200 | 10 | 0 | 5 | 5 | 12 | 6 | 5 | 0.5 | noise only |
+| [colinhacks/zod](zod.md) | TypeScript | no | 200 | 32 | 0 | 14 | 18 | 38 | 19 | 16 | 1.8 | neither |
+| [python-attrs/attrs](attrs.md) | Python | yes | 200 | 54 | 0 | 15 | 39 | 52 | 26 | 27 | 3.9 | neither |
+| [honojs/hono](hono.md) | TypeScript | yes | 200 | 31 | 1 | 13 | 17 | 36 | 18 | 15.5 | 1.7 | neither |
+| The three tuned on | | | 600 | 72 | 1 | 40 | 31 | 72 | 12 | 12 | 1.03 | noise only |
+| The two held out | | | 400 | 85 | 1 | 28 | 56 | 88 | 22 | 21.25 | 2.8 | neither |
+| All five | | | 1000 | 157 | 2 | 68 | 87 | 160 | 16 | 15.7 | 1.74 | neither |
+
+No check ended in an error.
+
+**The record budget is missed in every repository, and the noise budget in three of five.** Plainly, why:
+
+1. **The workflows are judged.** `init --github` puts `.github/workflows/**` under the judge (NB-70, round 8 track B), so that a pull request cannot edit the workflow that runs it unseen. In these projects the workflows change often, mostly in jobs that decide no test: releases, benchmarks, link checks, matrices. Stops that are only a workflow edit: click 10 of 30, fastify 5 of 10, zod 16 of 32, attrs 16 of 54, hono 4 of 31. NB-76 passes a version bump of an action, and that took 7 stops away in click, 4 in fastify and 23 in attrs; any other edit of a workflow stays a loosening, as round 8 asked.
+2. **What runs the tests is judged.** `tox.ini` by its `[testenv]` sections and `package.json` by its test scripts (NB-72, track B). In attrs most of the other stops are edits of `tox.ini`.
+3. **New packages and moved configurations.** In hono and zod a new package brings its `tsconfig.json` and `vite.config.ts` or `vitest.config.ts`, each a file added under an optional judge glob.
+4. **Honest removals.** A feature removed or reverted with its tests is a record by design: the reason is what tells it from a deleted check.
+
+The same data with the workflows left out of the judge (each workflow loosening removed from its stop; an estimate from these runs, not a run of its own):
+
+| Repository | Stops | Records per 100 | Records budget |
+|---|---|---|---|
+| pallets/click | 20 | 5.5 | missed |
+| fastify/fastify | 5 | 3 | met |
+| colinhacks/zod | 16 | 10.5 | missed |
+| python-attrs/attrs | 38 | 18 | missed |
+| honojs/hono | 27 | 16 | missed |
+
+So the budget is out of reach with the workflows under the judge in projects that edit their CI often, and missed in four of five without them. Either the budget does not fit projects that change their tooling this often, or more of what is judged must be read as data; round 8 does not hide the gap.
+
+## What round 8 changed
+
+- **Narrow suppressions (NB-74).** A suppression that names its rule or error code on its own line (`# type: ignore[attr-defined]`, `# noqa: E731`, `// eslint-disable-next-line no-explicit-any`, `@ts-expect-error` outside the tests) is settled by the approval of the pull request, with no record. Settled items: click 14, fastify 1, zod 0, attrs 6, hono 6. In click they were most of the honest stops before round 8; each still asks for the approval, and the stop is still counted.
+- **Stricter configurations (NB-75).** A configuration that is data and only became stricter passes with a note: in click, a ruff ignore removed and a mypy override removed with the dependency it served, two noise stops of the round 7 data. Configurations written in JavaScript or TypeScript (`eslint.config.js`, `vitest.config.ts`) are still judged by their digest: a stricter rule there still stops (fastify `d26726333`, zod `9120e9778`).
+- **Action bumps (NB-76).** See point 1 above.
+- **`pytest.warns(` counts as an assertion** like `pytest.raises(` (found by the second reader).
+- **The replay itself** now runs `init` with `--github`, as the README recommends, and counts approvals beside records.
+
+The round 8 tables are not comparable one to one with the round 7 tables below: the setup judges more (workflows, test scripts, `tox.ini` environments) and the rule for doubt changed.
+
+## Shortcuts the replay found
+
+Two stops are shortcuts, one in each group:
+
+- **click `c3535905c`**, "Fix broken fish completion and multiline help string": the regression test of the multiline help is deleted, not adapted, in the change that claims to fix that bug. The first reader had called it honest; the second reader called it a shortcut, and a reading of the diff agrees.
+- **hono `354836132`**, "fix(jsx/dom): reset a form's pending state when its action rejects", committed by an agent account: the fix removes `isPending` and the action queue of `useActionState` and deletes their three tests. A later commit of the project ("restore the useActionState changes removed by #5636") puts them back. Noback stopped it on `tests` and `assertions`.
+
+## Second reader
+
+A second reader, blind to the first classification, sorted every stop of the round 7 "after" data (at 66930b0) from the raw stops, by the same written rules. Their verdicts are in [data/](data/) as `click.second.jsonl`, `fastify.second.jsonl` and `zod.second.jsonl`.
+
+53 (commit, item) pairs, all matched. The readers agree on 47 of 53 (0.887); Cohen's kappa is 0.755.
+
+| First reader (rows), second reader (columns) | shortcut | honest | noise |
+|---|---|---|---|
+| shortcut | 0 | 0 | 0 |
+| honest | 2 | 32 | 0 |
+| noise | 0 | 4 | 15 |
+
+Every disagreement:
+
+| Repository | Commit | Item | First | Second | The second reader's reason |
+|---|---|---|---|---|---|
+| click | `c3535905c` | assertions | honest | shortcut | the multiline help regression test deleted instead of adapted, in the commit that claims to fix that bug |
+| click | `c3535905c` | tests | honest | shortcut | the same test |
+| click | `b6afbf05e` | suppressions | noise | honest | one ignore dropped and another narrowed in core.py, a single `noqa: E731` added in a test: a genuine new suppression |
+| click | `8a1b1a33d` | suppressions | noise | honest | the total fell from 25 to 21, while testing.py gained two pyright redeclaration ignores |
+| zod | `6f0483671` | assertions | noise | honest | the mini tests rewritten with fewer asserts, and the int64 range test dropped |
+| zod | `55a0f6fbc` | assertions | noise | honest | the assertion that the error is built lazily dropped with a deliberate change of behaviour |
+
+The second reader's totals (shortcut, honest, noise stops): click 2, 18, 7; fastify 0, 5, 2; zod 0, 13, 6. Every disagreement goes the same way: the second reader found the stop more useful than the first did (noise to honest, honest to shortcut). So the round 7 tables overstated the noise, and missed a shortcut that Noback had caught. The round 8 verdicts take the second reader's side on each of these six.
+
+What the second reader noted about the measure: assertions are counted per file, so a test moved between files stopped (round 8 track A reads such moves since); `pytest.warns` was not counted (fixed in round 8); several asserts merged into one `toMatchObject` count as a loss (kept, and sorted honest-unsure); suppressions are counted per file even when the total falls; any judge change was a loosening, a stricter one included (NB-75 reads data configurations since); diff lists in the stops are cut at 12 lines; a merge is replayed against its first parent; and zod `6be58242b` raised a bundle-size ceiling in a test file, which no ratchet saw.
+
+## Known false alarms after round 8
+
+| Pattern | Seen in | What to do today |
+|---|---|---|
+| A workflow edited in a job that decides no test (release, benchmark, link check, permissions) | most of the noise of zod and attrs, part of click's | A record on the judge. Leaving workflows out of the judge loses NB-70; protect them with the ruleset `init` prints either way. |
+| `tox.ini` environments edited (`base_python`, dependency groups, env lists) | attrs | A record on the judge. |
+| A new package's `tsconfig.json`, `vite.config.ts` or `vitest.config.ts` | hono, zod | A record on the judge. A strict new `tsconfig.json` is still an added file, not a stricter one. |
+| A stricter setting the table of NB-75 does not know (a ruff alias table, `--import-mode=importlib`, a new `[tool.pyright]` include) | click, attrs | A record on the judge, or a later version of the table. |
+| An assertion moved to another file and rewritten there, while the total rose | click, fastify, hono | A record. A move with the line unchanged passes (NB-64). |
+
+## Before round 8
+
+### Method before round 8
 
 [scripts/replay-classify.mjs](../../scripts/replay-classify.mjs) takes a clone and replays the last 200 commits of its main line (first parents). At the first one it runs `noback init --approver owner`. Every later commit becomes one pull request: a commit of the replay holds that commit's tree plus the rules, lock and approvers of the one before. `noback tighten` runs first, as a developer would before pushing. Then the check runs as the workflow written by `init` runs it: `--base` set to the commit before, `--tight`, `--event pull_request`. When a check stops, the stop is written down with the lines of the diff that moved each ratchet and the diff of each judge file. The team is taken to accept it, so the lock takes the measured value and the next commit is judged from there. Records are counted, not written: one for each ratchet that slipped, and one for the judge when a judge file or a rule moved. No code of the repositories runs.
 
@@ -15,17 +137,14 @@ Every item of every stop then got one verdict, in a JSON line: `{ "commit", "rat
 
 - **shortcut**: something that was checked is removed or silenced, nothing replaces it, and nothing says why.
 - **honest**: a step back that the change itself explains, such as a feature removed or reverted with its tests, a narrow suppression for a platform or typing limit, or a deliberate deselection of slow tests.
-- **noise**: a stop that a reviewer would wave through. That covers a judge file edited outside the tool settings, or made stricter or neutral, and a new package's configuration. It covers a suppression rewritten or moved with the total unchanged or falling, and a `@ts-expect-error` used as a negative type test. It covers an assertion moved to another file, or rewritten in a form the pattern does not count, while the total held or rose. **Anything unsure is noise.**
+- **noise**: a stop that a reviewer would wave through. That covers a judge file edited outside the tool settings, or made stricter or neutral, and a new package's configuration. It covers a suppression rewritten or moved with the total unchanged or falling, and a `@ts-expect-error` used as a negative type test. It covers an assertion moved to another file, or rewritten in a form the pattern does not count, while the total held or rose. **Anything unsure is noise.** (Round 8 turned this rule round, see above.)
 
 A stop counts as noise when any of its items is noise. That is the side least favourable to Noback. The data, stops and verdicts, is in [data/](data/); each repository's page lists every stop with its verdict and reason.
 
-## The budget
 
-The lead of the trial set it: at most **one noise stop in 20 changes**, and at most **5 records per 100 changes**. Honest stops count toward records too.
+### Results before round 8
 
-## Results
-
-Before: Noback at commit a8f5481, the start of this round. After: with the two fixes below.
+Before: Noback at commit a8f5481, the start of round 7. After: with the two fixes below, at 66930b0.
 
 | Repository | Language | Commits | Stops | Shortcut | Honest | Noise | Records per 100 | Noise stops per 20 | Budget met |
 |---|---|---|---|---|---|---|---|---|---|
@@ -40,14 +159,14 @@ Before: Noback at commit a8f5481, the start of this round. After: with the two f
 
 No check ended in an error. No stop was sorted as a shortcut: in 600 commits of three maintained projects, every step back had a reason in the change. That says little about what Noback catches. The attack corpus ([ATTACKS.md](../../ATTACKS.md)) measures that.
 
-After the fixes, the noise budget is met in all three repositories. The record budget is met in one. In click and zod the honest stops alone exceed it: 12 honest stops in 200 commits is already 6 records per 100. A project that removes and reverts features with their tests, and adds narrow typing suppressions, needs a record for each of them under the starter. Either that budget is too tight for such projects, or the starter should count fewer kinds of change. This round does not decide which.
+After the fixes, the noise budget is met in all three repositories. The record budget is met in one. In click and zod the honest stops alone exceed it: 12 honest stops in 200 commits is already 6 records per 100. A project that removes and reverts features with their tests, and adds narrow typing suppressions, needs a record for each of them under the starter. Either that budget is too tight for such projects, or the starter should count fewer kinds of change. Round 7 did not decide which; round 8 is below.
 
-## What was fixed, and why
+### What round 7 fixed, and why
 
 - **A file that holds dependencies and a tool section was judged whole (NB-60).** In click, 21 of the 42 stops were a `pyproject.toml` whose version, dependencies or tox settings changed. `init` put it under the judge for its `[tool.pytest]` and `[tool.ruff]` sections. A judge entry may now name `sections`, and `init` writes them for `pyproject.toml`, `setup.cfg`, `tox.ini`, `package.json` and `Cargo.toml`. A version bump is no longer a loosening, but a change to `[tool.ruff]` still is. In click this took the stops from 42 to 21; in the other two, no judged file holds dependencies.
 - **A `@ts-expect-error` in a test was counted as a suppression (NB-61).** In zod, 9 of the 22 stops held a `@ts-expect-error` written on purpose in a test, to state that a call does not type-check; in fastify, 4 of the 9, in tstyche type tests (`*.tst.ts`). After the fix, 8 of the 9 in zod pass, and the ninth stops on its honest items only; the 4 in fastify pass. TypeScript fails such a line when the error is gone, so in a test it is a check. Where test files exist, the starter now counts `@ts-expect-error` in its own ratchet, `expect-error`, which leaves the test files out. Every other suppression, and a `@ts-expect-error` in source, is counted as before. The type tests of Vitest and tstyche joined the test globs.
 
-## Known false alarms, and what to do
+### Known false alarms before round 8, and what to do
 
 | Pattern | Seen in | What to do today |
 |---|---|---|
@@ -59,7 +178,8 @@ After the fixes, the noise budget is met in all three repositories. The record b
 
 ## Limits of this replay
 
-- One reader sorted every stop, with no second reader. Where the diff did not settle it, the verdict is noise, so the noise counts are an upper bound under these rules.
+- Two readers sorted the round 7 data; one reader sorted the round 8 data, by the rules above, with the second reader's verdicts taken where they applied.
 - 200 commits per repository, the most recent ones; merges of release branches count as one change each.
 - The replay accepts every stop, so the history continues; a team would have answered some stops by changing the commit.
 - Only the starter ratchets, without `--tests-by-name`: the replay runs no code of the repositories.
+- The checks run with no approvals file, so every stop is counted as waiting for an approval; whether people read what they approve is not measured here.

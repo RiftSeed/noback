@@ -1,0 +1,81 @@
+# Replay: python-attrs/attrs
+
+[python-attrs/attrs](https://github.com/python-attrs/attrs), Python: the 200 commits of the main line (first parents) after af349876f4 (2025-08-01), up to 2026-12-15. Held out: not looked at before the run. Each one replayed as a pull request, as [README.md](README.md) describes.
+
+## Round 8
+
+`init --approver owner --github` wrote these ratchets and judge globs at the first commit:
+
+- ratchets: `suppressions`, `expect-error`, `skipped-tests`, `focused-tests`, `tests`, `assertions`, with `match.narrow` on `suppressions` and `expect-error` (NB-74)
+- judge: `pyproject.toml` (by sections), `tox.ini` (by sections), and the optional globs `**/.coveragerc`, `**/.mypy.ini`, `**/.ruff.toml`, `**/mypy.ini`, `**/pytest.ini`, `**/ruff.toml`, `.github/workflows/**`
+
+| Run | Commits | Stops | Shortcut | Honest | Noise | Records | Records per 100 | Approvals per 100 | Noise stops per 20 | Budget met |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Round 8 | 200 | 54 | 0 | 15 | 39 | 52 | 26 | 27 | 3.9 | neither |
+
+Six narrow suppressions are settled by the approval. Sixteen stops are a workflow edit only; most other stops are edits of `tox.ini` environments, judged since NB-72. NB-76 let 23 changes pass that only bumped actions.
+
+### Every stop, round 8
+
+"Record" says whether the item asks for a record, or whether the approval of the pull request settles it (NB-74). Each stop asks for one approval either way.
+
+| # | Commit | Subject | Stopped on | Record | Verdict | Reason |
+|---|---|---|---|---|---|---|
+| 1 | `a06fef95a` | Fix coverage-report dependencies | judge (tox.ini) | yes | noise | tox.ini: the test envs the coverage env waits for follow the supported Pythons |
+| 2 | `d47e199d1` | Show coverage output when running in parallel | judge (tox.ini) | yes | noise | tox.ini: parallel output shown, no test or lint changed |
+| 3 | `b8c63c35b` | Splite coverage combine & report in local tox | judge (tox.ini) | yes | noise | tox.ini: coverage combine and report split into two envs |
+| 4 | `a296a129c` | Need to explicitly ask for combine | judge (tox.ini) | yes | noise | tox.ini: the combine env added to the env list: more runs |
+| 5 | `57f0d5441` | tests: use --import-mode=importlib (#1467) | judge (pyproject.toml) | yes | noise | pyproject.toml: pytest addopts gains --import-mode=importlib, which the table of NB-75 does not know; the strict options stay |
+| 6 | `6ef8d73dd` | Update actions (#1468) | judge (.github/workflows/codspeed.yml) | yes | noise | benchmark workflow: actions to new majors with the mode the new version asks for |
+| 7 | `b1dc8f673` | Split out Mypy-dependent typing examples, add more type checkers (#1474) | judge (.github/workflows/ci.yml, pyproject.toml, tox.ini) | yes | honest | unsure: the pyright test run through pytest replaced by direct runs of three type checkers, and ruff per-file ignores moved to the new folder |
+| 8 | `4737f0e6c` | Run Pyright in strict mode | suppressions | no, the approval | honest | coded pyright ignores in a typing example run in strict mode; settled by the approval |
+|  |  |  | judge (pyproject.toml) | yes | noise | pyproject.toml: a pyright section added for the strict run |
+| 9 | `112dd1d49` | Expose effective class construction properties (#1454) | suppressions | no, the approval | honest | one coded noqa: RUF023 with a reason; settled by the approval |
+| 10 | `8a7811688` | De-dup typing examples names; fix PR template | judge (pyproject.toml, tox.ini) | yes | noise | a typing example renamed in the pyright include and the tox commands |
+| 11 | `824567a2a` | Actually test dev env in CI | judge (.github/workflows/ci.yml) | yes | noise | CI installs the dev group another way |
+| 12 | `5058e4189` | ci: use uv sync for dev env | judge (.github/workflows/ci.yml) | yes | noise | CI installs the dev env with uv sync |
+| 13 | `91ce28db1` | ci: use the same command line as in docs | judge (.github/workflows/ci.yml) | yes | noise | CI creates the dev env with one command |
+| 14 | `5084de361` | Shorter tox | judge (tox.ini) | yes | noise | tox.ini: the same envs written with a brace |
+| 15 | `c95b17768` | update dev | judge (tox.ini) | yes | noise | tox.ini: the hooks run by prek instead of pre-commit |
+| 16 | `674c31266` | Use 3.14 in dev (#1492) | judge (tox.ini) | yes | noise | tox.ini: the dev envs on Python 3.14 |
+| 17 | `28526a872` | Update dev (#1497) | judge (tox.ini) | yes | noise | tox.ini: the same env list written as ranges, a higher minimum tox |
+| 18 | `853d78e34` | Build docs locally to prevent unnecessary CI breakage | judge (tox.ini) | yes | noise | tox.ini: a docs build env added: more runs |
+| 19 | `21a1028e2` | Fix codspeed warning (#1527) | judge (.github/workflows/codspeed.yml) | yes | noise | benchmark workflow: an action bumped and its mode changed |
+| 20 | `20734d9cc` | Update dev (#1537) | judge (.github/workflows/build-docset.yml, .github/workflows/ci.yml, .github/workflows/codeql-analysis.yml and 4 more) | yes | honest | workflows hardened and bumped, and the scheduled workflow that checked action pins deleted |
+| 21 | `87b7b4ae0` | docs: build on 3.14 (#1550) | judge (tox.ini) | yes | noise | tox.ini: the docs env on Python 3.14 |
+| 22 | `24ce123bf` | Add 3.15 (#1564) | judge (.github/workflows/ci.yml, tox.ini) | yes | noise | Python 3.15 added to the tests; mypy skipped there, which runs no less than before |
+| 23 | `48ea7a120` | dev: run Mypy on 3.15, too (#1568) | judge (.github/workflows/ci.yml, tox.ini) | yes | noise | mypy also on Python 3.15: more runs |
+| 24 | `92e12eae7` | Update dev & drop pre-commit.ci (#1597) | judge (.github/workflows/ci.yml, pyproject.toml, tox.ini) | yes | honest | two ruff rules ignored project-wide (CPY, PLR0917), and the lint envs rebuilt |
+| 25 | `b56f28cc4` | Add codspeed import time benchmarks (#1599) | judge (.github/workflows/codspeed.yml) | yes | noise | benchmark workflow: an import-time job added |
+| 26 | `0b9de0622` | Switch import benchmarks to walltime | judge (.github/workflows/codspeed.yml) | yes | noise | benchmark workflow: a mode changed |
+| 27 | `c54fa8b6a` | Use codspeed macro | judge (.github/workflows/codspeed.yml) | yes | noise | benchmark workflow: a mode changed |
+| 28 | `c27ba2725` | Reading comprehension would help | judge (.github/workflows/codspeed.yml) | yes | noise | benchmark workflow: the runner and mode changed |
+| 29 | `ca0f04585` | Codespeed macro integration (#1601) | judge (.github/workflows/codspeed.yml) | yes | noise | benchmark workflow: the runners swapped between two jobs |
+| 30 | `97f8d1756` | Fix ClassVar forward reference detection (#1593) | suppressions | no, the approval | honest | one coded noqa: F821 on a forward reference in a test; settled by the approval |
+| 31 | `c5baf90db` | Add typing examples for Pyrefly's new attrs support (#1588) | judge (pyproject.toml, tox.ini) | yes | honest | unsure: a typing example excluded from one type checker, and the pyrefly run moved to its own configuration |
+| 32 | `116681b67` | update | suppressions | no, the approval | honest | one coded noqa: RUF063; settled by the approval |
+| 33 | `c1c1e0e25` | dev: fix linting | judge (tox.ini) | yes | honest | unsure: the lint envs folded into one, their commands rewritten |
+| 34 | `9b98a730b` | Drop Python 3.9 (#1603) | assertions | yes | honest | Python 3.9 dropped: the test for older Pythons removed |
+|  |  |  | tests | yes | honest | same test |
+|  |  |  | judge (.github/workflows/ci.yml, pyproject.toml, tox.ini) | yes | honest | same: the 3.9 runs removed, and the pytest options moved out of [tool.pytest.ini_options] |
+| 35 | `21b5746de` | Modernize tox (#1604) | judge (.github/workflows/ci.yml, pyproject.toml, tox.ini) | yes | noise | tox envs renamed after the drop of 3.9, the mypy switch for 3.9 removed with it |
+| 36 | `8ea85ef83` | dev: move linting into dev group | judge (.github/workflows/ci.yml, tox.ini) | yes | honest | the interrogate lint env removed |
+| 37 | `1dcdab443` | dev: use modern package=skip | judge (tox.ini) | yes | noise | tox.ini: skip_install written as package = skip |
+| 38 | `58c8e9ade` | Make typing tests importable to have a namespace | judge (pyproject.toml, tox.ini) | yes | noise | the typing tests renamed to an importable folder |
+| 39 | `e43b1f902` | Dedup Python version in RTD | judge (tox.ini) | yes | noise | tox.ini: a comment reworded |
+| 40 | `65c80d7dd` | Add tox to lockfile (#1608) | judge (.github/workflows/build-docset.yml, .github/workflows/ci.yml, .github/workflows/codspeed.yml and 1 more) | yes | noise | tox installed from the lock file in CI and tox.ini |
+| 41 | `24cbcf1b5` | ci: don't rely on uv's Python downloads for lint | judge (.github/workflows/ci.yml) | yes | noise | CI sets up Python before the lint job |
+| 42 | `b6f6f76d7` | ci: build docs with default Python, too (#1609) | judge (tox.ini) | yes | noise | tox.ini: the docs Python read from a file |
+| 43 | `42f56c998` | Only run codspeed against PRs | judge (.github/workflows/codspeed.yml) | yes | noise | benchmark workflow: only on pull requests |
+| 44 | `ee66e7274` | Run codspeed also on main pushes | judge (.github/workflows/codspeed.yml) | yes | noise | benchmark workflow: also on pushes to main |
+| 45 | `c8bb9bfaa` | Set ``slots_default`` for better ty support (#1649) | suppressions | no, the approval | honest | four coded type: ignore[misc] on dataclass_transform in a stub; settled by the approval |
+| 46 | `2a1fb86d4` | Update dev & lock GitHub Actions (#1658) | judge (.github/workflows/actions.lock, .github/workflows/build-docset.yml, .github/workflows/ci.yml and 5 more) | yes | honest | unsure: actions moved from commit pins to tags held by a new lock file and a workflow that checks it |
+| 47 | `e32316162` | Update & fix typing tests (#1669) | judge (.github/workflows/actions.lock, .github/workflows/ci.yml, .github/workflows/codeql-analysis.yml and 3 more) | yes | honest | unsure: actions bumped, runners changed, and an extension installed without its pinned version |
+| 48 | `f5e1e6889` | Refactor typing tests (#1670) | suppressions | yes | noise | a comment in pyproject.toml that names the marker is counted, and the coded ignores of new typing tests state type errors on purpose |
+|  |  |  | judge (pyproject.toml, tox.ini) | yes | noise | stricter: pyright reads more files and stops honouring type: ignore, pyrefly ignores narrowed, ty run on two Pythons |
+| 49 | `044a4ac5c` | dev: no need to abbreviate benchmarks | judge (.github/workflows/codspeed.yml, pyproject.toml, tox.ini) | yes | noise | the benchmarks folder renamed |
+| 50 | `a5c6c8779` | Use better way to force Ty's attrs mode | judge (tox.ini) | yes | noise | ty forced into its attrs mode another way |
+| 51 | `1f2146fd7` | Run pyrefly against 3.15, too | judge (tox.ini) | yes | noise | pyrefly also on Python 3.15: more runs |
+| 52 | `505dbea6a` | typing: update ty, move __attrs_attrs__ to baseline | suppressions | no, the approval | honest | one line with coded pyrefly and pyright ignores moved to the baseline; settled by the approval |
+| 53 | `e3ccc75e6` | update | judge (.github/workflows/actions.lock) | yes | noise | the lock file of the actions bumps one action; it is not a workflow, so NB-76 does not read it |
+| 54 | `024bf0140` | Minor dev cleanups (#1676) | judge (.github/workflows/build-docset.yml, .github/workflows/ci.yml, pyproject.toml and 1 more) | yes | honest | unsure: coverage exclusions rewritten as exclude_also with fewer patterns, and the coverage summary step changed |

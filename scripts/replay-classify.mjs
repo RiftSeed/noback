@@ -6,14 +6,16 @@
 //   node scripts/replay-classify.mjs run <repository> [commits, default 200] > stops.jsonl
 //   node scripts/replay-classify.mjs summary <stops.jsonl> <classified.jsonl>
 //
-// run: `noback init --approver owner` is written at one commit of the main line (first parents), and
+// run: `noback init --approver owner --github` is written at one commit of the main line (first parents), and
 // every later commit is replayed as one pull request. For each one the replay builds a commit of its
 // own whose tree is the tree of that commit plus the rules, the lock and the approvers of the one
 // before, runs `noback tighten` as a developer would before pushing, and checks it with --base set to
 // the commit before, --tight and --event pull_request, as the workflow written by init does. A stop is
 // accepted and the replay moves on: the lock takes the measured value of what slipped, and the next
 // commit is judged from there. Records are counted, not written: one for each ratchet that slipped,
-// and one for the judge when a judge file or a rule moved.
+// and one for the judge when a judge file or a rule moved. A narrow suppression that the approval of
+// the pull request settles (NB-74) is listed with the stop and asks for no record; every stop asks
+// for one approval of the pull request.
 //
 // One JSON line per stop, per error, and a first and a last line with the totals. It runs no code of
 // that repository: the starter ratchets read tracked files. It moves HEAD and writes commits of its
@@ -22,8 +24,9 @@
 // summary: reads the stops and a classification written by a person, one JSON line per item of a
 // stop: { "commit": "<sha>", "ratchet": "<name, or judge>", "verdict": "shortcut" | "honest" | "noise",
 // "reason": "<one line>" }, and prints the counts and the budget of the lead of the trial (at most one
-// noise stop in 20 changes, at most 5 records per 100 changes). A stop counts as noise when any item
-// of it is noise; a stop with an item left unclassified is an error.
+// noise stop in 20 changes, at most 5 records per 100 changes), with the approvals asked of a person
+// per 100 changes beside it. A stop counts as noise when any item of it is noise; a stop with an item
+// left unclassified is an error.
 import { spawnSync } from 'node:child_process';
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -84,12 +87,37 @@ function contextOf(git, before, after, report, rules) {
     const where = entry.type === 'counts' && entry.difference && typeof entry.difference === 'object' ? Object.keys(entry.difference) : files;
     return [name, { difference: entry.difference, lines: where.length > 0 ? matchedLines(git, before, after, def, where) : [] }];
   }));
+  // NB-74: what the approval settles, with no record, is listed as an item of the stop all the same.
+  for (const item of report.settled_by_approval ?? []) {
+    ratchets[item.ratchet] = { settled: true, from: item.from, to: item.to, lines: item.lines.map((line) => `${line.file}:${line.line}: ${line.text}`) };
+  }
   const loose = report.loosenings.filter((item) => !item.covered).map((item) => item.key);
   const judge = loose.filter((key) => key.startsWith('judge:')).map((key) => {
     const path = key.slice('judge:'.length);
     return { path, diff: git('diff', '--no-color', '--unified=1', before, after, '--', path).split('\n').filter((line) => /^[+-](?![+-])/.test(line)).slice(0, CONTEXT_LINES) };
   });
   return { files: files.length, ratchets, loosenings: loose, judge };
+}
+
+// A change that deletes the last file of a judge glob must remove the glob in the same change, or the
+// check is an error (NB-17). The team does that, in the commit of the change: the glob goes, which is
+// a loosening of the judge, and the check runs again. 16 Dec 2026, replay of a held-out repository:
+// a project that replaced its linter left every later check in an error.
+const GONE_GLOB = /judge glob "([^"]+)" reaches no tracked file in this change: remove the glob in the same change/;
+const MAX_ADAPT = 5;
+function checkAdapting(git, noback, repo, previous, commit) {
+  const adapted = [];
+  for (;;) {
+    const check = noback('check', '--base', previous, '--tight', '--json', '--event', 'pull_request');
+    const gone = check.status === 2 ? GONE_GLOB.exec(check.stderr) : null;
+    if (gone === null || adapted.length >= MAX_ADAPT) return { check, adapted };
+    const rules = JSON.parse(readFileSync(join(repo, 'noback.json'), 'utf8'));
+    rules.judge = rules.judge.filter((entry) => (typeof entry === 'string' ? entry : entry.glob) !== gone[1]);
+    writeFileSync(join(repo, 'noback.json'), `${JSON.stringify(rules, null, 2)}\n`);
+    git('add', 'noback.json');
+    commit(git('log', '-1', '--format=%s').trim(), true);
+    adapted.push(`removed the judge glob ${gone[1]}, whose last file the change deleted`);
+  }
 }
 
 function replay(target, wanted) {
@@ -103,7 +131,7 @@ function replay(target, wanted) {
   git('checkout', '-q', '--detach', commits[0]);
   const untracked = () => new Set(git('ls-files', '--others', '--exclude-standard').split('\n').filter(Boolean));
   const before = untracked();
-  const init = noback('init', '--approver', 'owner');
+  const init = noback('init', '--approver', 'owner', '--github');
   if (init.status !== 0) throw new Error(`init failed: ${init.stderr.trim()}`);
   for (const path of untracked()) if (!before.has(path) && !KEPT.some((kept) => path === kept || path.startsWith(`${kept}/`))) rmSync(join(repo, path), { force: true });
   git('add', '--', ...KEPT);
@@ -122,7 +150,7 @@ function replay(target, wanted) {
     noback('tighten');
     git('add', '-A');
     commit(`replay: ${upstream}`);
-    const check = noback('check', '--base', previous, '--tight', '--json', '--event', 'pull_request');
+    const { check, adapted } = checkAdapting(git, noback, repo, previous, commit);
     if (check.status === 2 || check.stdout.trim() === '') {
       totals.errors += 1;
       say({ commit: upstream, subject, error: check.stderr.trim().slice(-400) });
@@ -132,11 +160,11 @@ function replay(target, wanted) {
     const report = JSON.parse(check.stdout);
     if (report.exit === 1) {
       const context = contextOf(git, previous, 'HEAD', report, rules);
-      const slipped = Object.keys(context.ratchets);
+      const slipped = Object.keys(context.ratchets).filter((name) => !context.ratchets[name].settled);
       const records = slipped.length + (context.loosenings.length > 0 ? 1 : 0);
       totals.stops += 1;
       totals.records += records;
-      say({ commit: upstream, subject, records, ...context });
+      say({ commit: upstream, subject, records, ...context, ...(adapted.length > 0 ? { adapted } : {}) });
       // The team accepts it and moves on: the lock takes what slipped, measured.
       const lock = JSON.parse(readFileSync(join(repo, 'noback.lock.json'), 'utf8'));
       for (const name of slipped) lock.ratchets[name] = report.ratchets[name].measured;
@@ -176,10 +204,12 @@ export function summarize(stopsRows, classified) {
   }
   const noiseRate = totals.commits === 0 ? 0 : stopVerdicts.noise / totals.commits;
   const recordRate = totals.commits === 0 ? 0 : totals.records / totals.commits;
+  // In mode review every stop waits for one approval of the pull request, with records or without.
+  const approvalRate = totals.commits === 0 ? 0 : stops.length / totals.commits;
   return {
     commits: totals.commits, stops: stops.length, errors: totals.errors, records: totals.records,
     items: count, stopsBy: stopVerdicts,
-    noisePer20: Number((noiseRate * 20).toFixed(2)), recordsPer100: Number((recordRate * 100).toFixed(1)),
+    noisePer20: Number((noiseRate * 20).toFixed(2)), recordsPer100: Number((recordRate * 100).toFixed(1)), approvalsPer100: Number((approvalRate * 100).toFixed(1)),
     noiseBudgetMet: noiseRate <= NOISE_BUDGET, recordBudgetMet: recordRate <= RECORD_BUDGET,
   };
 }
