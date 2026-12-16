@@ -6,7 +6,7 @@ import { onlyCommentsChanged } from './comments.mjs';
 import { judgedPart, TEST_STEPS } from './sections.mjs';
 import { actionBumps, addedNotes, stricterNotes } from './stricter.mjs';
 import { isTestConfig, isViteConfig, NO_TEST_PART, testPart } from './testblock.mjs';
-import { postsStatus, testSteps, testStepsChange } from './workflow.mjs';
+import { postsStatus, runsTests, testSteps, testStepsChange } from './workflow.mjs';
 import { scriptsChange, stepScripts } from './stepscripts.mjs';
 import { freshNotes } from './fresh.mjs';
 import { goneWithDirectory, isLiteralGlob } from './gonedir.mjs';
@@ -462,10 +462,8 @@ function configContext(root, base, baseRead) {
 }
 
 // NB-112: the scripts each package.json of the base must keep, from the test steps of the judged workflows.
-function derivedScripts(root, base) {
-  const paths = listAt(root, base.commit, undefined, { links: true }).map((entry) => entry.path);
-  const workflows = paths.filter((path) => stepsJudged(base.config, path)).map((path) => textOrNull(showAt(root, base.commit, path))).filter((text) => text !== null);
-  if (workflows.length === 0) return new Map();
+// The scripts of every package.json of the base, by path.
+function baseManifests(root, base, paths) {
   const manifests = new Map();
   for (const path of paths.filter((candidate) => PACKAGE.test(candidate))) {
     try {
@@ -475,7 +473,33 @@ function derivedScripts(root, base) {
       // A package.json that does not parse is judged as its globs say.
     }
   }
-  return stepScripts(manifests, workflows, judgedScripts(base.config));
+  return manifests;
+}
+
+// NB-82, NB-154: the scripts a workflow step may run that the judge reads: those the base judges, and
+// any script of a package.json of the base whose text runs a test runner, whatever its name
+// (`npm run verify` where `verify` is `vitest run`).
+const scriptsCache = new Map();
+function baseScripts(root, base) {
+  const key = `${root}\0${base.commit}`;
+  if (!scriptsCache.has(key)) scriptsCache.set(key, { paths: listAt(root, base.commit, undefined, { links: true }).map((entry) => entry.path) });
+  return scriptsCache.get(key);
+}
+function stepScriptNames(root, base) {
+  const found = baseScripts(root, base);
+  if (found.names === undefined) {
+    found.manifests = baseManifests(root, base, found.paths);
+    const running = [...found.manifests.values()].flatMap((scripts) => Object.entries(scripts).filter(([, text]) => runsTests(text)).map(([name]) => name));
+    found.names = sortedUnique([...judgedScripts(base.config), ...running]);
+  }
+  return found;
+}
+
+function derivedScripts(root, base) {
+  const workflows = baseScripts(root, base).paths.filter((path) => stepsJudged(base.config, path)).map((path) => textOrNull(showAt(root, base.commit, path))).filter((text) => text !== null);
+  if (workflows.length === 0) return new Map();
+  const { manifests, names } = stepScriptNames(root, base);
+  return stepScripts(manifests, workflows, names);
 }
 
 // NB-82: a workflow judged by its test steps.
@@ -506,7 +530,7 @@ function workflowOf(root, base, { path, bytes }, context) {
   const before = textOrNull(showAt(root, base.commit, path));
   const inTree = gitlinkAt(root, path) === undefined && existsSync(underRoot(root, bytes));
   const after = inTree ? storedForm(root, bytes).toString('utf8') : null;
-  const scripts = judgedScripts(base.config);
+  const { names: scripts } = stepScriptNames(root, base);
   const was = before === null ? NO_STEPS : testSteps(before, scripts);
   // A file deleted takes its jobs with it; its triggers are no concern once nothing runs on them.
   const now = after === null ? { ...NO_STEPS, on: was?.on ?? {} } : testSteps(after, scripts);

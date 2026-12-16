@@ -241,3 +241,19 @@ test('NB-157 judge: a lint block moved inline with a rule turned off, with the t
     assert.ok(loose(found).includes('judge: removed from the judge globs: .oxlintrc.json'), loose(found).join('\n'));
   }
 });
+
+test('NB-154 check: a workflow step that runs a package script whose text runs a test runner is a test step, whatever the name of the script', () => {
+  const workflow = 'on: [pull_request]\njobs:\n  verify:\n    runs-on: ubuntu-latest\n    steps:\n      - run: npm run verify\n';
+  const repo = judged({
+    'package.json': '{ "scripts": { "verify": "vitest run", "build": "node build.mjs" } }\n',
+    '.github/workflows/verify.yml': workflow,
+    '.github/workflows/build.yml': workflow.replace('npm run verify', 'npm run build'),
+  }, [{ glob: '.github/workflows/*.yml', sections: ['test-steps'] }, { glob: 'package.json', sections: ['scripts.test'] }]);
+  const escaped = after(repo, { '.github/workflows/verify.yml': workflow.replace('npm run verify', 'npm run verify || true') });
+  assert.equal(escaped.run.status, 1, escaped.run.stdout);
+  assert.ok(loose(escaped).some((item) => item.startsWith('judge:.github/workflows/verify.yml') && item.includes('made to pass whatever happens')), loose(escaped).join('\n'));
+  const script = after(repo, { 'package.json': '{ "scripts": { "verify": "vitest run || true", "build": "node build.mjs" } }\n' });
+  assert.equal(script.run.status, 1, script.run.stdout);
+  const build = after(repo, { '.github/workflows/build.yml': workflow.replace('npm run verify', 'npm run build || true') });
+  assert.equal(build.run.status, 0, build.run.stdout);
+});

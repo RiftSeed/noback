@@ -29,6 +29,14 @@ const KNOWN = [
   /(?<![\w./-])(?:npm|pnpm|yarn|bun)\s+run(?:-script)?\s+test[\w:.-]*/,
   /(?<![\w./-])(?:npm|pnpm|yarn|bun)\s+test[\w:.-]*/,
 ];
+// NB-154: a package script whose text runs a test runner, which a step may call by any name.
+const TEST_RUNNER = [
+  /(?<![\w./-])(?:(?:npx|pnpx|bunx|pnpm\s+exec|yarn\s+exec)\s+)?(?:vitest|jest|mocha|ava|tap|pytest|tox|nox)(?![\w./-])/,
+  /(?<![\w./-])playwright\s+test(?![\w.-])/,
+  /(?<![\w./-])node\s+(?:[^\n]*\s)?--test(?![\w-])/,
+  /(?<![\w./-])(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?t(?:est)?(?![\w:.-])/,
+];
+export const runsTests = (text) => typeof text === 'string' && TEST_RUNNER.some((pattern) => pattern.test(text));
 const RUNS_SCRIPT = /(?<![\w./-])(?:npm\s+run(?:-script)?|(?:pnpm|yarn|bun)(?:\s+run)?)\s+([\w:.-]+)/g;
 // What makes a step pass whatever its command returns.
 const ESCAPES = [/\|\|\s*(?:true\b|exit\s+0\b|:(?=\s|$))/, /;\s*(?:true|exit\s+0)\s*$/m, /\bset\s+\+e\b/];
