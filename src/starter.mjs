@@ -148,7 +148,9 @@ const ASSERTIONS = `(?:${[
 // and its output is read by the format of the same name (NB-48).
 export const RUNNERS = {
   vitest: { run: 'npx --no-install vitest list --json', format: 'vitest-list', install: 'npm ci --ignore-scripts' },
-  jest: { run: "npx --no-install jest --ci --json --testNamePattern='^$'", format: 'jest-json', install: 'npm ci --ignore-scripts' },
+  // Round 9, track H: without --passWithNoTests a change that leaves no test made jest exit 1, and the
+  // check ended in a measure error instead of naming the tests that went.
+  jest: { run: "npx --no-install jest --ci --json --passWithNoTests --testNamePattern='^$'", format: 'jest-json', install: 'npm ci --ignore-scripts' },
   // Round 9, track H: `-o addopts=""` drops the options of the project's configuration (`-q` again, `-v`,
   // `-k`, `-m`), which change what the listing prints or which tests it holds.
   pytest: { run: 'python -m pytest --collect-only -q -o addopts="" -p no:randomly -p no:cacheprovider', format: 'pytest-collect', install: 'pip install -r requirements.txt, or the way the project installs' },
