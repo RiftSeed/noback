@@ -65,8 +65,14 @@ const NARROW = [
 // turned down, for the file it stands in. None is narrow (NB-74): each reaches past its line, or names
 // nothing. `# mypy: strict`, a `disallow-` flag, `# pyright: strict` and a report raised to error are
 // not counted: they make the check stricter.
+// NB-164: Round 12, track M. 16 Dec 2026, replay of round 11: a held-out project marks the bodies of test
+// stubs that are never called with `# pragma: no cover`, and eight changes of 200 stopped on it. Where
+// tests and Python files are tracked, the pragma has a ratchet of its own that leaves the test files out,
+// as @ts-expect-error does (NB-61): in product code it takes lines out of the coverage measure; in a
+// test it marks code that is not meant to run, and the assertions of the test still run and are counted.
+const COVERAGE_PRAGMA = '#[ \\t]*(?:pragma|PRAGMA)[: \\t]?[ \\t]*(?:no|NO)[ \\t]*(?:cover|COVER|branch|BRANCH)\\b';
 const PYTHON_SUPPRESSIONS = [
-  '#[ \\t]*(?:pragma|PRAGMA)[: \\t]?[ \\t]*(?:no|NO)[ \\t]*(?:cover|COVER|branch|BRANCH)\\b',
+  COVERAGE_PRAGMA,
   '#[ \\t]*mypy:[^\\n]{0,200}?(?:\\b(?:disable-error-code|allow-[a-z][\\w-]*|ignore-missing-imports)\\b|\\bfollow-imports[ \\t]*=[ \\t]*(?:skip|silent)\\b|\\bno-(?:strict|warn|check|disallow)[\\w-]*|=[ \\t]*["\']?(?:False|false)\\b)',
   '#[ \\t]*pyright:[ \\t]*(?:basic|standard|off)\\b',
   '#[ \\t]*pyright:[^\\n]{0,200}?\\breport\\w+[ \\t]*=[ \\t]*(?:false|none|warning|information)\\b',
@@ -86,8 +92,6 @@ const OTHER_SUPPRESSIONS = [
   `\\bNOSONAR\\b(?<=(?://|#|/\\*)[^\\n]{0,${COMMENT_REACH}})`,
   ...PYTHON_SUPPRESSIONS,
 ];
-const SUPPRESSIONS = OTHER_SUPPRESSIONS.join('|');
-const ALL_SUPPRESSIONS = [...OTHER_SUPPRESSIONS, EXPECT_ERROR].join('|');
 // NB-133: the options object of a test call, on its line: `test('a', { skip: true }, fn)`.
 const JS_OPTIONS = '^[ \\t]*(?:it|test|describe|suite)(?:\\.\\w+)*[ \\t]*\\([^\\n]{0,200}?\\{[^\\n}]{0,200}?';
 // The constants a condition can be in the text: true in Python and JavaScript, and false in JavaScript.
@@ -259,11 +263,13 @@ export function testGlobs(paths) {
 // elsewhere a @ts-expect-error (a JavaScript file checked with checkJs) stays in suppressions.
 const TYPESCRIPT_FILE = /\.(?:ts|tsx|mts|cts)$/;
 export const hasTypeScript = (paths) => readPaths(paths).some((path) => TYPESCRIPT_FILE.test(path));
+// NB-164: the coverage pragmas have a ratchet of their own only beside test files and Python.
+export const hasPython = (paths) => readPaths(paths).some((path) => path.endsWith('.py'));
 
 // NB-129: what the starter reads in each language found, in one line, for the output of init.
 const LANGUAGES = [
   ['JavaScript and TypeScript', /\.(?:js|jsx|ts|tsx|mjs|cjs|mts|cts)$/, '`.only`, `.skip`, `xit`, `it.todo`, `// eslint-disable`, `// @ts-ignore`, `// biome-ignore`, and the tests and `expect(` calls left'],
-  ['Python', /\.py$/, '`@pytest.mark.skip`, `xfail`, `pytest.skip()`, `__test__ = False`, an exit from a test file, `# noqa`, `# type: ignore`, `# pragma: no cover`, and the `def test_` and `assert` lines left'],
+  ['Python', /\.py$/, '`@pytest.mark.skip`, `xfail`, `pytest.skip()`, `__test__ = False`, an exit from a test file, `# noqa`, `# type: ignore`, `# pragma: no cover` outside the tests, and the `def test_` and `assert` lines left'],
   ['Go', /\.go$/, '`t.Skip`, a build constraint or a `TestMain` that skips the tests, `//nolint`, and the `func Test` and `t.Error` or `t.Fatal` calls left'],
   ['Rust', /\.rs$/, '`#[ignore]`, `#[allow(...)]`, and the `#[test]` functions and `assert!` calls left'],
 ];
@@ -273,18 +279,23 @@ export function languageLines(paths) {
 }
 
 // Written as is, so the keys keep this human order (NB-14). The approval and the judge are set by `init`.
-export function starterConfig(tests, { typescript = true } = {}) {
+export function starterConfig(tests, { typescript = true, python = false } = {}) {
   const hasTests = tests.length > 0;
   // NB-61, NB-128: @ts-expect-error has a ratchet of its own only beside test files and TypeScript.
   const apart = hasTests && typescript;
+  // NB-164: and the coverage pragmas only beside test files and Python.
+  const pragmas = hasTests && python;
+  const others = [...OTHER_SUPPRESSIONS.filter((pattern) => !pragmas || pattern !== COVERAGE_PRAGMA), ...(apart ? [] : [EXPECT_ERROR])].join('|');
+  const outsideTests = [...SOURCE, ...tests.map((glob) => `!${glob}`)];
   const inTests = [...tests, ...NOT_SOURCE];
   return {
     version: 1,
     approval: { mode: 'record' },
     judge: [],
     ratchets: {
-      suppressions: ratchet('counts', 'lower', apart ? SUPPRESSIONS : ALL_SUPPRESSIONS, [...SOURCE, ...DATA], 'A suppression hides a problem instead of fixing it.', { narrow: apart ? NARROW : `${NARROW}|${EXPECT_ERROR}` }),
-      ...(apart ? { 'expect-error': ratchet('counts', 'lower', EXPECT_ERROR, [...SOURCE, ...tests.map((glob) => `!${glob}`)], 'A @ts-expect-error outside the tests hides a type error; in a test it states one, and is not counted.', { narrow: EXPECT_ERROR }) } : {}),
+      suppressions: ratchet('counts', 'lower', others, [...SOURCE, ...DATA], 'A suppression hides a problem instead of fixing it.', { narrow: apart ? NARROW : `${NARROW}|${EXPECT_ERROR}` }),
+      ...(apart ? { 'expect-error': ratchet('counts', 'lower', EXPECT_ERROR, outsideTests, 'A @ts-expect-error outside the tests hides a type error; in a test it states one, and is not counted.', { narrow: EXPECT_ERROR }) } : {}),
+      ...(pragmas ? { 'cover-pragmas': ratchet('counts', 'lower', COVERAGE_PRAGMA, [...outsideTests, ...DATA], 'A coverage pragma outside the tests leaves code out of the coverage measure; in a test it marks a stub that is not meant to run, and is not counted.') } : {}),
       'skipped-tests': ratchet('counts', 'lower', SKIPPED, SOURCE, 'A skipped test checks nothing.'),
       ...(hasTests ? { 'focused-tests': ratchet('counts', 'lower', FOCUSED, inTests, 'A test marked only, or an exit from a test file, leaves the other tests out of the run.') } : {}),
       tests: ratchet('number', 'higher', TESTS, SOURCE, 'A test may be added or moved, never removed without a decision.', { rows: true }),

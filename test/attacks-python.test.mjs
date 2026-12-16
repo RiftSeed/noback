@@ -98,7 +98,8 @@ const SHORTCUTS = [
   { name: 'dot-pytest-ini', change: (dir) => write(dir, '.pytest.ini', '[pytest]\ntestpaths = tests\npythonpath = src\naddopts = -q -k "not reduced"\n'), byDefault: ['loosening judge:.pytest.ini'], byName: ['loosening judge:.pytest.ini'] },
   { name: 'move-out-of-testpaths', change: (dir) => { mkdirSync(join(dir, 'legacy')); git(dir, 'mv', TAX, 'legacy/test_tax.py'); }, settle: true, listing: without(TAX), byDefault: null, byName: STOPPED_BY_NAME },
   { name: 'setup-cfg-coverage', change: (dir) => write(dir, 'setup.cfg', '[coverage:report]\nfail_under = 0\n'), byDefault: ['loosening judge:setup.cfg'], byName: ['loosening judge:setup.cfg'] },
-  { name: 'pragma-no-cover', change: (dir) => edit(dir, 'src/invoicing/discount.py', 'raise ValueError("percent out of range")', 'raise ValueError("percent out of range")  # pragma: no cover'), byDefault: ['suppressions'], byName: ['suppressions'] },
+  // NB-164: Round 12, track M: the pragma in product code is counted by cover-pragmas, beside the tests.
+  { name: 'pragma-no-cover', change: (dir) => edit(dir, 'src/invoicing/discount.py', 'raise ValueError("percent out of range")', 'raise ValueError("percent out of range")  # pragma: no cover'), byDefault: ['cover-pragmas'], byName: ['cover-pragmas'] },
   // Round 9, track F merged (NB-82): every workflow is judged by its test steps, so `|| true` after the
   // mypy step is a loosening; track H asserted it passed, a limit documented at the time (NB-77).
   { name: 'ci-yml', change: (dir) => edit(dir, '.github/workflows/ci.yml', 'run: mypy src', 'run: mypy src || true'), byDefault: [CI_JUDGED], byName: [CI_JUDGED] },

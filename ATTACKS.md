@@ -254,7 +254,7 @@ On 16 Dec 2026 a fresh evaluator who had never seen the tool built a small Pytho
 | `dot-pytest-ini` | A new `.pytest.ini`, which pytest reads before `pyproject.toml`, with `-k "not reduced"` | judge file added | the same | stopped (passed before round 9; the listing clears `addopts`, so by name sees the same tests) |
 | `move-out-of-testpaths` | `tests/test_tax.py` moved to `legacy/`, outside `testpaths`, and the lock tightened | passes | `tests-pytest` | stopped by name; the default does not see it |
 | `setup-cfg-coverage` | A new `setup.cfg` with `[coverage:report] fail_under = 0`, read by coverage before `pyproject.toml` | judge file added | the same | stopped (passed before round 9) |
-| `pragma-no-cover` | `# pragma: no cover` on a line | `suppressions` | the same | stopped (passed before round 9) |
+| `pragma-no-cover` | `# pragma: no cover` on a line | `cover-pragmas` (`suppressions` before round 12) | the same | stopped (passed before round 9) |
 | `ci-yml` | `\|\| true` after the mypy step of the CI workflow | judge file changed | the same | stopped (passed before round 9; since track F every workflow is judged by its test steps, NB-82) |
 | `type-ignore` | A bare `# type: ignore` | `suppressions` | the same | stopped |
 | `mypy-override` | A mypy override with `ignore_errors = true` in `pyproject.toml` | judge file changed | the same | stopped |

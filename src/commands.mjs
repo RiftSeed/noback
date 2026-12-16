@@ -18,7 +18,7 @@ import { renderAnnotations, renderSummary } from './summary.mjs';
 import { buildReport } from './report.mjs';
 import { detectJudge, nobackWorkflows, runnerPlaces, WORKFLOW_GLOBS } from './detect.mjs';
 import { TEST_STEPS } from './sections.mjs';
-import { byNameRatchet, hasTypeScript, languageLines, RUNNERS, starterConfig, TEST_PLACES, testGlobs } from './starter.mjs';
+import { byNameRatchet, hasPython, hasTypeScript, languageLines, RUNNERS, starterConfig, TEST_PLACES, testGlobs } from './starter.mjs';
 import { ACTION, APPROVERS_FILE, ATTRIBUTES_FILE, ATTRIBUTES_LINE, attributesText, hasLockMergeRule, approversText, CHECK_NAME, CODEOWNERS_FILE, codeownersText, defaultBranch, GUARD_FILE, missingOwnerLines, WORKFLOW_FILE, workflowText, writeAll } from './setup.mjs';
 import { loadConfig, loadLock, lockEntry, readOptional, writeLock } from './state.mjs';
 import { todayOf } from './today.mjs';
@@ -171,6 +171,10 @@ const ABOUT_THREE = 'These three stop a silenced warning, a test switched off an
 const ABOUT_SIX = 'These six stop a silenced warning (a @ts-expect-error only outside the tests), a test switched off or marked only, a test removed and an assertion deleted.';
 // NB-128: without TypeScript there is no expect-error.
 const ABOUT_FIVE = 'These five stop a silenced warning, a test switched off or marked only, a test removed and an assertion deleted.';
+// NB-164: with Python, the coverage pragmas are counted apart, outside the tests.
+const ABOUT_PRAGMAS = 'These six stop a silenced warning (a coverage pragma only outside the tests), a test switched off or marked only, a test removed and an assertion deleted.';
+const ABOUT_SEVEN = 'These seven stop a silenced warning (a @ts-expect-error and a coverage pragma only outside the tests), a test switched off or marked only, a test removed and an assertion deleted.';
+const aboutLine = (typescript, python) => (typescript ? (python ? ABOUT_SEVEN : ABOUT_SIX) : (python ? ABOUT_PRAGMAS : ABOUT_FIVE));
 const ABOUT_TEXT = 'They are text searches: adjust the patterns and the "in" globs to your project.';
 const NO_TESTS = `no test file found (${TEST_PLACES}): focused-tests and assertions are not written`;
 const JUDGE_HEAD = 'judge: a change to one of these files is a loosening, unless it only makes a configuration that is data stricter';
@@ -307,7 +311,8 @@ export function runInit(io, options = {}) {
   const branch = options.github ? defaultBranch(root) : null;
   const runners = runnerPlaces(root, tracked);
   const typescript = hasTypeScript(tracked);
-  const base = starterConfig(tests, { typescript });
+  const python = hasPython(tracked);
+  const base = starterConfig(tests, { typescript, python });
   const ratchets = { ...base.ratchets, ...byNameRatchets(runners, options) };
   const approval = signed ? SIGNED_APPROVAL : review ? { mode: 'review', approvers: APPROVERS_FILE } : { mode: 'record' };
   const starter = { ...base, judge, approval, ratchets };
@@ -334,7 +339,7 @@ export function runInit(io, options = {}) {
   const values = entries.map(([name, value]) => `  ${name.padEnd(width)}   ${brief(config.ratchets[name].type, value, true)}`);
   const who = logins.length > 0 ? `A step back needs the approval of ${logins.map((login) => `@${login}`).join(' or ')} on the pull request (mode review).` : NOBODY_YET;
   const lines = [
-    `wrote ${listOf(planned)}`, '', ...values, '', ...(tests.length === 0 ? [ABOUT_THREE] : [typescript ? ABOUT_SIX : ABOUT_FIVE, ...languageLines(tracked)]), ABOUT_TEXT,
+    `wrote ${listOf(planned)}`, '', ...values, '', ...(tests.length === 0 ? [ABOUT_THREE] : [aboutLine(typescript, python), ...languageLines(tracked)]), ABOUT_TEXT,
     ...(tests.length > 0 ? [] : [NO_TESTS]),
     ...judgeLines(detected),
     ...byNameLines(runners, options),
