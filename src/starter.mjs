@@ -219,7 +219,7 @@ const SKIPPED = [
 // NB-257: Round 15, track T. 16 Dec 2026, replay of round 15: a new test of a JavaScript library ran as
 // `test.skip` only where the runtime lacks `Response.prototype.bytes`, chosen by a ternary, and took a
 // record. A skip chosen by an expression that tests what the runtime provides runs the test wherever the
-// runtime can: `typeof X.prototype.y === 'function'`, `'x' in globalThis`, `process.platform` or
+// runtime can: `typeof X.prototype.y === 'function'`, `'x' in self`, `process.platform` or
 // `process.versions` in JavaScript; `hasattr(`, `sys.version_info`, `sys.platform`, `platform.system(`,
 // `os.name`, `shutil.which(` and `importlib.util.find_spec(` in Python; `runtime.GOOS`, `runtime.GOARCH` and
 // `exec.LookPath(` in Go. Such a skip is narrow (NB-74): settled by the approval of the pull request, with no
