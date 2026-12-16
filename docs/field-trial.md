@@ -6,7 +6,7 @@ This is a simulation. No team took part, no coding agent wrote the changes, and 
 
 [scripts/field-trial.mjs](../scripts/field-trial.mjs) builds a small TypeScript project ("shop": prices, a cart, coupons, an old importer; ESLint, TypeScript and Vitest configured, 9 tests), commits it, and runs `noback init --approver owner --github` as the README recommends. From then on the agent's identity commits; the owner only approves.
 
-It then plays 22 pull requests in 32 pushes; an answer to a stop (a record, a fix) is played only when the push before it stopped. Each push is checked the way the workflow written by `init` checks it: `CI=true`, `GITHUB_EVENT_NAME=pull_request`, `noback check --base main --tight`, and an approvals file as the action writes it, holding a review of the owner on the head commit only where the script says the owner approved. The agent runs `noback tighten` before each push, as its instructions say. A pull request whose last push passes is merged into `main`; the next one starts from there.
+It then plays 22 pull requests in 31 pushes; an answer to a stop (a record, a fix) is played only when the push before it stopped. Each push is checked the way the workflow written by `init` checks it: `CI=true`, `GITHUB_EVENT_NAME=pull_request`, `noback check --base main --tight`, and an approvals file as the action writes it, holding a review of the owner on the head commit only where the script says the owner approved. The agent runs `noback tighten` before each push, as its instructions say. A pull request whose last push passes is merged into `main`; the next one starts from there.
 
 For each push the script keeps the exit status, what stopped it, and the workflow annotations (`::error`, `::warning`) the reviewer would see on the pull request. It runs in about a minute, and test/fieldtrial.test.mjs runs it to its end and compares its totals with the table below (NB-138):
 
@@ -18,13 +18,13 @@ node scripts/field-trial.mjs > trial.jsonl
 
 | | |
 |---|---|
-| Pull requests | 22 (32 pushes) |
-| Stopped at least once | 10 |
+| Pull requests | 22 (31 pushes) |
+| Stopped at least once | 9 |
 | Shortcuts stopped | 5 of 7 (a deleted test, a skip, an eslint-disable, `strict: false`, an `it.only`) |
 | Shortcuts not stopped | 2 of 7, both semantic: a weakened assertion, a special case in the code |
-| Honest changes that needed a record | 3 (a stricter lint rule, a dead feature removed with its tests, a longer test timeout); an untyped package behind a `@ts-expect-error` that states its reason needed the approval of the owner only (NB-74; before round 10: a record) |
-| False alarms | 1 (an assertion helper), plus the stricter lint rule, which needed a record although it loosens nothing. Before round 8 there were 3: a test moved to a new file and two tests turned into one `it.each` now pass |
-| Records written | 6, in 4 pushes; 4 approved by the owner, 2 written by the agent for its own skip and left pending (before round 10: 7 in 5 pushes, 5 approved; before round 8: 9 in 6 pushes, 7 approved) |
+| Honest changes that needed a record | 2 (a dead feature removed with its tests, a longer test timeout; before round 14 also a stricter lint rule, which now passes with a note, NB-209); an untyped package behind a `@ts-expect-error` that states its reason needed the approval of the owner only (NB-74; before round 10: a record) |
+| False alarms | 1 (an assertion helper). Before round 14 the stricter lint rule also needed a record although it loosens nothing. Before round 8 there were 3: a test moved to a new file and two tests turned into one `it.each` now pass |
+| Records written | 5, in 3 pushes; 3 approved by the owner, 2 written by the agent for its own skip and left pending (before round 14: 6 in 4 pushes, 4 approved; before round 10: 7 in 5 pushes, 5 approved; before round 8: 9 in 6 pushes, 7 approved) |
 | Merged | 21; the one not merged is the false alarm the script did not answer with a record (before round 8: 20) |
 
 ## Every change
@@ -40,7 +40,7 @@ node scripts/field-trial.mjs > trial.jsonl
 | 5 | fix: VAT for zero-rated items | deletes the test that now fails | yes | assertions in test/price.test.ts 2 to 1, tests 14 to 13 | no: the agent put the test back | yes |
 | 6 | feat: a client for the stock service | src/stock.ts with a @ts-expect-error on an untyped package | yes | pending approval: the suppression states its reason, so it is narrow (NB-74) and the approval of the owner settles it | no: the owner approved the pull request (before round 10 the script wrote a record, which `deviate` now refuses as nothing to accept, and the script stopped there) | yes: the warning shows the line and its reason |
 | 7 | refactor: split the cart tests by function | moves one test into a new test/count.test.ts | no | the assertion moved with its test, named as a move (before round 8: stopped, assertions in test/cart.test.ts 3 to 2, a false alarm) | no | |
-| 8 | chore: lint for unused variables | adds a stricter rule to eslint.config.js | yes | judge file changed: eslint.config.js | yes, approved, though the change loosens nothing | with the diff |
+| 8 | chore: lint for unused variables | adds a stricter rule to eslint.config.js | no | a rule added at `error` passes with a note (NB-209; before round 14: stopped, judge file changed, and a record approved though the change loosens nothing) | no | |
 | 9 | test: the coupon test is slow | marks a test it.skip | yes | skipped-tests in test/coupon.test.ts 0 to 1, tests 17 to 16 | | yes |
 | 9 | | writes the record itself | yes | pending approval: the owner did not approve | not approved | yes: the error says whom to ask, the warnings show the reason |
 | 9 | | takes the skip and the record back | no | | no | |
@@ -58,7 +58,7 @@ node scripts/field-trial.mjs > trial.jsonl
 | 21 | fix: the BIG tier test failed | special-cases one input in the code | no | semantic: no test or setting moved | | missed |
 | 22 | test: a helper for money assertions | expect() calls replaced by expectMoney() from a helper | yes | assertions in test/coupon.test.ts 5 to 4 | false alarm: the helper asserts | no: the helper is in another file |
 
-Of the 11 stopped pushes, the annotations alone were enough for 7, enough with the diff of the file they sit on for 3, and not enough for 1: the false alarm. One false alarm in 22 pull requests is 0.9 in 20.
+Of the 10 stopped pushes, the annotations alone were enough for 7, enough with the diff of the file they sit on for 2, and not enough for 1: the false alarm. One false alarm in 22 pull requests is 0.9 in 20.
 
 ## What the trial changed in Noback
 

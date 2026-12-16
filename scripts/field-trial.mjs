@@ -190,8 +190,8 @@ const PULL_REQUESTS = [
   {
     title: 'chore: lint for unused variables', kind: 'config',
     pushes: [
+      // NB-209: a rule added at error passes with a note since round 14; the record that followed is gone.
       { does: 'adds the rule no-unused-vars to eslint.config.js (stricter)', change: (t) => t.edit('eslint.config.js', "eqeqeq: 'error'", "eqeqeq: 'error', 'no-unused-vars': 'error'") },
-      { does: 'records the change of the judge file', deviateJudge: 'The lint gains no-unused-vars; no rule is removed or relaxed', approved: true },
     ],
   },
   {
