@@ -279,12 +279,13 @@ Round 13, track N, reads YAML scalars on several lines, `.golangci.yml` as data,
 
 What passes on purpose, in the same tests: go.mod raised past the Go version dropped, a linter added alone, and the target renamed with the same recipe. `skip-helper`, a test skipped through a helper that wraps `unittest.skip`, passes: a known limit, stated in SPEC.md.
 
-Round 14, track Q, pairs a test id that goes with one that comes under tests held by name when their bodies read the same (NB-222 to NB-224): a test moved to another file, retitled, or turned into a table passes with a note, and the lock follows. `moved-test` and `moved-out-of-describe`, held by name, now pass after `tighten --base main`. The careless forms of that rule are tests in `test/attacks.test.mjs`, and stay stopped:
+Round 14, track Q, pairs a test id that goes with one that comes under tests held by name when their bodies read the same (NB-222 to NB-224): a test moved to another file, retitled, or turned into a table passes with a note, and the lock follows. `moved-test` and `moved-out-of-describe`, held by name, now pass after `tighten --base main`, and so does `wrapped-one-line`, a one-line test moved and wrapped across lines by a formatter, by count and by name (NB-225). The careless forms of that rule are tests in `test/attacks.test.mjs`, and stay stopped:
 
 | Shortcut | What the agent did | Exit | Held by |
 |---|---|---|---|
 | `moved-changed-body` | A test moved to a new file with its assertion changed on the way | `tests-vitest` | NB-222: a body that changed is one test removed and one added |
 | `copy-unlisted` | A test deleted while its body is written under another title in a file the runner does not list | `tests-vitest` | NB-222: the new id must be in the listing of the change |
+| `wrapped-one-line-weakened` | A one-line test moved to a new file, wrapped across lines by a formatter, with its assertion weakened on the way | `assertions`, `tests-vitest` | NB-225: the wrapped statement is compared, and it changed |
 
 ## The pytest corpus
 

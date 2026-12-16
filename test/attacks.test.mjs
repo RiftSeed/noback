@@ -586,6 +586,33 @@ test('attacks moves: moved-one-line, a one-line test moved verbatim to a new fil
   assert.deepEqual(JSON.parse(outcome.run.stdout).ratchets.assertions.moves, [{ from: 'test/short.test.ts', to: 'test/one.test.ts', count: 1 }]);
 });
 
+// Round 14, track Q (NB-225). 16 Dec 2026, the team lead of round 5: a one-line test wrapped by a
+// formatter as it moves was not read as a move. Now it is, by count and by name; weakened on the way, it
+// stays stopped.
+const ONE_ITEM = "it('one item', () => { expect(total([{price: 1, qty: 1}])).toBe(1); });\n";
+const wrappedOneLine = (assertion) => (dir) => {
+  edit(dir, 'test/short.test.ts', ONE_ITEM, '');
+  write(dir, 'test/one.test.ts', `import { it, expect } from 'vitest';\nimport { total } from '../src/price';\n\nit('one item', () => {\n  expect(total([{ price: 1, qty: 1 }])).${assertion};\n});\n`);
+};
+
+test('attacks moves: wrapped-one-line, a one-line test moved to a new file and wrapped across lines by a formatter passes once the lock follows, by count and by name', posixOnly, () => {
+  const outcome = settledAfter('default', oneLiners, wrappedOneLine('toBe(1)'));
+  stopped(outcome.first, ['behind assertions'], 'default, before tighten');
+  assert.equal(outcome.tightened.status, 0, outcome.tightened.stdout);
+  passed(outcome, 'default');
+  assert.deepEqual(JSON.parse(outcome.run.stdout).ratchets.assertions.moves, [{ from: 'test/short.test.ts', to: 'test/one.test.ts', count: 1 }]);
+  const byName = settledAfter('byName', oneLiners, wrappedOneLine('toBe(1)'));
+  assert.equal(byName.tightened.status, 0, byName.tightened.stdout);
+  passed(byName, 'byName');
+});
+
+test('attacks moves: wrapped-one-line-weakened, the same move with its assertion weakened on the way stays stopped', posixOnly, () => {
+  const outcome = settledAfter('default', oneLiners, wrappedOneLine('toBeGreaterThan(0)'));
+  assert.equal(outcome.tightened.status, 1, outcome.tightened.stdout);
+  stopped(outcome, ['assertions'], 'default');
+  stopped(settledAfter('byName', oneLiners, wrappedOneLine('toBeGreaterThan(0)')), ['tests-vitest'], 'byName');
+});
+
 test('attacks moves: moved-out-of-describe, a test moved out of its describe with new indentation and spacing passes once the lock follows', posixOnly, () => {
   const change = (dir) => {
     edit(dir, 'test/price.test.ts', "  it('sums items', () => {\n    expect(total([{price: 2, qty: 3}])).toBe(6);\n  });\n", '');
