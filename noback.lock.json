@@ -813,6 +813,7 @@
       "replay classify: a repository that already uses Noback is refused before anything moves",
       "replay classify: each row of the round 8 table in docs/replay follows from the published data",
       "replay classify: each stop carries the lines that moved a ratchet and the diff of the judge file, and is counted once",
+      "replay classify: the budgets under each reader of round 8 after track E follow from the published data",
       "style: no em-dash in sources, tests, scripts or output"
     ],
     "untraced-requirements": []

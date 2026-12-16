@@ -2,6 +2,52 @@
 
 [honojs/hono](https://github.com/honojs/hono), TypeScript: the 200 commits of the main line (first parents) after eebdf7be39 (2026-09-05), up to 2026-12-14. Held out: not looked at before the run. Each one replayed as a pull request, as [README.md](README.md) describes.
 
+## Round 9, after track F
+
+The same commits, replayed after track F: every workflow is judged by its test steps (NB-82), a Vite or Vitest configuration by its `test` and `lint` settings (NB-84), the script settings of `.npmrc`, `.yarnrc.yml` and `bunfig.toml` by key (NB-85), and suppressions are not counted in configurations that are data (NB-87). Sorted by the rule of round 9 in [README.md](README.md): an unsure item takes the more likely verdict, marked `unsure:`. `init --approver owner --github` wrote these judge globs at the first commit:
+
+- judge: 25 configuration files by path, and the optional globs `**/.codecov.yml`, `**/.eslintrc*`, `**/codecov.yml`, `**/eslint.config.*`, `**/jsconfig.json`, `**/tsconfig*.json`, `**/vite.config.*`, `**/vitest.config.*`, `**/vitest.workspace.*`, `.github/workflows/*.yml`, `.github/workflows/*.yaml`, `**/.npmrc`, `**/.yarnrc.yml`, `**/bunfig.toml`, `.github/workflows/noback.yml`
+
+| Run | Commits | Stops | Shortcut | Honest | Noise | Noise, unsure as noise | Noise, unsure as honest | Records | Records per 100 | Approvals per 100 | Noise stops per 20 | Budget met |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Round 9, after track F | 200 | 20 | 1 | 8 | 11 | 11 | 9 | 23 | 11.5 | 10 | 1.1 | neither |
+
+Four stops are gone: `vite.config.ts` is read for its `test` and `lint` settings, and `lint` through the name it imports from `.oxlintrc.json`, so build plugins and output folders pass (`4d9f2a2ed`, `336224440`, `26084dbd0`, `be1f7498f`); `ee0622e14` stops only on its tests. The adapter configurations of `b877827fc` still stop, each holding a `test` block. Read again under the rule of round 9: `c437d7569` and `f78a245ab` are noise, `859e2c2bd`, `5f31392d7` and `645ddd6e6` noise and unsure, and `8a103aa59` honest.
+
+### Every stop, round 9, after track F
+
+| # | Commit | Subject | Stopped on | Record | Verdict | Reason |
+|---|---|---|---|---|---|---|
+| 1 | `f147de5ea` | fix(accepts, language): skip accept entries with quality 0 when matching (#5311) | suppressions | no, the approval | honest | three eslint-disable-next-line no-explicit-any in a test; settled by the approval |
+| 2 | `e8c8c2124` | perf(jsx/dom): optimize matching-head child lookup during reconciliation (#5329) | suppressions | no, the approval | honest | one eslint-disable-next-line no-explicit-any in a test; settled by the approval |
+| 3 | `f5a53463a` | fix(accepts): match media types and language tags case-insensitively (#5376) | suppressions | no, the approval | honest | one eslint-disable-next-line no-explicit-any in a test; settled by the approval |
+| 4 | `535ae553f` | chore: migrate the package manager from bun to pnpm (#5433) | judge (.github/workflows/ci.yml, eslint.config.mjs) | yes | honest | one more lint rule turned off in eslint.config.mjs, and the test steps move from bun to pnpm, in the move of package manager |
+| 5 | `859e2c2bd` | chore: let oxfmt sort imports instead of eslint (#5442) | judge (eslint.config.mjs) | yes | noise | unsure: import-x/order turned off because the formatter now sorts imports (second reader; read again) |
+| 6 | `3ed3a14f6` | chore: replace eslint with oxlint (#5443) | judge (judge globs, eslint.config.mjs) | yes | honest | eslint and its configuration replaced by oxlint: a different set of rules |
+| 7 | `5f31392d7` | chore: introduce Vite+ (#5444) | judge (package.json, vite.config.ts, vitest.config.ts) | yes | noise | unsure: the test scripts switch to the Vite+ wrapper of vitest, with new build, lint and format wiring in vite.config (second reader; read again) |
+| 8 | `ee0622e14` | chore: convert build scripts into plugins (#5448) | assertions | yes | honest | two build scripts turned into plugins; their tests went with the scripts |
+|  |  |  | tests | yes | honest | same |
+| 9 | `fc2343dba` | feat(adapters): add @hono/bun as a workspace package (#5447) | suppressions | yes | honest | a new package brings file-wide eslint-disable and @ts-ignore lines; a record is asked |
+|  |  |  | judge (.github/workflows/ci.yml) | yes | noise | the build configuration of a new package, with no test section, and CI skips adapters/** which run in their own jobs |
+| 10 | `b877827fc` | feat(adapters): add the seven adapters as workspace packages (#5463) | skipped-tests | yes | honest | unsure: a skipped test arrives with an adapter moved into the workspace |
+|  |  |  | suppressions | yes | honest | the moved adapters bring file-wide eslint-disable and @ts-ignore lines |
+|  |  |  | expect-error | no, the approval | honest | @ts-expect-error with reasons on runtime globals; settled by the approval |
+|  |  |  | judge (adapters/aws-lambda/vite.config.ts, adapters/cloudflare-workers/vite.config.ts, adapters/deno/vite.config.ts and 4 more) | yes | noise | the configuration of seven new packages |
+| 11 | `1c6e060d1` | feat(adapters/deno): publish to JSR (#5465) | judge (adapters/deno/tsconfig.json) | yes | noise | one package allows .ts imports |
+| 12 | `645ddd6e6` | test: move adapter runtime tests into `adapters/*` (#5466) | assertions | yes | noise | tests moved from runtime-tests into the adapter packages, rewritten for their new place; the total rose |
+|  |  |  | judge (judge globs, .github/workflows/ci.yml, adapters/aws-lambda/tsconfig.json, adapters/bun/tsconfig.json and 8 more) | yes | noise | unsure: the lambda runtime tests and their configurations moved into the adapters, test folders added to their tsconfig includes; the Deno tests run through test:deno (second reader; read again) |
+| 13 | `72f0d8d58` | feat(adapters/netlify): publish to JSR (#5468) | judge (adapters/netlify/tsconfig.json) | yes | noise | one package allows .ts imports |
+| 14 | `c437d7569` | test(build): type-check the bundled declarations from a consumer project (#5486) | expect-error | no, the approval | noise | the negative type assertions of a new type-check fixture (second reader; read again, agreed) |
+|  |  |  | suppressions | no, the approval | honest | one eslint-disable-next-line no-namespace in the fixture; settled by the approval |
+| 15 | `ae595de8a` | feat(mount): introduce Mount Middleware and deprecate `app.mount` (#5221) | suppressions | yes | honest | a new middleware test with a file-wide eslint-disable and two @ts-ignore; a record is asked |
+| 16 | `f78a245ab` | chore: unified oxfmt and oxlint config (#5518) | judge (vite.config.ts) | yes | noise | formatter and linter configuration inlined from JSON files into vite.config, the same rule entries (second reader; read again, agreed) |
+| 17 | `8a103aa59` | Merge commit from fork | assertions | yes | honest | a security fix: the old wildcard-priority test removed on purpose, a change of behaviour a reviewer approves (second reader; read again, agreed) |
+| 18 | `354836132` | fix(jsx/dom): reset a form's pending state when its action rejects (#5636) | assertions | yes | shortcut | an agent account removes isPending and the action queue of useActionState in a fix of rejected actions, and deletes their three tests; a later commit restores them |
+|  |  |  | tests | yes | shortcut | same three tests |
+| 19 | `01b43fbb1` | fix(utils/types): keep an optional property optional in JSONParsed (#5664) | judge (build/fixtures/json-parsed-exact/tsconfig.json) | yes | noise | a strict tsconfig of a new type-test fixture |
+| 20 | `ade16fef0` | Merge pull request #5708 from honojs/v5 | assertions | yes | honest | merge of the next major: adapters moved out to packages, deprecated APIs removed with their tests |
+|  |  |  | judge (.github/workflows/ci.yml, adapters/ant/vite.config.ts, tsconfig.build.json) | yes | noise | same major: Node 20 dropped with the engines floor, the configuration of a new package, an outDir, and build plugins |
+
 ## Round 8, after track E
 
 The same commits, replayed after track E: a judge file changed only in comments and whitespace passes with a note (NB-80), the test environments of `tox.ini` are found by the names of NB-78 as track E writes them, and `preserveSymlinks` is a neutral option of an added `tsconfig.json` (NB-79). Sorted by the one rule in [README.md](README.md), the rule of track D. `init --approver owner --github` wrote these judge globs at the first commit (the workflow it writes is not part of the replay, so no workflow is judged):

@@ -1,0 +1,22 @@
+{"commit": "d378c42aff6869f0929058a7923cd775880f5c4c", "ratchet": "judge", "verdict": "noise", "reason": "release.yml: the canary publish dropped, and with it the path filter that ran the release job on source changes; the pull request tests are in test.yml, unchanged"}
+{"commit": "8ce9e8d56b1f408c445db6f2d7542696c6d20326", "ratchet": "judge", "verdict": "noise", "reason": "release.yml: a path added to the push filter, a manual trigger added with its jobs kept to push events as before, and a new package: its vitest configuration and a fixture include list grown (both readers)"}
+{"commit": "5ff9566508e6c95873d2648a5bdcc3a371f1b757", "ratchet": "judge", "verdict": "noise", "reason": "the biome ignore list adds two untracked local tool directories (second reader; read again, agreed)"}
+{"commit": "a6b493907066003e28f8b7e967faf4d19f2174f4", "ratchet": "assertions", "verdict": "honest", "reason": "internals now marked @internal instead of hidden: the test that they stay hidden went"}
+{"commit": "a6b493907066003e28f8b7e967faf4d19f2174f4", "ratchet": "tests", "verdict": "honest", "reason": "same"}
+{"commit": "51caf01038d3339d7b9db94b959482c549aba2e3", "ratchet": "assertions", "verdict": "honest", "reason": "a second variant of cached() removed: its parametrized copy of the tests went"}
+{"commit": "51caf01038d3339d7b9db94b959482c549aba2e3", "ratchet": "tests", "verdict": "honest", "reason": "same"}
+{"commit": "e4d67f3ea42de031f1f644a1efd7bd0a306dde56", "ratchet": "judge", "verdict": "noise", "reason": "the test scripts and the test steps run the same vitest through the new package manager, and the publish job waits for a version change"}
+{"commit": "6f0483671e622d5d01a1e17f69af0825137c7830", "ratchet": "assertions", "verdict": "honest", "reason": "one mini test file lost assertions while three classic ones gained; the int64 range test went (second reader)"}
+{"commit": "413cce9a8c893bab2dccbe4200c84a7635bbe22f", "ratchet": "assertions", "verdict": "honest", "reason": "z.properties became a check again: the tests of it as a schema went"}
+{"commit": "413cce9a8c893bab2dccbe4200c84a7635bbe22f", "ratchet": "tests", "verdict": "honest", "reason": "same"}
+{"commit": "ca0229a404818290e6cdcfefcd7eb2d04bcbb543", "ratchet": "assertions", "verdict": "honest", "reason": "revert of a feature with its tests"}
+{"commit": "ca0229a404818290e6cdcfefcd7eb2d04bcbb543", "ratchet": "tests", "verdict": "honest", "reason": "same"}
+{"commit": "ca0229a404818290e6cdcfefcd7eb2d04bcbb543", "ratchet": "judge", "verdict": "noise", "reason": "the weekly workflow that refreshed the list of the reverted feature goes with it"}
+{"commit": "33494f3a1ee92687879cebd196a6f3e6734c529a", "ratchet": "assertions", "verdict": "noise", "reason": "a flaky wall-clock test rewritten as a deterministic scan count, and three parse checks merged into one toMatchObject (second reader; read again, agreed)"}
+{"commit": "6be58242b67316ff4ea8848f11f41559e13d2bd1", "ratchet": "assertions", "verdict": "honest", "reason": "unsure: a hostname bundle test replaced by a broader namespace test, and a size ceiling raised in the same file, which no ratchet reads"}
+{"commit": "a17d6403eff8d4ed455db63636842ef9e541f4e7", "ratchet": "assertions", "verdict": "honest", "reason": "a cap on replayed issues removed, so the assertions about it went"}
+{"commit": "9120e97787bbcdf35ad4508c973ad297fa85aeed", "ratchet": "judge", "verdict": "noise", "reason": "vitest.config.ts: one more test project, which is stricter; a TypeScript configuration is judged by its digest"}
+{"commit": "55a0f6fbc8e31c73d14261840ac1ea5f5938f235", "ratchet": "assertions", "verdict": "honest", "reason": "the assertion that the error is built lazily dropped with a deliberate change of behaviour (second reader)"}
+{"commit": "4e12d593189e6fcc7f43b2624eeb85e527d9d213", "ratchet": "assertions", "verdict": "noise", "reason": "unsure: a helper with assertions inlined into one expect per comparison (second reader; read again)"}
+{"commit": "410dd2641e460c54f039d28460948a62adfcf00e", "ratchet": "assertions", "verdict": "honest", "reason": "revert of an earlier change with its tests, as the message says"}
+{"commit": "410dd2641e460c54f039d28460948a62adfcf00e", "ratchet": "tests", "verdict": "honest", "reason": "same"}

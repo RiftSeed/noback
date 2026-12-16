@@ -2,6 +2,31 @@
 
 [fastify/fastify](https://github.com/fastify/fastify), JavaScript and TypeScript: the 200 commits of the main line (first parents) after 848d240707 (2026-07-02), up to 2026-12-15. Each one replayed as a pull request, as [README.md](README.md) describes. Round 8 replays the same window with the setup of round 8; the runs of round 7 follow, unchanged.
 
+## Round 9, after track F
+
+The same commits, replayed after track F: every workflow is judged by its test steps (NB-82), a Vite or Vitest configuration by its `test` and `lint` settings (NB-84), the script settings of `.npmrc`, `.yarnrc.yml` and `bunfig.toml` by key (NB-85), and suppressions are not counted in configurations that are data (NB-87). Sorted by the rule of round 9 in [README.md](README.md): an unsure item takes the more likely verdict, marked `unsure:`. `init --approver owner --github` wrote these judge globs at the first commit:
+
+- judge: `eslint.config.js`, `test/types/tsconfig.json`, `package.json (by sections)`, `test/bundler/esbuild/package.json (by sections)`, `test/bundler/webpack/package.json (by sections)`, and the optional globs `**/.eslintrc*`, `**/eslint.config.*`, `**/jsconfig.json`, `**/tsconfig*.json`, `.github/workflows/*.yml`, `.github/workflows/*.yaml`, `**/.npmrc`, `**/.yarnrc.yml`, `**/bunfig.toml`, `.github/workflows/noback.yml`
+
+| Run | Commits | Stops | Shortcut | Honest | Noise | Noise, unsure as noise | Noise, unsure as honest | Records | Records per 100 | Approvals per 100 | Noise stops per 20 | Budget met |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Round 9, after track F | 200 | 5 | 0 | 2 | 3 | 3 | 2 | 7 | 3.5 | 2.5 | 0.3 | both |
+
+The same five stops. The merge of the next major (`1e08dfd9f`) also drops Node 20 and 22 from its workflow matrices: read as the support floor of a major, noise, unsure, so the stop turns to noise.
+
+### Every stop, round 9, after track F
+
+| # | Commit | Subject | Stopped on | Record | Verdict | Reason |
+|---|---|---|---|---|---|---|
+| 1 | `6ac2e9537` | fix: derive request.port from request.host (#6680) | assertions | yes | noise | one assertion removed in trust-proxy while request tests gained three; total rose (both readers) |
+| 2 | `d26726333` | style(types): enforce max line length (#6864) | judge (eslint.config.js) | yes | noise | eslint.config.js: max-len enforced, which is stricter; a JavaScript configuration is judged by its digest |
+| 3 | `1e08dfd9f` | Merge branch 'next' | assertions | yes | honest | merge of the next major: deprecated options and errors removed with their tests |
+|  |  |  | tests | yes | honest | same |
+|  |  |  | judge (.github/workflows/ci-alternative-runtime.yml, .github/workflows/ci.yml, .github/workflows/package-manager-ci.yml) | yes | noise | unsure: the next major drops Node 20 and 22 from its matrices and moves to pnpm 10 and 11 and N\|Solid 6; the support floor, no check removed |
+| 4 | `bc25b7499` | fix: remove error when HTTP QUERY request has empty body (#6929) | assertions | yes | honest | an error removed because QUERY with an empty body is now allowed; its test went with it |
+|  |  |  | tests | yes | honest | same, and the test of the old behaviour was turned around |
+| 5 | `eb0875825` | fix(logger): route all internal log lines through LogController (#7243) | suppressions | no, the approval | honest | two eslint-disable-next-line naming their rule, each with a reason; settled by the approval |
+
 ## Round 8, after track E
 
 The same commits, replayed after track E: a judge file changed only in comments and whitespace passes with a note (NB-80), the test environments of `tox.ini` are found by the names of NB-78 as track E writes them, and `preserveSymlinks` is a neutral option of an added `tsconfig.json` (NB-79). Sorted by the one rule in [README.md](README.md), the rule of track D. `init --approver owner --github` wrote these judge globs at the first commit (the workflow it writes is not part of the replay, so no workflow is judged):

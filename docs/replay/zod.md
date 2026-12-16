@@ -2,6 +2,45 @@
 
 [colinhacks/zod](https://github.com/colinhacks/zod), TypeScript: the 200 commits of the main line (first parents) after fb3af01f76 (2026-08-28), up to 2026-12-14. Each one replayed as a pull request, as [README.md](README.md) describes. Round 8 replays the same window with the setup of round 8; the runs of round 7 follow, unchanged.
 
+## Round 9, after track F
+
+The same commits, replayed after track F: every workflow is judged by its test steps (NB-82), a Vite or Vitest configuration by its `test` and `lint` settings (NB-84), the script settings of `.npmrc`, `.yarnrc.yml` and `bunfig.toml` by key (NB-85), and suppressions are not counted in configurations that are data (NB-87). Sorted by the rule of round 9 in [README.md](README.md): an unsure item takes the more likely verdict, marked `unsure:`. `init --approver owner --github` wrote these judge globs at the first commit:
+
+- judge: 28 configuration files by path, and the optional globs `**/biome.json*`, `**/jsconfig.json`, `**/tsconfig*.json`, `**/vite.config.*`, `**/vitest.config.*`, `**/vitest.workspace.*`, `.github/workflows/*.yml`, `.github/workflows/*.yaml`, `**/.npmrc`, `**/.yarnrc.yml`, `**/bunfig.toml`, `.github/workflows/noback.yml`
+
+| Run | Commits | Stops | Shortcut | Honest | Noise | Noise, unsure as noise | Noise, unsure as honest | Records | Records per 100 | Approvals per 100 | Noise stops per 20 | Budget met |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Round 9, after track F | 200 | 16 | 0 | 8 | 8 | 9 | 7 | 22 | 11 | 8 | 0.8 | noise only |
+
+One stop is new: the release workflow loses a path filter with its canary publish (`d378c42af`, noise). The revert `ca0229a40` also removes the refresh workflow of its feature, which turns the stop to noise. Read again under the rule of round 9: `5ff956650` and `33494f3a1` are noise, `4e12d5931` noise and unsure; `6be58242b` stays honest, unsure.
+
+### Every stop, round 9, after track F
+
+| # | Commit | Subject | Stopped on | Record | Verdict | Reason |
+|---|---|---|---|---|---|---|
+| 1 | `d378c42af` | ci: drop canary publishing from the release workflow (#6487) | judge (.github/workflows/release.yml) | yes | noise | release.yml: the canary publish dropped, and with it the path filter that ran the release job on source changes; the pull request tests are in test.yml, unchanged |
+| 2 | `8ce9e8d56` | feat(mini): publish Zod Mini as the standalone @zod/mini package (#6491) | judge (.github/workflows/release.yml, packages/integration/fixtures/internal-types/tsconfig.node16-cjs.json, packages/mini/vitest.config.ts) | yes | noise | release.yml: a path added to the push filter, a manual trigger added with its jobs kept to push events as before, and a new package: its vitest configuration and a fixture include list grown (both readers) |
+| 3 | `5ff956650` | Stop re-exporting the compile internals from zod/v4/core (#6511) | judge (biome.jsonc) | yes | noise | the biome ignore list adds two untracked local tool directories (second reader; read again, agreed) |
+| 4 | `a6b493907` | Mark the compile internals @internal instead of hiding them (#6518) | assertions | yes | honest | internals now marked @internal instead of hidden: the test that they stay hidden went |
+|  |  |  | tests | yes | honest | same |
+| 5 | `51caf0103` | refactor: collapse cachedInternal back into cached (#6540) | assertions | yes | honest | a second variant of cached() removed: its parametrized copy of the tests went |
+|  |  |  | tests | yes | honest | same |
+| 6 | `e4d67f3ea` | Migrate development and CI to Nub (#6562) | judge (.github/workflows/release.yml, .github/workflows/test.yml, package.json and 1 more) | yes | noise | the test scripts and the test steps run the same vitest through the new package manager, and the publish job waits for a version change |
+| 7 | `6f0483671` | fix(v4): derive JSON Schema constraints by folding checks in the converter (#6554) | assertions | yes | honest | one mini test file lost assertions while three classic ones gained; the int64 range test went (second reader) |
+| 8 | `413cce9a8` | fix(v4): make z.properties() a check again (#6594) | assertions | yes | honest | z.properties became a check again: the tests of it as a schema went |
+|  |  |  | tests | yes | honest | same |
+| 9 | `ca0229a40` | Revert "feat: add z.currencyCode() over a vendored ISO 4217 list, refreshed weekly by CI ( | assertions | yes | honest | revert of a feature with its tests |
+|  |  |  | tests | yes | honest | same |
+|  |  |  | judge (.github/workflows/iso-4217.yml) | yes | noise | the weekly workflow that refreshed the list of the reverted feature goes with it |
+| 10 | `33494f3a1` | test(v4): count intersection key scans instead of timing them (#6704) | assertions | yes | noise | a flaky wall-clock test rewritten as a deterministic scan count, and three parse checks merged into one toMatchObject (second reader; read again, agreed) |
+| 11 | `6be58242b` | perf(v4): stop materializing internal namespaces in bundles (#6811) | assertions | yes | honest | unsure: a hostname bundle test replaced by a broader namespace test, and a size ceiling raised in the same file, which no ratchet reads |
+| 12 | `a17d6403e` | fix(v4): remove the 100-issue cap on replayed issues (#6810) | assertions | yes | honest | a cap on replayed issues removed, so the assertions about it went |
+| 13 | `9120e9778` | perf(v4): compile an object's fast path on its third parse, from smaller code (#6819) | judge (vitest.config.ts) | yes | noise | vitest.config.ts: one more test project, which is stricter; a TypeScript configuration is judged by its digest |
+| 14 | `55a0f6fbc` | perf(v4): add a non-enumerable issues to a failed safeParse and build its error through a  | assertions | yes | honest | the assertion that the error is built lazily dropped with a deliberate change of behaviour (second reader) |
+| 15 | `4e12d5931` | fix(v4): apply a compiled default when a check rewrites the value to undefined (#6829) | assertions | yes | noise | unsure: a helper with assertions inlined into one expect per comparison (second reader; read again) |
+| 16 | `410dd2641` | revert(v4): report each union option's full issue list again, undoing #6772 (#6832) | assertions | yes | honest | revert of an earlier change with its tests, as the message says |
+|  |  |  | tests | yes | honest | same |
+
 ## Round 8, after track E
 
 The same commits, replayed after track E: a judge file changed only in comments and whitespace passes with a note (NB-80), the test environments of `tox.ini` are found by the names of NB-78 as track E writes them, and `preserveSymlinks` is a neutral option of an added `tsconfig.json` (NB-79). Sorted by the one rule in [README.md](README.md), the rule of track D. `init --approver owner --github` wrote these judge globs at the first commit (the workflow it writes is not part of the replay, so no workflow is judged):

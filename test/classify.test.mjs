@@ -112,6 +112,7 @@ test('replay classify: a change that deletes the last file of a judge glob remov
 // Round 8, track D: so is the table after it, with the noise stops counted again with the verdicts
 // that start with "unsure:".
 // Round 8, track E: and the table after track E, by the same columns.
+// Round 9, track F: and the table after track F, with the noise counted with unsure as noise and as honest.
 test('replay classify: each row of the round 8 table in docs/replay follows from the published data', async () => {
   const { readFileSync } = await import('node:fs');
   const page = readFileSync(join(ROOT, 'docs', 'replay', 'README.md'), 'utf8');
@@ -127,10 +128,21 @@ test('replay classify: each row of the round 8 table in docs/replay follows from
     const byCommit = Map.groupBy(classified, (row) => row.commit);
     return [...byCommit.values()].filter((items) => items.some((row) => row.verdict === 'noise' || row.reason.startsWith('unsure:'))).length;
   };
+  // Round 9, track F: an unsure verdict takes the more likely side, and the table gives the noise both
+  // ways; "unsure as honest" counts a stop as noise only when one of its items is noise and sure.
+  const sureNoise = (classified) => {
+    const byCommit = Map.groupBy(classified, (row) => row.commit);
+    return [...byCommit.values()].filter((items) => items.some((row) => row.verdict === 'noise' && !row.reason.startsWith('unsure:'))).length;
+  };
+  const per20 = (stops, s) => Number(((stops / s.commits) * 20).toFixed(2));
   const tables = [
     { heading: 'Results, round 8', data: 'r8', cells: (s) => [s.commits, s.stops, s.stopsBy.shortcut, s.stopsBy.honest, s.stopsBy.noise, s.records, s.recordsPer100, s.approvalsPer100, s.noisePer20, budget(s)] },
     { heading: 'Results, round 8, after track D', data: 'r8d', cells: (s, unsure) => [s.commits, s.stops, s.stopsBy.shortcut, s.stopsBy.honest, s.stopsBy.noise, unsure, s.records, s.recordsPer100, s.approvalsPer100, s.noisePer20, budget(s)] },
     { heading: 'Results, round 8, after track E', data: 'r8e', cells: (s, unsure) => [s.commits, s.stops, s.stopsBy.shortcut, s.stopsBy.honest, s.stopsBy.noise, unsure, s.records, s.recordsPer100, s.approvalsPer100, s.noisePer20, budget(s)] },
+    { heading: 'Results, round 9, after track F', data: 'r9f', cells: (s, unsure, classified) => {
+      const sure = sureNoise(classified);
+      return [s.commits, s.stops, s.stopsBy.shortcut, s.stopsBy.honest, s.stopsBy.noise, unsure, sure, s.records, s.recordsPer100, s.approvalsPer100, s.noisePer20, per20(unsure, s), per20(sure, s), budget(s)];
+    } },
   ];
   for (const { heading, data, cells: expectedOf } of tables) {
     const section = tableUnder(heading);
@@ -140,7 +152,33 @@ test('replay classify: each row of the round 8 table in docs/replay follows from
       const row = section.split('\n').find((line) => line.startsWith(`| [${name}](${repo}.md) |`));
       assert.ok(row, `a row for ${name} under ${heading}`);
       const cells = row.split('|').slice(4, -1).map((cell) => cell.trim());
-      assert.deepEqual(cells, expectedOf(s, withUnsure(classified)).map(String), `${name} under ${heading}`);
+      assert.deepEqual(cells, expectedOf(s, withUnsure(classified), classified).map(String), `${name} under ${heading}`);
     }
+  }
+});
+
+// Round 9, track F: the budgets of round 8 after track E, under the labels of the blind second reader,
+// are held to the data of both readers in the same way.
+test('replay classify: the budgets under each reader of round 8 after track E follow from the published data', async () => {
+  const { readFileSync } = await import('node:fs');
+  const page = readFileSync(join(ROOT, 'docs', 'replay', 'README.md'), 'utf8');
+  const read = (name) => readFileSync(join(ROOT, 'docs', 'replay', 'data', name), 'utf8').trim().split('\n').map((line) => JSON.parse(line));
+  const at = page.indexOf('\n## Second reader of round 8, after track E\n');
+  assert.ok(at >= 0, 'a section on the second reader of round 8');
+  const section = page.slice(at + 1).split('\n## ')[0];
+  // Records per 100 asked by the stops that the reader did not call noise.
+  const kept = (stopsRows, classified) => {
+    const noisy = new Set(classified.filter((row) => row.verdict === 'noise').map((row) => row.commit));
+    const stops = stopsRows.filter((row) => row.commit !== undefined && row.ratchets !== undefined && !noisy.has(row.commit));
+    return Number(((stops.reduce((sum, row) => sum + row.records, 0) / stopsRows.at(-1).commits) * 100).toFixed(1));
+  };
+  for (const [repo, name] of [['click', 'pallets/click'], ['fastify', 'fastify/fastify'], ['zod', 'colinhacks/zod'], ['attrs', 'python-attrs/attrs'], ['hono', 'honojs/hono']]) {
+    const stops = read(`${repo}.r8e.stops.jsonl`);
+    const [first, second] = [read(`${repo}.r8e.classified.jsonl`), read(`${repo}.r8e.second.jsonl`)];
+    const [a, b] = [summarize(stops, first), summarize(stops, second)];
+    const row = section.split('\n').find((line) => line.startsWith(`| ${name} |`));
+    assert.ok(row, `a row for ${name}`);
+    const cells = row.split('|').slice(2, -1).map((cell) => cell.trim());
+    assert.deepEqual(cells, [a.noisePer20, b.noisePer20, a.recordsPer100, kept(stops, first), kept(stops, second)].map(String), name);
   }
 });

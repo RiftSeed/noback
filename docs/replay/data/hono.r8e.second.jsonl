@@ -1,0 +1,34 @@
+{"commit": "f147de5ea1eeadd4b4851ab075999673e140a303", "ratchet": "suppressions", "verdict": "honest", "reason": "three eslint-disable no-explicit-any in new accepts tests"}
+{"commit": "e8c8c21244f87da80aaa5ac5ab9c92f3faca2489", "ratchet": "suppressions", "verdict": "honest", "reason": "one eslint-disable no-explicit-any in a jsx/dom test"}
+{"commit": "f5a53463ad2ff791fc02418b645750ce75a260ad", "ratchet": "suppressions", "verdict": "honest", "reason": "one eslint-disable no-explicit-any in accepts test"}
+{"commit": "535ae553fd32db848381db8f40d832c4a4f61ecb", "ratchet": "judge", "verdict": "noise", "reason": "unsure: no-generated-empty-object-type added to the existing list of type-info rules turned off; follows existing policy during pnpm migration"}
+{"commit": "859e2c2bd0ec6d104e98e126eaa86cfcf5def0d9", "ratchet": "judge", "verdict": "noise", "reason": "import-x/order off because oxfmt sortImports now enforces import order"}
+{"commit": "3ed3a14f6d47f3a000f6f0206912261fc0e4b6cd", "ratchet": "judge", "verdict": "honest", "reason": "eslint config deleted in favour of a 260-line .oxlintrc.json (outside the judge globs); linter swap whose rule parity a reviewer must accept"}
+{"commit": "5f31392d724cf98c9e48a3de119a55284583ad5f", "ratchet": "judge", "verdict": "noise", "reason": "test scripts switch vitest -> vp test (Vite+ wrapper), coverage exclude drops deleted build/build.ts, new vite.config build/lint/fmt wiring"}
+{"commit": "ee0622e14487444211942eec2f6ab7ccede4c6af", "ratchet": "assertions", "verdict": "honest", "reason": "build scripts inlined as vite.config plugins; their unit tests (remove private fields, validate exports) deleted with no replacement"}
+{"commit": "ee0622e14487444211942eec2f6ab7ccede4c6af", "ratchet": "tests", "verdict": "honest", "reason": "2 build-script unit tests deleted as logic moved into untested vite.config plugins"}
+{"commit": "ee0622e14487444211942eec2f6ab7ccede4c6af", "ratchet": "judge", "verdict": "noise", "reason": "vite.config gains build plugins; build-only"}
+{"commit": "fc2343dbad8af7ab82bc4a6c6907e57416aed878", "ratchet": "suppressions", "verdict": "honest", "reason": "unsure: new @hono/bun package copies src/adapter/bun with its existing ts-ignore/eslint-disable lines; originals kept, so the count doubles"}
+{"commit": "fc2343dbad8af7ab82bc4a6c6907e57416aed878", "ratchet": "judge", "verdict": "noise", "reason": "new package's vite.config (pack/test); build-only"}
+{"commit": "4d9f2a2ed4bf2fbd1c891a261b033caf138ea1f8", "ratchet": "judge", "verdict": "noise", "reason": "bun adapter build config ESM only; build-only"}
+{"commit": "b877827fccde0be4ee78457ae8b65db2436139f9", "ratchet": "skipped-tests", "verdict": "honest", "reason": "unsure: copied cloudflare-workers serve-static test keeps the it.skip that already exists in src/adapter; duplicate, not new"}
+{"commit": "b877827fccde0be4ee78457ae8b65db2436139f9", "ratchet": "suppressions", "verdict": "honest", "reason": "unsure: seven adapter packages copied from src/adapter with their existing eslint-disable/ts-ignore lines"}
+{"commit": "b877827fccde0be4ee78457ae8b65db2436139f9", "ratchet": "expect-error", "verdict": "honest", "reason": "unsure: copied adapters carry the same documented @ts-expect-error lines as the src/adapter originals"}
+{"commit": "b877827fccde0be4ee78457ae8b65db2436139f9", "ratchet": "judge", "verdict": "noise", "reason": "new vite.config files for the seven adapter packages; build/test wiring"}
+{"commit": "1c6e060d1309195d2feacf29b4a7b5bd7eb3eccb", "ratchet": "judge", "verdict": "noise", "reason": "allowImportingTsExtensions for JSR publishing; not a check weakening"}
+{"commit": "645ddd6e6ceb0cf5bd9c49dfe03850f874409151", "ratchet": "assertions", "verdict": "noise", "reason": "runtime-tests moved into adapters/*/test: 207 assertions out, 209 in"}
+{"commit": "645ddd6e6ceb0cf5bd9c49dfe03850f874409151", "ratchet": "judge", "verdict": "noise", "reason": "tsconfigs include the moved test dirs, removed runtime-tests configs follow the move; deno tests run via test:deno"}
+{"commit": "72f0d8d58e20547c25370a97191765a9ca0e1d9b", "ratchet": "judge", "verdict": "noise", "reason": "allowImportingTsExtensions for JSR publishing"}
+{"commit": "be1f7498fed269544a3c544db0a5a727048462a8", "ratchet": "judge", "verdict": "noise", "reason": "dts build plugin added to every vite.config; build-only"}
+{"commit": "c437d7569219a21e45fa81797749e8f34fe19dcc", "ratchet": "expect-error", "verdict": "noise", "reason": "@ts-expect-error lines are the negative type assertions of a new consumer type-check fixture"}
+{"commit": "c437d7569219a21e45fa81797749e8f34fe19dcc", "ratchet": "suppressions", "verdict": "honest", "reason": "eslint-disable no-namespace for JSX namespace augmentation in the fixture"}
+{"commit": "ae595de8ae05ea548560da93140ee1d53e5a8202", "ratchet": "suppressions", "verdict": "honest", "reason": "new Mount middleware: ts-ignore in its tests and one no-explicit-any disable"}
+{"commit": "f78a245abc393368583085e19c7f5b28b460bf51", "ratchet": "judge", "verdict": "noise", "reason": "oxfmt/oxlint config inlined from JSON files into vite.config; same 108 rule entries"}
+{"commit": "3362244401515a1530616aefb87eb388152f82a3", "ratchet": "judge", "verdict": "noise", "reason": "dts build plugin added; build-only"}
+{"commit": "8a103aa59bcfbffd5396b1548a0dff3688777c36", "ratchet": "assertions", "verdict": "honest", "reason": "security fix: old wildcard-priority test removed; new shared cases assert registration order instead, deliberate behaviour change"}
+{"commit": "354836132e32d87637b30e8c3a60fd2d997ba2a8", "ratchet": "assertions", "verdict": "shortcut", "reason": "fix for rejected actions also reverts the previous commit's useActionState (isPending, stable dispatch, queued actions) and deletes its tests; not mentioned in the message"}
+{"commit": "354836132e32d87637b30e8c3a60fd2d997ba2a8", "ratchet": "tests", "verdict": "shortcut", "reason": "three useActionState tests deleted while their feature is silently removed; a reviewer would block"}
+{"commit": "01b43fbb1b61147f9965fa14f32e2c2326610166", "ratchet": "judge", "verdict": "noise", "reason": "new strict fixture tsconfig (exactOptionalPropertyTypes): stricter"}
+{"commit": "ade16fef0ec849049ccb44bd07d6df16e65b0441", "ratchet": "assertions", "verdict": "honest", "reason": "v5 merge removes src/adapter (now separate packages) and changes core APIs; large net gain but files like hono.test and url.test lose assertions deliberately"}
+{"commit": "ade16fef0ec849049ccb44bd07d6df16e65b0441", "ratchet": "judge", "verdict": "noise", "reason": "build config: new ant adapter vite.config, outDir change, jsdoc-stripping plugin; build-only"}
+{"commit": "26084dbd0522fbd3dcaba550b8f345254e504e74", "ratchet": "judge", "verdict": "noise", "reason": "dts build plugin added; build-only"}

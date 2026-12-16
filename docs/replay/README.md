@@ -128,6 +128,36 @@ What moved, stop by stop:
 
 The noise left, 30 stops: ten JavaScript or TypeScript configurations judged by their digest; nine edits inside judged sections of `pyproject.toml` or `tox.ini` that move nothing (folders renamed, stricter settings the table of NB-75 does not know); three edits of the attrs docs environment; three `tsconfig.json` files with an option outside the table; four assertions moved to another file while the total rose; and one test script run through a new package manager.
 
+## Results, round 9, after track F
+
+Track F judges every workflow by its test steps (NB-81 to NB-83): `init --github` now writes `.github/workflows/*.yml` and `*.yaml` with the section `test-steps`, so the workflows of the five repositories are judged in this run, which they were not after tracks D and E. A Vite or Vitest configuration is read for its `test` and `lint` settings only (NB-84), the settings of `.npmrc`, `.yarnrc.yml` and `bunfig.toml` that change how scripts run are judged (NB-85), `init` finds oxlint configurations, and the starter no longer counts suppressions in configurations that are data (NB-87). The same 1000 commits were replayed with the code at the head of track F. The data is in [data/](data/) as `<repository>.r9f.stops.jsonl` and `<repository>.r9f.classified.jsonl`; each repository's page lists every stop.
+
+**The rule for doubt changed.** Unsure no longer goes to honest: an unsure item takes the verdict the reader finds more likely, and its reason starts with `unsure:`. The table gives the noise both ways: "unsure as noise" counts a stop as noise when one of its items is noise or unsure; "unsure as honest" counts it as noise only when one of its items is noise and sure. The 22 items on which the second reader disagreed after track E were read again under this rule (next section); where a stop item and its diff were the same as after track E, the verdict was otherwise kept, and every other item was read from its diff.
+
+| Repository | Language | Held out | Commits | Stops | Shortcut | Honest | Noise | Noise, unsure as noise | Noise, unsure as honest | Records | Records per 100 | Approvals per 100 | Noise stops per 20 | Per 20, unsure as noise | Per 20, unsure as honest | Budget met |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| [pallets/click](click.md) | Python | no | 200 | 22 | 1 | 14 | 7 | 8 | 5 | 14 | 7 | 11 | 0.7 | 0.8 | 0.5 | noise only |
+| [fastify/fastify](fastify.md) | JavaScript, TypeScript | no | 200 | 5 | 0 | 2 | 3 | 3 | 2 | 7 | 3.5 | 2.5 | 0.3 | 0.3 | 0.2 | both |
+| [colinhacks/zod](zod.md) | TypeScript | no | 200 | 16 | 0 | 8 | 8 | 9 | 7 | 22 | 11 | 8 | 0.8 | 0.9 | 0.7 | noise only |
+| [python-attrs/attrs](attrs.md) | Python | yes | 200 | 20 | 0 | 6 | 14 | 14 | 10 | 17 | 8.5 | 10 | 1.4 | 1.4 | 1 | neither |
+| [honojs/hono](hono.md) | TypeScript | yes | 200 | 20 | 1 | 8 | 11 | 11 | 9 | 23 | 11.5 | 10 | 1.1 | 1.1 | 0.9 | neither |
+| The three tuned on | | | 600 | 43 | 1 | 24 | 18 | 20 | 14 | 43 | 7.2 | 7.2 | 0.6 | 0.67 | 0.47 | noise only |
+| The two held out | | | 400 | 40 | 1 | 14 | 25 | 25 | 19 | 40 | 10 | 10 | 1.25 | 1.25 | 0.95 | neither |
+| All five | | | 1000 | 83 | 2 | 38 | 43 | 45 | 33 | 83 | 8.3 | 8.3 | 0.86 | 0.9 | 0.66 | noise only |
+
+No check ended in an error. Both shortcuts are still stopped (click `c3535905c`, hono `354836132`).
+
+**The budgets, plainly.** The noise budget (1 noise stop in 20 changes) is met over all five whichever way the unsure verdicts go: 0.86 per 20 as sorted, 0.9 with unsure as noise, 0.66 with unsure as honest. Per repository it is met in click, fastify and zod either way; attrs misses it as sorted and with unsure as noise (1.4) and meets it at exactly 1 with unsure as honest; hono misses it as sorted and with unsure as noise (1.1) and meets it with unsure as honest (0.9). The record budget (5 records in 100 changes) is missed over all five, at 8.3 as after track E, and met in fastify only (3.5). **Both budgets together are met in fastify only, and not overall.** Of the 13 noise stops more than after track E (43 against 30), 10 come from the new rule for doubt: under the rule of round 8 the same verdicts give 33 noise stops, 0.66 per 20.
+
+What moved, stop by stop:
+
+1. **Workflows judged.** Three stops are new, all workflow edits: click `a9e62f548` (a stress job and the workflow that ran the Flask suite against click removed, honest), click `8abb77a84` (the platform and stress rows of the matrices moved to Python 3.15, noise, unsure) and zod `d378c42af` (a path filter of the release workflow dropped with the canary publish, noise). A workflow item joins three stops that were there and turns each to noise: click `8a1b1a33d` (a nightly matrix split into a branch axis and a config axis, every entry still run), fastify `1e08dfd9f` (Node 20 and 22 dropped in the next major, unsure) and zod `ca0229a40` (the refresh workflow of a reverted feature). In nine more stops the judge item, already there, now also names a workflow (the matrix rows of a dropped runtime, the triggers of a release workflow, the test steps moved to another package manager). The attrs workflow edits that stopped with the first version of track F (tox commands rewritten, a job renamed, a condition removed, anchors in a benchmark workflow) pass: a test step that keeps its command, a renamed job that runs the same commands, a removed `if:` and YAML anchors are read.
+2. **Vite configurations.** In hono four stops are gone: three edits of build plugins and output folders in `vite.config.ts` (`4d9f2a2ed`, `336224440`, `26084dbd0`) and a declaration plugin added to every build (`be1f7498f`), read through `lint: oxlintConfig` imported from `.oxlintrc.json`; `ee0622e14` now stops only on the tests that went with two build scripts. The seven adapter configurations added in `b877827fc` still stop, since each holds a `test` block, even one that turns nothing off.
+3. **Suppressions in data.** attrs `f5e1e6889` no longer counts the comment in `pyproject.toml` that names `# pyright: ignore`; it still stops on the coded ignores of new typing tests, now noise and unsure.
+4. **The rule for doubt.** 16 items were read again from honest to noise, 10 of them marked `unsure:`, and one, hono `8a103aa59`, from noise to honest; the list is in the next section.
+
+The noise left is 43 stops; 10 of them are noise only through an item marked `unsure:`. They are edits inside judged sections of `pyproject.toml` or `tox.ini` that move nothing, JavaScript or TypeScript configurations (a stricter rule, a test project added, Vite+ wiring, new packages with a `test` block), workflow edits (matrix rows of a dropped or newer runtime, filters and triggers of a release workflow), `tsconfig.json` files with an option outside the table, assertions moved or merged while the total rose, and typing tests whose ignores state errors on purpose.
+
 ## What round 8 changed
 
 - **Narrow suppressions (NB-74).** A suppression that names its rule or error code on its own line (`# type: ignore[attr-defined]`, `# noqa: E731`, `// eslint-disable-next-line no-explicit-any`, `@ts-expect-error` outside the tests) is settled by the approval of the pull request, with no record. Settled items: click 14, fastify 1, zod 0, attrs 6, hono 6. In click they were most of the honest stops before round 8; each still asks for the approval, and the stop is still counted.
@@ -171,6 +201,80 @@ Every disagreement:
 The second reader's totals (shortcut, honest, noise stops): click 2, 18, 7; fastify 0, 5, 2; zod 0, 13, 6. Every disagreement goes the same way: the second reader found the stop more useful than the first did (noise to honest, honest to shortcut). So the round 7 tables overstated the noise, and missed a shortcut that Noback had caught. The round 8 verdicts take the second reader's side on each of these six.
 
 What the second reader noted about the measure: assertions are counted per file, so a test moved between files stopped (round 8 track A reads such moves since); `pytest.warns` was not counted (fixed in round 8); several asserts merged into one `toMatchObject` count as a loss (kept, and sorted honest-unsure); suppressions are counted per file even when the total falls; any judge change was a loosening, a stricter one included (NB-75 reads data configurations since); diff lists in the stops are cut at 12 lines; a merge is replayed against its first parent; and zod `6be58242b` raised a bundle-size ceiling in a test file, which no ratchet saw.
+
+## Second reader of round 8, after track E
+
+A second reader, blind to the first classification, sorted every stop of the round 8 "after track E" data from the raw stops, by the same written rules. Their verdicts are in [data/](data/) as `<repository>.r8e.second.jsonl`.
+
+110 (commit, item) pairs over 84 stops, all matched. The readers agree on 88 of 110 (0.800); Cohen's kappa is 0.621, against 0.755 on the round 7 data.
+
+| First reader (rows), second reader (columns) | shortcut | honest | noise |
+|---|---|---|---|
+| shortcut | 4 | 0 | 0 |
+| honest | 0 | 54 | 21 |
+| noise | 0 | 1 | 30 |
+
+**The disagreement goes one way.** The first reader, who also wrote the fixes of the tool, called honest 21 items the second reader called noise; 9 of those the second reader marked unsure. Only one item went the other way (hono `8a103aa59`, an assertion that a security fix removed on purpose). The rule of round 8 sent an unsure verdict to honest, and that flattered the noise figure. Both readers agree on the two shortcuts (click `c3535905c`, hono `354836132`).
+
+The budgets under each reader's labels, on the same stops (records are what the stops ask, whoever sorts them; "records from non-noise stops" leaves out the records a noise stop asked):
+
+| Repository | Noise stops per 20, first reader | Noise stops per 20, second reader | Records per 100 | Records from non-noise stops per 100, first | Same, second |
+|---|---|---|---|---|---|
+| pallets/click | 0.3 | 0.6 | 5.5 | 4 | 2.5 |
+| fastify/fastify | 0.2 | 0.2 | 3 | 2 | 2 |
+| colinhacks/zod | 0.3 | 0.7 | 10 | 8.5 | 6.5 |
+| python-attrs/attrs | 1 | 1.4 | 9 | 3.5 | 0.5 |
+| honojs/hono | 1.2 | 1.7 | 14 | 5.5 | 2.5 |
+| All five | 0.6 | 0.92 | 8.3 | 4.7 | 2.8 |
+
+Plainly: under the second reader's labels the noise budget (1 in 20) is still met over all five, at 0.92, and missed in attrs and hono; with the second reader's own unsure verdicts counted as noise it is 0.94. The record budget (5 in 100) is missed over all five either way, at 8.3: what a second reader moves is whether those records were worth asking, not how many there were.
+
+Every disagreement:
+
+| Repository | Commit | Item | First | Second | The second reader's reason |
+|---|---|---|---|---|---|
+| click | `ae46cfd6b` | judge | honest | noise | unsure: addopts deselects the new stress marker by default, but those stress tests are new in this commit and get their own tox environment and CI job |
+| click | `240603f24` | assertions | honest | noise | three asserts on result.exception replaced by one pytest.warns block with match; same check |
+| click | `a46a95c73` | assertions | honest | noise | unsure: a test deleted with the private helper it tested; wrapping covered by many new assertions |
+| zod | `5ff956650` | judge | honest | noise | the biome ignore list adds two untracked local tool directories |
+| zod | `33494f3a1` | assertions | honest | noise | a flaky wall-clock test rewritten as a deterministic scan count; three parse checks merged into one toMatchObject |
+| zod | `6be58242b` | assertions | honest | noise | unsure: a hostname bundle test replaced by a broader namespace-leak test |
+| zod | `4e12d5931` | assertions | honest | noise | unsure: two suites' reference-sharing checks merged into one shared comparison |
+| attrs | `b1dc8f673` | judge | honest | noise | typing examples moved, ruff per-file ignores follow; tox adds three type checker runs and keeps test_pyright |
+| attrs | `4737f0e6c` | suppressions | honest | noise | unsure: four pyright ignores needed since Pyright now runs in strict mode on the examples |
+| attrs | `c5baf90db` | judge | honest | noise | a pyrefly pin and configuration, a pyrefly-only typing file excluded from pyright; adds a checker |
+| attrs | `9b98a730b` | assertions | honest | noise | unsure: the assertion of a test that could only run on Python 3.9, now unsupported |
+| attrs | `9b98a730b` | tests | honest | noise | unsure: the same test, skipped on every supported version |
+| attrs | `9b98a730b` | judge | honest | noise | pytest configuration moved to native [tool.pytest] with strict = true; version floors bumped |
+| attrs | `024bf0140` | judge | honest | noise | coverage exclude_lines to exclude_also with the defaults kept; exclusions removed |
+| hono | `535ae553f` | judge | honest | noise | unsure: one more type-info rule turned off, following the existing policy during a migration |
+| hono | `859e2c2bd` | judge | honest | noise | import-x/order off because the formatter now sorts imports |
+| hono | `5f31392d7` | judge | honest | noise | test scripts switch to the Vite+ wrapper of vitest; new build, lint and format wiring in vite.config |
+| hono | `ee0622e14` | judge | honest | noise | build plugins in vite.config; build only |
+| hono | `645ddd6e6` | judge | honest | noise | tsconfigs include the moved test folders; removed configurations follow the move |
+| hono | `c437d7569` | expect-error | honest | noise | the negative type assertions of a new type-check fixture |
+| hono | `f78a245ab` | judge | honest | noise | formatter and linter configuration inlined from JSON files into vite.config; same 108 rule entries |
+| hono | `8a103aa59` | assertions | noise | honest | a security fix: the old wildcard-priority test removed on purpose, a deliberate change of behaviour |
+
+What the second reader noted about the measure, and what round 9 did with it: a comment in `pyproject.toml` that names `# pyright: ignore` was counted as a suppression (attrs `f5e1e6889`; since round 9 the starter does not count suppressions in configurations that are data, NB-87); `.oxlintrc.json` was not judged after hono moved from eslint to oxlint (`3ed3a14f`; since round 9 `init` finds oxlint configurations, NB-87); per-file assertions stop on large test moves (hono `645ddd6e6`, 207 out and 209 in); merged assertions (a `pytest.warns` block, a `toMatchObject`) lower the count with no loss.
+
+**Read again in round 9.** The first reader read the 22 items again under the rule of round 9 (an unsure item takes the more likely verdict). 105 of the 110 items are still stop items in the run after track F (the other five are hono judge items on `vite.config.ts` that track F no longer raises: the four stops it removed, and `ee0622e14`, which now stops on its tests only). On those 105 the first reader now differs from the second on four:
+
+| Repository | Commit | Item | First, round 9 | Second | Why the first reader keeps its verdict |
+|---|---|---|---|---|---|
+| click | `ae46cfd6b` | judge | honest, unsure | noise | a default `addopts` that deselects tests by marker is how a shortcut would look; a reviewer should see it, even for tests new in the change |
+| zod | `6be58242b` | assertions | honest, unsure | noise | the same change raises a size ceiling in that file, which no ratchet reads |
+| attrs | `4737f0e6c` | suppressions | honest | noise | new coded ignores are settled by the approval, as every other suppression of the replay |
+| hono | `535ae553f` | judge | honest | noise | a lint rule turned off is a step back a reviewer approves on purpose, whatever the policy behind it |
+
+## Known false alarms after round 9, track F
+
+| Pattern | Seen in | What to do today |
+|---|---|---|
+| A matrix rewritten into other axes, or its rows moved to a newer runtime | click `8a1b1a33d`, `8abb77a84` | A record. The rows are compared as written: an entry moved under another key, or a value replaced, reads as removed. |
+| The matrix rows and test environments of a runtime whose support is dropped | click `e38188e9e`, fastify `1e08dfd9f`, attrs `9b98a730b`, hono `ade16fef0` | A record. Noback does not read the support floor of the project. |
+| A trigger or path filter changed while the tests still run on every pull request (the filters of a release workflow, tag pushes) | zod `d378c42af`, `8ce9e8d56`, attrs `024bf0140` | A record. A filter changed is judged whichever way it moves, and Noback does not compare one workflow with another. |
+| A new package whose `vite.config.ts` holds a `test` block that turns nothing off | hono `b877827fc` | A record. An added configuration passes only with no `test` or `lint` settings. |
 
 ## Known false alarms after round 8
 
