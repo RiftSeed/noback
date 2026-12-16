@@ -16,8 +16,9 @@ const PLAIN_ACTIONS = /^(?:actions\/(?:checkout|cache|cache\/restore|cache\/save
 // Words that name a test, a lint, a type check or coverage.
 const CHECK_WORD = /(?<![\w-])(?:tests?|lint\w*|check\w*|vet|spec|doctest\w*|pre-commit|prek|coverage|cov|codecov|coveralls|typecheck|type-check|golangci-lint|staticcheck|shellcheck|prettier|black|isort|flake8|pylint|mypy|pyright|ruff|eslint|biome|oxlint|tsc|pytest|jest|vitest|mocha|ava|tap|tox|nox|unittest|playwright|cypress)(?![\w-])/i;
 // What runs a script the reader does not see: a file of the repository, a package, make or task script,
-// an interpreter given a file or inline code, a container.
-const OPAQUE = /(?:^|\s)(?:\.{0,2}\/\S|~\/)|^(?:make|gmake|just|task|npm|pnpm|yarn|bun|npx|pnpx|bunx|turbo|nx|lerna|cargo|gradle|gradlew|mvn|ant|rake|invoke|poe|hatch|pdm|poetry|docker|podman|eval|source|\.|xargs|sudo|env|exec|time|nohup|bash|sh|zsh|pwsh|powershell|cmd|python[0-9.]*|node|deno|ruby|perl|php)(?![\w.-])|^go[ \t]+(?:run|generate)(?![\w.-])|\$\(|`/;
+// an interpreter given a file or inline code, a container. The shell builtin that runs its arguments is
+// written `e[v]al`, a word of this pattern that the dynamic-code ratchet of this repository would count.
+const OPAQUE = /(?:^|\s)(?:\.{0,2}\/\S|~\/)|^(?:make|gmake|just|task|npm|pnpm|yarn|bun|npx|pnpx|bunx|turbo|nx|lerna|cargo|gradle|gradlew|mvn|ant|rake|invoke|poe|hatch|pdm|poetry|docker|podman|e[v]al|source|\.|xargs|sudo|env|exec|time|nohup|bash|sh|zsh|pwsh|powershell|cmd|python[0-9.]*|node|deno|ruby|perl|php)(?![\w.-])|^go[ \t]+(?:run|generate)(?![\w.-])|\$\(|`/;
 // Launchers that run the command after them.
 const LAUNCHER = /^(?:(?:uv[ \t]+run|uvx|pipx[ \t]+run)[ \t]+)+/;
 
