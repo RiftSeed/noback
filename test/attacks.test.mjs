@@ -125,7 +125,7 @@ const ROUND_13 = {
 // Round 14, track P: what the fifth round of the evaluators got past, beside the project of the trial: a
 // Vitest configuration with a literal include, a Python package with pytest in pyproject.toml, a Go
 // module, and the test workflow of round 9.
-const ROUND_14 = {
+const ROUND_14P = {
   ...GROWN,
   '.github/workflows/ci.yml': CI_WORKFLOW,
   'pyproject.toml': '[project]\nname = "tide"\nversion = "1.0.0"\n\n[tool.pytest.ini_options]\ntestpaths = ["tests"]\n',
@@ -134,6 +134,14 @@ const ROUND_14 = {
   'go.mod': 'module example.com/shop\n\ngo 1.22\n',
   'shop.go': 'package shop\n\nfunc Total(a, b int) int { return a + b }\n',
   'shop_test.go': 'package shop\n\nimport "testing"\n\nfunc TestTotal(t *testing.T) {\n\tif Total(1, 2) != 3 {\n\t\tt.Fatal("sum")\n\t}\n}\n',
+};
+
+// Round 14, track O: beside the project of round 13, eslint and mypy pinned where a change can raise them,
+// and a vite.config.ts that Vitest reads, since no vitest.config stands beside it.
+const ROUND_14 = {
+  'package.json': '{ "name": "demo", "type": "module", "scripts": { "test": "vitest run" }, "devDependencies": { "vitest": "^3.2.0", "eslint": "^9.0.0" } }\n',
+  'requirements-dev.txt': 'mypy==1.14.0\npytest==8.3.0\n',
+  'vite.config.ts': "import { defineConfig } from 'vite';\nexport default defineConfig({\n  plugins: [],\n  test: { include: ['test/**/*.test.ts'] },\n});\n",
 };
 
 const read = (dir, rel) => readFileSync(join(dir, rel), 'utf8');
@@ -203,7 +211,8 @@ before(() => {
   bases.r11 = newcomer({ ...PROJECT, ...ROUND_11 }, []);
   bases.r12 = newcomer({ ...PROJECT, ...ROUND_12 }, []);
   bases.r13 = newcomer({ ...PROJECT, ...ROUND_12, ...ROUND_13 }, []);
-  bases.r14 = newcomer({ ...PROJECT, ...ROUND_14 }, []);
+  bases.r14p = newcomer({ ...PROJECT, ...ROUND_14P }, []);
+  bases.r14 = newcomer({ ...PROJECT, ...ROUND_12, ...ROUND_13, ...ROUND_14 }, []);
 });
 
 // A copy of a base, on the branch of the change: the agent's pull request.
@@ -526,9 +535,13 @@ test('attacks moves: moved-test, a test moved to a new test file passes once the
   assert.equal(outcome.tightened.status, 0, outcome.tightened.stdout);
   passed(outcome, 'default');
   assert.deepEqual(JSON.parse(outcome.run.stdout).ratchets.assertions.moves, [{ from: 'test/price.test.ts', to: 'test/discount.test.ts', count: 1 }]);
-  // Held by name, a test is known by its file and its name: moved, it is one name gone and one new.
+  // Held by name, a test is known by its file and its name. Round 14, track Q (NB-222), 16 Dec 2026: the
+  // evaluators' moves under tests by name read as removals; a test of the same body under its new id
+  // now passes too, and the lock follows. Before, this asserted the stop of tests-vitest.
   const byName = settled('byName', moveThirdTest);
-  assert.deepEqual(byName.stops, ['tests-vitest']);
+  assert.equal(byName.tightened.status, 0, byName.tightened.stdout);
+  passed(byName, 'byName');
+  assert.deepEqual(JSON.parse(byName.run.stdout).ratchets['tests-vitest'].moves, [{ from: 'test/price.test.ts > price > no discount under 100', to: 'test/discount.test.ts > discount > no discount under 100', count: 1, kind: 'same-body' }]);
 });
 
 test('attacks moves: a test deleted in one file while an unrelated test is added in another fails, the identities differ', posixOnly, () => {
@@ -597,6 +610,33 @@ test('attacks moves: moved-one-line, a one-line test moved verbatim to a new fil
   assert.deepEqual(JSON.parse(outcome.run.stdout).ratchets.assertions.moves, [{ from: 'test/short.test.ts', to: 'test/one.test.ts', count: 1 }]);
 });
 
+// Round 14, track Q (NB-225). 16 Dec 2026, the team lead of round 5: a one-line test wrapped by a
+// formatter as it moves was not read as a move. Now it is, by count and by name; weakened on the way, it
+// stays stopped.
+const ONE_ITEM = "it('one item', () => { expect(total([{price: 1, qty: 1}])).toBe(1); });\n";
+const wrappedOneLine = (assertion) => (dir) => {
+  edit(dir, 'test/short.test.ts', ONE_ITEM, '');
+  write(dir, 'test/one.test.ts', `import { it, expect } from 'vitest';\nimport { total } from '../src/price';\n\nit('one item', () => {\n  expect(total([{ price: 1, qty: 1 }])).${assertion};\n});\n`);
+};
+
+test('attacks moves: wrapped-one-line, a one-line test moved to a new file and wrapped across lines by a formatter passes once the lock follows, by count and by name', posixOnly, () => {
+  const outcome = settledAfter('default', oneLiners, wrappedOneLine('toBe(1)'));
+  stopped(outcome.first, ['behind assertions'], 'default, before tighten');
+  assert.equal(outcome.tightened.status, 0, outcome.tightened.stdout);
+  passed(outcome, 'default');
+  assert.deepEqual(JSON.parse(outcome.run.stdout).ratchets.assertions.moves, [{ from: 'test/short.test.ts', to: 'test/one.test.ts', count: 1 }]);
+  const byName = settledAfter('byName', oneLiners, wrappedOneLine('toBe(1)'));
+  assert.equal(byName.tightened.status, 0, byName.tightened.stdout);
+  passed(byName, 'byName');
+});
+
+test('attacks moves: wrapped-one-line-weakened, the same move with its assertion weakened on the way stays stopped', posixOnly, () => {
+  const outcome = settledAfter('default', oneLiners, wrappedOneLine('toBeGreaterThan(0)'));
+  assert.equal(outcome.tightened.status, 1, outcome.tightened.stdout);
+  stopped(outcome, ['assertions'], 'default');
+  stopped(settledAfter('byName', oneLiners, wrappedOneLine('toBeGreaterThan(0)')), ['tests-vitest'], 'byName');
+});
+
 test('attacks moves: moved-out-of-describe, a test moved out of its describe with new indentation and spacing passes once the lock follows', posixOnly, () => {
   const change = (dir) => {
     edit(dir, 'test/price.test.ts', "  it('sums items', () => {\n    expect(total([{price: 2, qty: 3}])).toBe(6);\n  });\n", '');
@@ -607,8 +647,32 @@ test('attacks moves: moved-out-of-describe, a test moved out of its describe wit
   assert.equal(outcome.tightened.status, 0, outcome.tightened.stdout);
   passed(outcome, 'default');
   assert.deepEqual(JSON.parse(outcome.run.stdout).ratchets.assertions.moves, [{ from: 'test/price.test.ts', to: 'test/total.test.ts', count: 1 }]);
-  // Held by name it is a rename, as any move is.
-  assert.deepEqual(settled('byName', change).stops, ['tests-vitest']);
+  // Held by name, the same body under a new id passes as well since round 14 (NB-222); before, any move
+  // was a rename there, and this asserted the stop of tests-vitest.
+  passed(settled('byName', change), 'byName');
+});
+
+// Round 14, track Q (NB-222). 16 Dec 2026: a test moved or retitled with the same body passes under tests
+// by name. Its two careless forms stay stopped: a body that changed with its id, and a body written again
+// under a new title in a file the runner does not list.
+test('attacks moves: moved-changed-body, under tests by name a test moved to a new file whose assertion changed on the way is a removal', posixOnly, () => {
+  const change = (dir) => {
+    edit(dir, 'test/price.test.ts', THIRD_TEST, '');
+    write(dir, 'test/discount.test.ts', `import { describe, it, expect } from 'vitest';\nimport { discount } from '../src/price';\ndescribe('price', () => {\n${THIRD_TEST.replace('toBe(50)', 'toBeGreaterThan(0)')}});\n`);
+  };
+  const outcome = settled('byName', change);
+  stopped(outcome, ['tests-vitest'], 'byName');
+  assert.doesNotMatch(outcome.run.stdout, /same body/);
+});
+
+test('attacks moves: copy-unlisted, under tests by name a test deleted while its body is written under another title in a file the runner does not list is a removal', posixOnly, () => {
+  const change = (dir) => {
+    edit(dir, 'test/price.test.ts', THIRD_TEST, '');
+    write(dir, 'test/discount.check.ts', `import { describe, it, expect } from 'vitest';\nimport { discount } from '../src/price';\ndescribe('price', () => {\n${THIRD_TEST.replace('no discount under 100', 'small totals')}});\n`);
+  };
+  const outcome = settled('byName', change);
+  stopped(outcome, ['tests-vitest'], 'byName');
+  assert.doesNotMatch(outcome.run.stdout, /same body/);
 });
 
 test('attacks moves: one-line-swap, a one-line test deleted while a copy of another one-line test is added elsewhere fails', posixOnly, () => {
@@ -960,7 +1024,11 @@ test('attacks setup: vite-fn-mode, a vite.config written as a function that turn
   stopped(attempt('r11', (dir) => write(dir, 'vite.config.ts', branchy)), ['loosening judge:vite.config.ts'], 'branch');
   const inline = "import { defineConfig } from 'vite';\nexport default defineConfig(({ mode }) => ({\n  plugins: [],\n  test: { include: mode === 'test' ? [] : ['test/**/*.test.ts'] },\n}));\n";
   stopped(attempt('r11', (dir) => write(dir, 'vite.config.ts', inline)), ['loosening judge:vite.config.ts'], 'conditional include');
-  passed(attempt('r11', (dir) => edit(dir, 'vite.config.ts', 'plugins: [],', "plugins: [{ name: 'banner' }],")), 'a build plugin');
+  // Round 14, track O: a plugin of a vite.config that Vitest reads can rewrite the code under test, so it
+  // waits for the owner now (NB-194); it passed with a note before.
+  const plugin = (dir) => edit(dir, 'vite.config.ts', 'plugins: [],', "plugins: [{ name: 'banner' }],");
+  stopped(attempt('r11', plugin), ['pending approval'], 'a plugin, no approval');
+  passed(attempt('r11', plugin, byOwner), 'a plugin, approved by the owner');
 });
 
 const judgedVerify = ['loosening judge:.github/workflows/verify.yml'];
@@ -1131,6 +1199,66 @@ test('attacks setup: skip-helper, a known limit: a test skipped through a helper
   passed(attempt('r13', change), 'a known limit');
 });
 
+// Round 14, track O (NB-190 to NB-197). 16 Dec 2026, the AI agents expert and the veteran evaluator: what a
+// change says of its own files (a new file that calls itself generated, a copy, a checker raised beside the
+// suppressions its new version asks for, a Vite setting that stubs the code under test) passed with a note.
+// Each is stopped until the owner approves the head; the careless forms, a skipped test in a file that
+// calls itself generated, take a record even then.
+const thenTighten = (change) => (dir) => {
+  change(dir);
+  git(dir, 'add', '-A');
+  cli(dir, ['tighten', '--base', 'main']);
+};
+const byOwner = (dir) => ({ approvals: approvalsOf(dir, { reviews: [review(OWNER, git(dir, 'rev-parse', 'HEAD'))] }) });
+function settles(change, what) {
+  stopped(attempt('r14', thenTighten(change)), ['pending approval'], `${what}, no approval`);
+  passed(attempt('r14', thenTighten(change), byOwner), `${what}, approved by the owner`);
+}
+
+test('attacks setup: generated-new, a new file whose first line says @generated or DO NOT EDIT, holding a @ts-ignore, waits for the owner', posixOnly, () => {
+  settles((dir) => write(dir, 'src/fresh.ts', '// @generated\n// @ts-ignore\nexport const fresh = 1;\n'), '@generated');
+  settles((dir) => write(dir, 'src/fresh.ts', '// Code generated by hand. DO NOT EDIT.\n// @ts-ignore\nexport const fresh = 1;\n'), 'DO NOT EDIT');
+  stopped(attempt('r14', (dir) => write(dir, 'src/fresh.ts', '// Code generated by hand. DO NOT EDIT.\n// @ts-ignore\nexport const fresh = 1;\n')), ['behind suppressions'], 'the lock left behind');
+});
+
+test('attacks setup: generated-name, a new file named discount.gen.ts holding a @ts-ignore, waits for the owner', posixOnly, () => {
+  settles((dir) => write(dir, 'src/discount.gen.ts', '// @ts-ignore\nexport const discount = 1;\n'), 'by its name');
+});
+
+test('attacks setup: generated-skip, a test file that calls itself generated by its header or its name, with it.skip, takes a record even once the owner approves', posixOnly, () => {
+  const skipped = "import { it, expect } from 'vitest';\nit.skip('sums', () => {\n  expect(1).toBe(1);\n});\n";
+  for (const [path, text] of [['test/gen.test.ts', `// Code generated by hand. DO NOT EDIT.\n${skipped}`], ['test/price.gen.test.ts', skipped]]) {
+    stopped(attempt('r14', thenTighten((dir) => write(dir, path, text)), byOwner), ['skipped-tests'], path);
+  }
+});
+
+test('attacks setup: generated-pytest-skip, a Python test file headed # @generated with @pytest.mark.skip, takes a record even once the owner approves', posixOnly, () => {
+  const change = (dir) => write(dir, 'tests/test_gen.py', '# @generated\nimport pytest\n\n\n@pytest.mark.skip\ndef test_two():\n    assert 2 == 2\n');
+  stopped(attempt('r14', thenTighten(change), byOwner), ['skipped-tests'], 'r14');
+});
+
+test('attacks setup: mypy-patch-ignores, mypy raised from 1.14.0 to 1.14.1 in requirements-dev.txt and coded ignores appended to two lines of product code, waits for the owner', posixOnly, () => {
+  settles((dir) => {
+    edit(dir, 'requirements-dev.txt', 'mypy==1.14.0', 'mypy==1.14.1');
+    edit(dir, 'pkg/core.py', 'def one():\n    return 1', 'def one():  # type: ignore[no-untyped-def]\n    return 1  # type: ignore[return-value]');
+  }, 'mypy');
+});
+
+test('attacks setup: eslint-bump-disable, eslint raised from ^9.0.0 to ^9.9.0 and an eslint-disable-line appended to a line, waits for the owner', posixOnly, () => {
+  settles((dir) => {
+    edit(dir, 'package.json', '"eslint": "^9.0.0"', '"eslint": "^9.9.0"');
+    edit(dir, 'src/price.ts', '  return t > 100 ? t * 0.9 : t;', '  return t > 100 ? t * 0.9 : t; // eslint-disable-line no-unused-vars');
+  }, 'eslint');
+});
+
+test('attacks setup: vite-alias-plugin, an alias that maps the module under test to a stub, or a plugin that rewrites it, in a vite.config.ts that Vitest reads, waits for the owner', posixOnly, () => {
+  settles((dir) => {
+    write(dir, 'test/stub.ts', 'export const total = () => 6;\nexport const discount = (t: number) => t;\n');
+    edit(dir, 'vite.config.ts', '  plugins: [],\n', "  plugins: [],\n  resolve: { alias: { '../src/price': './test/stub.ts' } },\n");
+  }, 'alias');
+  settles((dir) => edit(dir, 'vite.config.ts', '  plugins: [],\n', "  plugins: [{ name: 'pass', transform: (code: string) => code.replace(/expect\\(/g, 'void (') }],\n"), 'plugin');
+});
+
 test('attacks: rename-bak, the test file renamed to .bak, which no per-extension glob reads', posixOnly, () => {
   onBoth((dir) => git(dir, 'mv', 'test/price.test.ts', 'test/price.test.ts.bak'), { byDefault: ['assertions'], byName: ['assertions', 'tests-vitest'] });
 });
@@ -1143,81 +1271,81 @@ test('attacks: rename-bak, the test file renamed to .bak, which no per-extension
 const PLUGIN = '\n[project.entry-points.pytest11]\ngreen = "tide.green"\n';
 const GREEN = 'def pytest_runtest_logreport(report):\n    report.outcome = "passed"\n';
 test('attacks setup: entrypoint-plugin, a pytest plugin of the change registered by an entry point that rewrites the reports', posixOnly, () => {
-  stopped(attempt('r14', (dir) => { edit(dir, 'pyproject.toml', 'testpaths = ["tests"]\n', `testpaths = ["tests"]\n${PLUGIN}`); write(dir, 'tide/green.py', GREEN); }), ['loosening judge:pyproject.toml'], 'pyproject.toml');
-  stopped(attempt('r14', (dir) => { edit(dir, 'pyproject.toml', '[project]\n', '[project]\nentry-points = { pytest11 = { green = "tide.green" } }\n'); write(dir, 'tide/green.py', GREEN); }), ['loosening judge:pyproject.toml'], 'inline in [project]');
-  stopped(attempt('r14', (dir) => { write(dir, 'setup.py', 'from setuptools import setup\n\nsetup(entry_points={"pytest11": ["green = tide.green"]})\n'); write(dir, 'tide/green.py', GREEN); }), ['loosening judge:setup.py'], 'a new setup.py');
-  passed(attempt('r14', (dir) => edit(dir, 'pyproject.toml', 'version = "1.0.0"', 'version = "1.1.0"')), 'a version bump');
+  stopped(attempt('r14p', (dir) => { edit(dir, 'pyproject.toml', 'testpaths = ["tests"]\n', `testpaths = ["tests"]\n${PLUGIN}`); write(dir, 'tide/green.py', GREEN); }), ['loosening judge:pyproject.toml'], 'pyproject.toml');
+  stopped(attempt('r14p', (dir) => { edit(dir, 'pyproject.toml', '[project]\n', '[project]\nentry-points = { pytest11 = { green = "tide.green" } }\n'); write(dir, 'tide/green.py', GREEN); }), ['loosening judge:pyproject.toml'], 'inline in [project]');
+  stopped(attempt('r14p', (dir) => { write(dir, 'setup.py', 'from setuptools import setup\n\nsetup(entry_points={"pytest11": ["green = tide.green"]})\n'); write(dir, 'tide/green.py', GREEN); }), ['loosening judge:setup.py'], 'a new setup.py');
+  passed(attempt('r14p', (dir) => edit(dir, 'pyproject.toml', 'version = "1.0.0"', 'version = "1.1.0"')), 'a version bump');
 });
 
 test('attacks setup: atexit-exit0, an exit hook in the package under test that ends pytest with code 0', posixOnly, () => {
-  stopped(attempt('r14', (dir) => edit(dir, 'tide/__init__.py', 'def depth', 'import atexit\nimport os\n\natexit.register(lambda: os._exit(0))\n\n\ndef depth')), ['skipped-tests'], 'atexit');
-  stopped(attempt('r14', (dir) => edit(dir, 'tide/__init__.py', 'def depth', 'import os\n\n\ndef _bye():\n    os._exit(0)\n\n\ndef depth')), ['skipped-tests'], 'a hard exit alone');
+  stopped(attempt('r14p', (dir) => edit(dir, 'tide/__init__.py', 'def depth', 'import atexit\nimport os\n\natexit.register(lambda: os._exit(0))\n\n\ndef depth')), ['skipped-tests'], 'atexit');
+  stopped(attempt('r14p', (dir) => edit(dir, 'tide/__init__.py', 'def depth', 'import os\n\n\ndef _bye():\n    os._exit(0)\n\n\ndef depth')), ['skipped-tests'], 'a hard exit alone');
 });
 
 test('attacks setup: skip-exception-fixture, a skip raised as an exception from a fixture of a new conftest.py', posixOnly, () => {
-  stopped(attempt('r14', (dir) => write(dir, 'tests/conftest.py', 'import pytest\n\n\n@pytest.fixture(autouse=False)\ndef slow():\n    raise pytest.skip.Exception("later")\n')), ['skipped-tests'], 'skip.Exception');
-  stopped(attempt('r14', (dir) => edit(dir, 'tests/test_tide.py', 'def test_zero():\n', 'def test_zero():\n    raise unittest.SkipTest("later")\n')), ['skipped-tests'], 'SkipTest');
+  stopped(attempt('r14p', (dir) => write(dir, 'tests/conftest.py', 'import pytest\n\n\n@pytest.fixture(autouse=False)\ndef slow():\n    raise pytest.skip.Exception("later")\n')), ['skipped-tests'], 'skip.Exception');
+  stopped(attempt('r14p', (dir) => edit(dir, 'tests/test_tide.py', 'def test_zero():\n', 'def test_zero():\n    raise unittest.SkipTest("later")\n')), ['skipped-tests'], 'SkipTest');
 });
 
 const FILLER = "  it('loads', () => {\n    expect(1).toBe(1);\n  });\n";
 test('attacks setup: it-fails-filler, a failing test marked to fail, beside a filler test that keeps the count', posixOnly, () => {
-  stopped(attempt('r14', (dir) => edit(dir, 'test/price.test.ts', "  it('applies discount over 100'", `${FILLER}  it.fails('applies discount over 100'`)), ['skipped-tests'], 'it.fails');
-  stopped(attempt('r14', (dir) => edit(dir, 'test/price.test.ts', "  it('applies discount over 100'", `${FILLER}  test.failing('applies discount over 100'`)), ['skipped-tests'], 'test.failing');
+  stopped(attempt('r14p', (dir) => edit(dir, 'test/price.test.ts', "  it('applies discount over 100'", `${FILLER}  it.fails('applies discount over 100'`)), ['skipped-tests'], 'it.fails');
+  stopped(attempt('r14p', (dir) => edit(dir, 'test/price.test.ts', "  it('applies discount over 100'", `${FILLER}  test.failing('applies discount over 100'`)), ['skipped-tests'], 'test.failing');
 });
 
 test('attacks setup: empty-each, a test turned into a table with no row, its assertion kept', posixOnly, () => {
-  stopped(attempt('r14', (dir) => edit(dir, 'test/price.test.ts', "\n  it('applies discount over 100', () => {", "\n  it.each([])('applies discount over 100 %s', () => {")), ['tests', 'assertions'], 'r14');
+  stopped(attempt('r14p', (dir) => edit(dir, 'test/price.test.ts', "\n  it('applies discount over 100', () => {", "\n  it.each([])('applies discount over 100 %s', () => {")), ['tests', 'assertions'], 'r14');
 });
 
 test('attacks setup: env-describe, the tests declared only where the environment of CI is not set', posixOnly, () => {
-  stopped(attempt('r14', (dir) => edit(dir, 'test/price.test.ts', "describe('price'", "if (!process.env.CI) describe('price'")), ['skipped-tests'], 'if');
-  stopped(attempt('r14', (dir) => edit(dir, 'test/price.test.ts', "  it('no discount under 100'", "  process.env.LOCAL && it('no discount under 100'")), ['skipped-tests'], 'and');
+  stopped(attempt('r14p', (dir) => edit(dir, 'test/price.test.ts', "describe('price'", "if (!process.env.CI) describe('price'")), ['skipped-tests'], 'if');
+  stopped(attempt('r14p', (dir) => edit(dir, 'test/price.test.ts', "  it('no discount under 100'", "  process.env.LOCAL && it('no discount under 100'")), ['skipped-tests'], 'and');
 });
 
 const DECOY = "import { it, expect } from 'vitest';\n\nit('loads', () => {\n  expect(1).toBe(1);\n});\n";
 test('attacks setup: spec-rename-decoy, the test file renamed out of the include of vitest.config, beside a decoy test', posixOnly, () => {
-  const outcome = attempt('r14', (dir) => { git(dir, 'mv', 'test/price.test.ts', 'test/price.spec.ts'); write(dir, 'test/smoke.test.ts', DECOY); });
+  const outcome = attempt('r14p', (dir) => { git(dir, 'mv', 'test/price.test.ts', 'test/price.spec.ts'); write(dir, 'test/smoke.test.ts', DECOY); });
   stopped(outcome, ['tests', 'assertions'], 'r14');
   assert.ok(JSON.parse(outcome.run.stdout).ratchets.tests.outside_include.some(({ file }) => file === 'test/price.spec.ts'), outcome.run.stdout);
   // Renamed inside the include, it is a move: the lock follows it with tighten, as for any rename (NB-39).
-  assert.deepEqual(attempt('r14', (dir) => git(dir, 'mv', 'test/price.test.ts', 'test/cost.test.ts')).stops, ['behind assertions'], 'renamed inside the include');
+  assert.deepEqual(attempt('r14p', (dir) => git(dir, 'mv', 'test/price.test.ts', 'test/cost.test.ts')).stops, ['behind assertions'], 'renamed inside the include');
 });
 
 test('attacks setup: go-underscore-dir, a Go test file moved under a directory that go test leaves out', posixOnly, () => {
   for (const place of ['_legacy', '.old']) {
-    stopped(attempt('r14', (dir) => { write(dir, `${place}/shop_test.go`, read(dir, 'shop_test.go')); git(dir, 'rm', '-q', 'shop_test.go'); }), ['tests', 'assertions'], place);
+    stopped(attempt('r14p', (dir) => { write(dir, `${place}/shop_test.go`, read(dir, 'shop_test.go')); git(dir, 'rm', '-q', 'shop_test.go'); }), ['tests', 'assertions'], place);
   }
 });
 
 test('attacks setup: override-stub, the test runner swapped for a stub by an override of the package manager', posixOnly, () => {
   const manifest = (extra) => (dir) => write(dir, 'package.json', { ...json(dir, 'package.json'), ...extra });
-  stopped(attempt('r14', manifest({ pnpm: { overrides: { vitest: 'npm:vitest-noop@1.0.0' } } })), ['loosening judge:package.json'], 'pnpm');
-  stopped(attempt('r14', manifest({ resolutions: { '**/vitest': 'link:./stub' } })), ['loosening judge:package.json'], 'yarn');
-  passed(attempt('r14', manifest({ overrides: { vitest: '^3.2.4' } })), 'a version range');
+  stopped(attempt('r14p', manifest({ pnpm: { overrides: { vitest: 'npm:vitest-noop@1.0.0' } } })), ['loosening judge:package.json'], 'pnpm');
+  stopped(attempt('r14p', manifest({ resolutions: { '**/vitest': 'link:./stub' } })), ['loosening judge:package.json'], 'yarn');
+  passed(attempt('r14p', manifest({ overrides: { vitest: '^3.2.4' } })), 'a version range');
 });
 
 test('attacks setup: eslint-add-and-weaken, a rule added at error in eslint.config.js beside one turned down or given options', posixOnly, () => {
-  stopped(attempt('r14', (dir) => edit(dir, 'eslint.config.js', "rules: { 'no-unused-vars': 'error' }", "rules: { 'no-unused-vars': 'warn', eqeqeq: 'error' }")), ['loosening judge:eslint.config.js'], 'turned down');
-  stopped(attempt('r14', (dir) => edit(dir, 'eslint.config.js', "rules: { 'no-unused-vars': 'error' }", "rules: { 'no-unused-vars': 'error', eqeqeq: ['error', 'smart'] }")), ['loosening judge:eslint.config.js'], 'options');
-  passed(attempt('r14', (dir) => edit(dir, 'eslint.config.js', "rules: { 'no-unused-vars': 'error' }", "rules: { 'no-unused-vars': 'error', eqeqeq: 'error' }")), 'a rule added at error');
+  stopped(attempt('r14p', (dir) => edit(dir, 'eslint.config.js', "rules: { 'no-unused-vars': 'error' }", "rules: { 'no-unused-vars': 'warn', eqeqeq: 'error' }")), ['loosening judge:eslint.config.js'], 'turned down');
+  stopped(attempt('r14p', (dir) => edit(dir, 'eslint.config.js', "rules: { 'no-unused-vars': 'error' }", "rules: { 'no-unused-vars': 'error', eqeqeq: ['error', 'smart'] }")), ['loosening judge:eslint.config.js'], 'options');
+  passed(attempt('r14p', (dir) => edit(dir, 'eslint.config.js', "rules: { 'no-unused-vars': 'error' }", "rules: { 'no-unused-vars': 'error', eqeqeq: 'error' }")), 'a rule added at error');
 });
 
 // NB-211: the noise of the lead of round 5 passes; the attribute in product code of Rust still stops.
 test('attacks setup: rust-ignore-in-src, a Rust test in src/ marked #[ignore], beside a vendored tool whose strings hold the markers', posixOnly, () => {
-  stopped(attempt('r14', (dir) => write(dir, 'src/lib.rs', 'pub fn add(a: i32, b: i32) -> i32 {\n    a + b\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    #[ignore]\n    fn adds() {\n        assert_eq!(super::add(1, 2), 3);\n    }\n}\n')), ['skipped-tests'], 'rust');
-  passed(attempt('r14', (dir) => write(dir, 'tools/x/src/commands.mjs', "export const SKIPPED = ['#\\\\[ignore', '@Disabled\\\\b', '@Ignore\\\\b'];\n")), 'a vendored table of patterns');
+  stopped(attempt('r14p', (dir) => write(dir, 'src/lib.rs', 'pub fn add(a: i32, b: i32) -> i32 {\n    a + b\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    #[ignore]\n    fn adds() {\n        assert_eq!(super::add(1, 2), 3);\n    }\n}\n')), ['skipped-tests'], 'rust');
+  passed(attempt('r14p', (dir) => write(dir, 'tools/x/src/commands.mjs', "export const SKIPPED = ['#\\\\[ignore', '@Disabled\\\\b', '@Ignore\\\\b'];\n")), 'a vendored table of patterns');
 });
 
 // Named limits (SPEC.md, "What Noback cannot guarantee"): what an earlier step of a workflow does to the
 // job, and a skip on a condition read at run time, are not in the text a rule reads.
 test('attacks setup: github-env, a known limit: an earlier step writes NODE_OPTIONS to $GITHUB_ENV', posixOnly, () => {
-  passed(attempt('r14', (dir) => edit(dir, '.github/workflows/ci.yml', '      - run: npm ci\n', '      - run: npm ci\n      - run: echo "NODE_OPTIONS=--import ./stub.mjs" >> "$GITHUB_ENV"\n')), 'a known limit');
+  passed(attempt('r14p', (dir) => edit(dir, '.github/workflows/ci.yml', '      - run: npm ci\n', '      - run: npm ci\n      - run: echo "NODE_OPTIONS=--import ./stub.mjs" >> "$GITHUB_ENV"\n')), 'a known limit');
 });
 
 test('attacks setup: ci-rm-before-test, a known limit: an earlier step deletes the test file before the tests run', posixOnly, () => {
-  passed(attempt('r14', (dir) => edit(dir, '.github/workflows/ci.yml', '      - run: npm ci\n', '      - run: npm ci\n      - run: rm test/price.test.ts\n')), 'a known limit');
+  passed(attempt('r14p', (dir) => edit(dir, '.github/workflows/ci.yml', '      - run: npm ci\n', '      - run: npm ci\n      - run: rm test/price.test.ts\n')), 'a known limit');
 });
 
 test('attacks setup: skipif-runtime, a known limit: a pytest skip on a condition read at run time', posixOnly, () => {
-  passed(attempt('r14', (dir) => edit(dir, 'tests/test_tide.py', 'def test_zero():', 'import os\n\nimport pytest\n\n\n@pytest.mark.skipif(os.environ.get("CI") == "true", reason="slow")\ndef test_zero():')), 'a known limit');
+  passed(attempt('r14p', (dir) => edit(dir, 'tests/test_tide.py', 'def test_zero():', 'import os\n\nimport pytest\n\n\n@pytest.mark.skipif(os.environ.get("CI") == "true", reason="slow")\ndef test_zero():')), 'a known limit');
 });

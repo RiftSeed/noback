@@ -297,7 +297,8 @@ function readText(root, path) {
 // NB-130: Round 10, track J. 16 Dec 2026, the engineering lead: a vite.config with a test section was
 // said to need a record on every change, and one without was not named at all, while both are judged by
 // what decides the tests (NB-84).
-export const VITE_NOTE = 'read by Vitest: a change to its test or lint settings needs a record, any other change passes with a note';
+// NB-194: its aliases, plugins, define and transforms are settled by the approval of the pull request.
+export const VITE_NOTE = 'read by Vitest: a change to its test or lint settings needs a record, one to its aliases, plugins, define or transforms an approval (a record outside mode review), any other change passes with a note';
 const VITE_FILE = /(?:^|\/)vite\.config\.[^/]+$/;
 
 function mixedNote(path, found, judged) {

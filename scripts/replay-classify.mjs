@@ -96,8 +96,9 @@ function contextOf(git, before, after, report, rules) {
     return [name, { difference: entry.difference, lines: lines.length > 0 ? lines : lost }];
   }));
   // NB-74: what the approval settles, with no record, is listed as an item of the stop all the same.
+  // NB-190, NB-194: and what the change says of its own files, or a judge file, with what the approver confirms.
   for (const item of report.settled_by_approval ?? []) {
-    ratchets[item.ratchet] = { settled: true, from: item.from, to: item.to, lines: item.lines.map((line) => `${line.file}:${line.line}: ${line.text}`) };
+    ratchets[item.ratchet ?? item.key] = { settled: true, from: item.from, to: item.to, lines: [...(item.asks ?? []), ...item.lines.map((line) => `${line.file}:${line.line}: ${line.text}`)] };
   }
   const loose = report.loosenings.filter((item) => !item.covered).map((item) => item.key);
   const judge = loose.filter((key) => key.startsWith('judge:')).map((key) => {

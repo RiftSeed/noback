@@ -5,7 +5,9 @@ import { join } from 'node:path';
 import { cli, makeRepo, posixOnly, write } from './helpers.mjs';
 
 const read = (repo, path) => JSON.parse(readFileSync(join(repo, path), 'utf8'));
-const COST = /^tests-vitest runs "npx --no-install vitest list --json" on every check: that runs code of the change, so CI installs the dependencies before the check \(npm ci --ignore-scripts\), and a renamed test needs a record$/m;
+// NB-217: the install named is the one of the project (no lockfile here: npm install); NB-222: a test
+// moved or renamed with the same body passes.
+const COST = /^tests-vitest runs "npx --no-install vitest list --json" on every check: that runs code of the change, so CI installs the dependencies first \(npm install --ignore-scripts\); a test moved or renamed with the same body passes, any other test that goes needs a record$/m;
 
 // A project that names vitest, with a stand-in for it in node_modules/.bin that lists one test.
 function vitestProject(listing = '[{"name":"adds","file":"%s/src/a.test.ts"}]') {

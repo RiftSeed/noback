@@ -150,7 +150,7 @@ function closeAt(text, open) {
 }
 
 function normalised(statement) {
-  const plain = bare(statement).replace(/'/g, '"').replace(/,(?=[)\]}])/g, '').replace(/;+$/, '');
+  const plain = bare(statement).replace(/'/g, '"').replace(/[,;]+(?=[)\]}])/g, '').replace(/;+$/, '');
   if (plain.startsWith('assert(') && closeAt(plain, 'assert'.length) === plain.length - 1) return `assert${plain.slice('assert('.length, -1)}`;
   return plain;
 }
@@ -163,6 +163,60 @@ function nextFilled(text, from) {
     at = end + 1;
   }
   return '';
+}
+
+// NB-225: Round 14, track Q. 16 Dec 2026, the team lead of round 5: "a one-line test, wrapped by
+// Prettier as it moves, is not a move". A match that stands directly in a block opened and closed
+// on its line, `it('x', () => { expect(a).toBe(1); })`, is read as the statement it starts in
+// that block, to its `;` or to the close of the block, and its next line is the statement after it, or
+// the brackets that close the block: what the same match reads once a formatter puts each statement on
+// a line of its own. Null where the match is not so placed.
+function blockStatement(text, start, end, at) {
+  const open = [];
+  let quote = null;
+  for (let index = start; index < at; index += 1) {
+    const c = text[index];
+    if (quote !== null) {
+      if (c === '\\') index += 1;
+      else if (c === quote) quote = null;
+    } else if (c === '"' || c === "'" || c === '`') quote = c;
+    else if (OPENERS.includes(c)) open.push([c, index + 1]);
+    else if (CLOSERS.includes(c)) open.pop();
+    else if (c === ';' && open.length > 0) open[open.length - 1][1] = index + 1;
+  }
+  if (quote !== null || open.length === 0 || open.at(-1)[0] !== '{') return null;
+  const from = open.at(-1)[1];
+  const lineEnd = text.indexOf('\n', start);
+  const limit = Math.min(end, lineEnd === -1 ? text.length : lineEnd);
+  // Where the statement that starts at `index` ends: its `;`, or the bracket that closes the block.
+  const stop = (index) => {
+    let depth = 0;
+    let inside = null;
+    for (let scan = index; scan < limit; scan += 1) {
+      const c = text[scan];
+      if (inside !== null) {
+        if (c === '\\') scan += 1;
+        else if (c === inside) inside = null;
+      } else if (c === '"' || c === "'" || c === '`') inside = c;
+      else if (OPENERS.includes(c)) depth += 1;
+      else if (CLOSERS.includes(c) && (depth -= 1) < 0) return [scan, true];
+      else if (c === ';' && depth === 0) return [scan, false];
+    }
+    return null;
+  };
+  // The block must close on the line: the statements from the match on, to the bracket that closes it.
+  const ends = [];
+  for (let index = at; ends.length === 0 || !ends.at(-1)[1]; index = ends.at(-1)[0] + 1) {
+    const found = stop(index);
+    if (found === null) return null;
+    ends.push(found);
+  }
+  const [own, second] = ends;
+  const close = ends.at(-1)[0];
+  let after = own[1] ? own[0] : own[0] + 1;
+  while (after < close && /\s/.test(text[after])) after += 1;
+  const next = after === close ? text.slice(close, end) : text.slice(after, second[0]);
+  return { from, to: own[0], next: normalised(next) };
 }
 
 // The number of the line each offset of `text` stands on, counted once for the whole text.
@@ -189,9 +243,12 @@ function identities(encoded) {
     if (match[0] === '') noLength();
     const start = text.lastIndexOf('\n', match.index - 1) + 1;
     const end = Math.max(statementEnd(text, start), Math.min(text.length, match.index + match[0].length));
-    const said = SAYS_MORE.test(text.slice(start, match.index)) ? 2 : SAYS_MORE.test(text.slice(Math.min(match.index + match[0].length, end), end)) ? 1 : 0;
+    const block = blockStatement(text, start, end, match.index);
+    const [from, to] = block === null ? [start, end] : [block.from, Math.max(block.to, Math.min(end, match.index + match[0].length))];
+    const said = SAYS_MORE.test(text.slice(from, match.index)) ? 2 : SAYS_MORE.test(text.slice(Math.min(match.index + match[0].length, to), to)) ? 1 : 0;
+    const next = block !== null ? block.next : end >= text.length ? '' : nextFilled(text, end + 1);
     // A match counted once per row is that many findings of the same identity.
-    const identity = `${normalised(text.slice(start, end))}\n${end >= text.length ? '' : nextFilled(text, end + 1)}\n${said}`;
+    const identity = `${normalised(text.slice(from, to))}\n${next}\n${said}`;
     const item = positions ? [identity, numberOf(match.index)] : identity;
     for (let taken = weight(startOf(match)); taken > 0; taken -= 1) found.push(item);
   }

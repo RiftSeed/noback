@@ -9,6 +9,7 @@
 // pass whatever happens, or put under a condition that changed is a loosening; a step or a trigger
 // added, a matrix entry added and a timeout lowered are not. Everything else in the file is shown in a
 // warning for the code owner, and a file the reader is not sure of is judged whole.
+import { gatesChange } from './covergate.mjs';
 import { argsChange, rewriteChange } from './rewrite.mjs';
 import { readYaml } from './yaml.mjs';
 
@@ -233,6 +234,8 @@ export function testSteps(text, scripts) {
       runtimes: runtimesOf(job.steps ?? []),
       ...Object.fromEntries(JOB_FIELDS.map((field) => [field, job[field] ?? null])),
       shell: job.defaults?.run?.shell ?? shell,
+      // NB-195: where the job runs: a Windows runner takes PowerShell as its default shell.
+      windows: /windows/i.test(JSON.stringify(job['runs-on'] ?? '')) || /\$\{\{/.test(JSON.stringify(job['runs-on'] ?? '')),
       dir: job.defaults?.run?.['working-directory'] ?? doc.defaults?.run?.['working-directory'] ?? null,
       env: envOf(job.env),
       steps,
@@ -573,6 +576,15 @@ function fieldsChange(was, now, where, out, fields, events = null) {
 // The steps of the base job that the judge reads, each matched to a step of the change with the same
 // script; what is left over was removed or changed. NB-110: a script rewritten is read around its
 // command; NB-111: the env of a test step is judged whole.
+// NB-195: whether the shell of a step stops at the first command that fails: the default shell of a
+// Linux or macOS runner (bash -e), `bash` and `sh` as GitHub runs them (with -e), or a custom shell whose
+// options hold `e`. `bash {0}` and PowerShell, the default on Windows, do not.
+function stopsOnFailure(shell, windows) {
+  if (shell === null) return !windows;
+  const text = String(shell).trim();
+  if (text === 'bash' || text === 'sh') return true;
+  return /^(?:bash|sh)\s+(?:-[A-Za-z]*e[A-Za-z]*\s+)*-[A-Za-z]*e[A-Za-z]*\b.*\{0\}\s*$/.test(text) || /^(?:bash|sh)\b(?:\s+--?[\w-]+)*\s+-[A-Za-z]*e[A-Za-z]*\b/.test(text);
+}
 function stepsChange(id, was, now, out, context, matrix = null, events = null) {
   const left = [...now.steps];
   const before = out.loosened.length;
@@ -601,7 +613,7 @@ function stepsChange(id, was, now, out, context, matrix = null, events = null) {
     if (step.with !== null) actionChange(step.with, next.with ?? {}, where, out);
     else if (next.run !== step.run) {
       if (escapes(next.run) && !escapes(step.run)) out.loosened.push(`${where}: made to pass whatever happens`);
-      const found = rewriteChange(step.run, next.run, step.command, context, next['working-directory'] ?? now.dir);
+      const found = rewriteChange(step.run, next.run, step.command, context, next['working-directory'] ?? now.dir, { errexit: stopsOnFailure(next.shell ?? now.shell, now.windows) });
       for (const text of found.loosened) out.loosened.push(`${where}: ${text}`);
       for (const text of found.stricter) out.stricter.push(`${where}: ${text}`);
       rewritten.push(step.command);
@@ -684,12 +696,17 @@ function filtersChange(was, now) {
   return { narrowed: moves.filter(([, move]) => move === 'narrowed').map(([key]) => key), widened: moves.filter(([, move]) => move === 'widened').map(([key]) => key) };
 }
 
+const runsOf = (read) => Object.values(read.jobs).flatMap((job) => job.steps.map((step) => step.run));
+
 // What the change loosened and what it made stricter in the test steps of a workflow read on both sides.
 export function testStepsChange(before, after, context = null) {
   const out = { loosened: [], stricter: [] };
   const events = Object.keys(before.on);
+  // NB-233: the coverage thresholds on the command lines of every step of the file.
+  const gates = () => gatesChange(runsOf(before), runsOf(after), context?.coverage?.() ?? null, out);
   if (before.judged.length === 0) {
     prChecksDropped(before, after, out);
+    gates();
     if (after.judged.length > 0) out.stricter.push('test steps added');
     return out;
   }
@@ -698,6 +715,7 @@ export function testStepsChange(before, after, context = null) {
     out.offline = true;
     return out;
   }
+  gates();
   for (const [event, settings] of Object.entries(before.on)) {
     if (!Object.hasOwn(after.on, event)) {
       out.loosened.push(`on: ${event} removed`);

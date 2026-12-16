@@ -11,15 +11,19 @@ import { assertJudgeReaches, assertOwnFiles, loadBaseState, loadWorkingState, re
 import { NOTHING_REACHED, reachedBy } from './match.mjs';
 import { globsOf, measureDetailed, measureRatchet } from './measure.mjs';
 import { goneKeys, hasFileKeys, lineMoves } from './moved.mjs';
+import { testMoves } from './testmoves.mjs';
 import { narrowTighten } from './narrow.mjs';
 import { brief, optOutLine, renderHuman } from './render.mjs';
 import { assertCleanStart, trackedState } from './tree.mjs';
 import { renderAnnotations, renderSummary } from './summary.mjs';
 import { buildReport } from './report.mjs';
 import { detectJudge, nobackWorkflows, runnerPlaces, WORKFLOW_GLOBS } from './detect.mjs';
+import { installPlan } from './install.mjs';
+import { readListings, useListings } from './listings.mjs';
 import { TEST_STEPS } from './sections.mjs';
 import { madeTargets, MAKEFILE, makeScriptNames } from './makefile.mjs';
 import { compileGlob } from './glob.mjs';
+import { pythonFilesOf } from './pytestfiles.mjs';
 import { byNameRatchet, hasPython, hasTypeScript, languageLines, RUNNERS, starterConfig, TEST_PLACES, testGlobs, typeTestGlobs } from './starter.mjs';
 import { ACTION, APPROVERS_FILE, ATTRIBUTES_FILE, ATTRIBUTES_LINE, attributesText, hasLockMergeRule, approversText, CHECK_NAME, CODEOWNERS_FILE, codeownersText, defaultBranch, GUARD_FILE, missingOwnerLines, WORKFLOW_FILE, workflowText, writeAll } from './setup.mjs';
 import { loadConfig, loadLock, lockEntry, readOptional, writeLock } from './state.mjs';
@@ -69,6 +73,8 @@ export function runCheck(io, options) {
   const event = eventOf(options.event, io.env);
   if (options.approvals === '') fail('--approvals needs a file');
   const approvals = options.approvals === undefined ? null : bindApprovals(root, readApprovals(resolve(io.cwd, options.approvals)), io.env);
+  // NB-221: the tests held by name, as the job of the listings printed them.
+  if (options.listings !== undefined) useListings(readListings(root, io.cwd, options.listings));
   // NB-45: mode `record` in CI, and who owns the records at the base.
   const codeowners = codeownersCheck(root, base, base?.config ?? working.config, isCi(io.env), working.config);
   const evaluated = evaluate({ root, working, base, today: today.date, before, tight: Boolean(options.tight), approvals, event, annotate: Boolean(io.env.GITHUB_STEP_SUMMARY) });
@@ -96,7 +102,10 @@ export function tightenOne(root, name, def, lockRaw, measured, since = headCommi
   if (lockRaw === undefined) return { kept: measured, line: `locked ${esc(name)} at its measured value`, worse: false };
   const lock = lockValue(def.type, lockRaw, name);
   // NB-50: a line moved since then is no step back, and the lock takes the values per file.
-  const lines = hasFileKeys(def) ? lineMoves(root, name, def, since, measured, lock) : null;
+  // NB-190: what the change claims for itself (a new generated file, a copy, a checker raised) is taken in
+  // mode review only, where the approval of the pull request settles it; elsewhere it is left to a record.
+  // NB-222: on a set of tests held by name, a test moved with the same body is no step back either.
+  const lines = hasFileKeys(def) ? lineMoves(root, name, def, since, measured, lock, { asserted: review }) : testMoves(root, def, since, measured, lock);
   const worse = worsening(def.type, def.better, measured, lock, goneKeys(hasFileKeys(def), lock, root), lines?.excuse ?? null);
   // NB-74: in mode review a rise of narrow suppressions only takes the lock, and the check then waits
   // for the approval of the pull request, which settles it with no record.
@@ -110,6 +119,9 @@ export function tightenOne(root, name, def, lockRaw, measured, since = headCommi
   }
   // NB-40: "tightened" only when the lock moved.
   if (isSame(measured, lock)) return { kept: measured, line: `unchanged ${esc(name)}`, worse: false };
+  if ((lines?.excused ?? []).some((item) => item.claim !== undefined)) {
+    return { kept: measured, line: `raised ${esc(name)}: ${brief(def.type, lock, true)} → ${brief(def.type, measured, true)}, as the change says of its own files: the approval of the pull request settles it, with no record`, worse: false };
+  }
   const fileKeys = hasFileKeys(def);
   return { kept: measured, line: `tightened ${esc(name)}: ${brief(def.type, lock, fileKeys)} → ${brief(def.type, measured, fileKeys)}`, worse: false };
 }
@@ -242,14 +254,18 @@ function byNameRatchets(places, options) {
   return Object.fromEntries(places.map(({ runner, dirs }) => [`tests-${runner}`, byNameRatchet(runner, dirs)]));
 }
 
-function byNameLines(places, options) {
+// NB-217 to NB-219: the install named is the one of the project, read from its lockfile and its files.
+// NB-216: with --github the workflow lists the tests in a job of its own; without, the way to do it.
+const LISTED_BY_WORKFLOW = 'the workflow lists the tests in a job of its own, tests-listed, and the check reads that listing without running code of the change';
+const LISTED_BY_HAND = 'in CI, list the tests in a job of their own with noback list-tests --out <file>, and pass that file to noback check --listings <file>, so that the check runs no code of the change';
+function byNameLines(places, options, plan) {
   if (!options['tests-by-name']) {
     return places.map(({ runner }) => `tests by name: ${runner} found; noback init --tests-by-name adds tests-${runner}, which runs code of the change on every check (see the README)`);
   }
-  return places.map(({ runner, dirs }) => {
+  return [...places.map(({ runner, dirs }) => {
     const where = dirs.length === 1 && dirs[0] === '.' ? '' : ` in ${listOf(dirs)}`;
-    return `tests-${runner} runs "${RUNNERS[runner].run}"${where} on every check: that runs code of the change, so CI installs the dependencies before the check (${RUNNERS[runner].install}), and a renamed test needs a record`;
-  });
+    return `tests-${runner} runs "${RUNNERS[runner].run}"${where} on every check: that runs code of the change, so CI installs the dependencies first (${plan.advice[runner]}); a test moved or renamed with the same body passes, any other test that goes needs a record`;
+  }), ...(places.length > 0 ? [options.github ? LISTED_BY_WORKFLOW : LISTED_BY_HAND] : [])];
 }
 
 // NB-47: what the existing CODEOWNERS misses, in the words of a person who has to add it.
@@ -312,7 +328,7 @@ export function runInit(io, options = {}) {
   const found = owners ? codeownersInTree(root) : null;
   const attributes = owners ? readOptional(root, ATTRIBUTES_FILE) : undefined;
   const tracked = trackedPaths(root);
-  const tests = testGlobs(tracked);
+  const tests = testGlobs(tracked, { pythonFiles: pythonFilesOf((path) => readOptional(root, path)) });
   // NB-53: the configurations of the tools, by path, then the optional globs.
   const detectedTools = detectJudge(root, tracked);
   const made = options.github ? madeMakefiles(root, tracked).filter(({ path }) => !detectedTools.paths.some((entry) => entry.path === path)) : [];
@@ -329,6 +345,7 @@ export function runInit(io, options = {}) {
   const guard = tracked.includes(GUARD_FILE);
   const branch = options.github ? defaultBranch(root) : null;
   const runners = runnerPlaces(root, tracked);
+  const plan = options['tests-by-name'] ? installPlan(root, tracked, runners) : null;
   const typescript = hasTypeScript(tracked);
   const python = hasPython(tracked);
   const base = starterConfig(tests, { typescript, python, typeTests: typeTestGlobs(tracked) });
@@ -350,7 +367,7 @@ export function runInit(io, options = {}) {
     [APPROVERS_FILE]: approversText(logins),
     [SIGNERS_FILE]: signed ? signersText(signerEmail(root), key) : '',
     [CODEOWNERS_FILE]: codeownersText(logins, starter.judge, { guard, packageJson: !options['no-package-json-owner'] }),
-    [WORKFLOW_FILE]: options.github ? workflowText(branch.name) : '',
+    [WORKFLOW_FILE]: options.github ? workflowText(branch.name, plan) : '',
   };
   const extra = attributes === null ? [[ATTRIBUTES_FILE, attributesText()]] : [];
   writeAll(root, [...planned.map((file) => [file, texts[file]]), ...extra]);
@@ -361,7 +378,7 @@ export function runInit(io, options = {}) {
     `wrote ${listOf(planned)}`, '', ...values, '', ...(tests.length === 0 ? [ABOUT_THREE] : [aboutLine(typescript, python), ...languageLines(tracked)]), ABOUT_TEXT,
     ...(tests.length > 0 ? [] : [NO_TESTS]),
     ...judgeLines(detected),
-    ...byNameLines(runners, options),
+    ...byNameLines(runners, options, plan),
     ...(signed ? signedLines(signerEmail(root), key.given) : [review ? who : RECORD_LINE]),
     ...(review && logins.length === 1 ? [oneApprover(logins[0])] : []),
     ...(!review && options.github && found === null ? [`the lines of ${CODEOWNERS_FILE} have no owner yet: mode record needs one in CI, add a login at the end of each line`] : []),

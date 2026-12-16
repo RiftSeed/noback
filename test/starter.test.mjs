@@ -56,7 +56,8 @@ test('NB-54 init: on test files only, focused-tests counts a test marked only an
   assert.deepEqual([ratchets['focused-tests'].type, ratchets['focused-tests'].better, ratchets.assertions.type, ratchets.assertions.better], ['counts', 'lower', 'counts', 'higher']);
   const globs = ratchets.assertions.match.in.filter((glob) => !glob.startsWith('!'));
   // NB-156: with a test file, each extension of JavaScript or TypeScript present has every default place.
-  assert.deepEqual(globs, ['**/*.test.ts', '**/*.spec.ts', '**/test/**/*.ts', '**/tests/**/*.ts', '**/__tests__/**', '**/test_*.py', '**/*_test.go', 'tests/**/*.rs'], 'the globs that reach a tracked file, and the default places of the extensions present');
+  // NB-234: Round 14, track R: beside test_*.py, the other name pytest collects by default, *_test.py.
+  assert.deepEqual(globs, ['**/*.test.ts', '**/*.spec.ts', '**/test/**/*.ts', '**/tests/**/*.ts', '**/__tests__/**', '**/test_*.py', '**/*_test.py', '**/*_test.go', 'tests/**/*.rs'], 'the globs that reach a tracked file, and the default places of the extensions present');
   assert.deepEqual(ratchets['focused-tests'].match.in, ratchets.assertions.match.in);
   const lock = lockOf(repo);
   assert.deepEqual(lock['focused-tests'], { 'src/app.test.ts': 3 });
@@ -139,7 +140,7 @@ test('NB-54 init: with no test file the two are not written, and the output says
   const { status, stdout } = cli(repo, ['init']);
   assert.equal(status, 0, stdout);
   assert.deepEqual(Object.keys(read(repo, 'noback.json').ratchets), ['suppressions', 'skipped-tests', 'tests']);
-  assert.match(stdout, /^no test file found \(\*\.test\.\*, \*\.spec\.\*, __tests__, test_\*\.py, \*_test\.go, tests\/\*\*\/\*\.rs\): focused-tests and assertions are not written$/m);
+  assert.match(stdout, /^no test file found \(\*\.test\.\*, \*\.spec\.\*, __tests__, test_\*\.py, \*_test\.py, \*_test\.go, tests\/\*\*\/\*\.rs\): focused-tests and assertions are not written$/m);
 });
 
 test('NB-14 init: a suppression marker counts in a comment, not in a plain string', () => {

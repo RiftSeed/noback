@@ -16,7 +16,11 @@ const GAP = '   ';
 export const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
 
 // NB-50
-export const moveText = (move, escape) => `moved: ${move.count} from ${escape(move.from)} to ${escape(move.to)}`;
+// NB-222, NB-224: a test held by name that moved is named by its old id and its new one.
+const TEST_MOVE = { 'same-body': 'moved, same body', 'table-row': 'moved, a row of a table' };
+export const moveText = (move, escape) => (Object.hasOwn(TEST_MOVE, move.kind ?? '')
+  ? `${TEST_MOVE[move.kind]}: ${escape(move.from)} → ${escape(move.to)}`
+  : `moved: ${move.count} from ${escape(move.from)} to ${escape(move.to)}`);
 // NB-166, NB-169: a rise excused by what the file is: a build constraint a test step passes, a generated file.
 export const excusedText = (item, escape) => `${escape(item.file)}: ${escape(item.reason)}`;
 
@@ -274,8 +278,18 @@ function reviewLines(approval) {
 }
 
 // NB-74: what a narrow suppression settled by the approval accepted, and the lines it added.
-const settledHead = (item) => `${esc(item.ratchet)}: ${stepOf(item, esc)}, narrow suppressions only, no record`;
-const settledLines = (item, pad) => item.lines.map((line) => `${pad}${esc(line.file)}${line.line === null ? '' : `:${line.line}`}${GAP}${esc(line.text)}`);
+// NB-191: what the change claims for itself, and a judge file, say what the approver is asked to confirm.
+const settledHead = (item) => (item.ratchet === null ? `${esc(item.key)}, no record` : `${esc(item.ratchet)}: ${stepOf(item, esc)}, ${item.asks ? 'what the change says of its own files' : 'narrow suppressions only'}, no record`);
+const settledLines = (item, pad) => [
+  ...(item.asks ?? []).map((ask) => `${pad}the approver confirms: ${esc(ask)}`),
+  ...item.lines.map((line) => `${pad}${esc(line.file)}${line.line === null ? '' : `:${line.line}`}${GAP}${esc(line.text)}`),
+];
+// The rule a settled loosening went by: a narrow suppression (NB-74), or what the change says of itself (NB-190).
+const settledBy = (result, loosening) => {
+  const item = (result.settled ?? []).find((entry) => entry.id === `settled:${loosening.key.startsWith('lock:') ? loosening.key.slice('lock:'.length) : loosening.key}`);
+  return item?.asks === undefined ? 'NB-74' : 'NB-190';
+};
+const settledLabel = (item) => (item.asks ? 'to confirm in this change' : 'narrow suppression in this change');
 
 function pendingBlock(result, color) {
   const { approval, waiting } = result;
@@ -348,7 +362,7 @@ export function renderHuman(result, { color }) {
   const width = Math.max(0, ...passing.map((ratchet) => esc(ratchet.name).length));
   const holding = [
     ...result.loosenings.filter((l) => l.covered)
-      .map((l) => (l.settled ? `${good(color)} loosening ${esc(l.key)} settled by the approval of the pull request (NB-74)` : `${good(color)} loosening ${esc(l.key)} covered by ${l.records.map(esc).join(', then ')}`)),
+      .map((l) => (l.settled ? `${good(color)} loosening ${esc(l.key)} settled by the approval of the pull request (${settledBy(result, l)})` : `${good(color)} loosening ${esc(l.key)} covered by ${l.records.map(esc).join(', then ')}`)),
     ...passing.map((ratchet) => `${good(color)} ${esc(ratchet.name).padEnd(width)}${GAP}${passDetail(ratchet, esc(command))}`),
   ];
   const idle = result.ratchets.flatMap((ratchet) => ratchet.idle_globs.map((glob) => `note  ${esc(ratchet.name)}: the glob "${esc(glob)}" reaches no tracked file now`));
@@ -369,7 +383,7 @@ export function renderHuman(result, { color }) {
   const decisions = [
     ...result.decisions.map((item) => `decision in this change: ${decisionText(item, esc)}`),
     // NB-74: shown whether or not the approval is there yet: it is what the approver accepts.
-    ...(result.settled ?? []).flatMap((item) => [`narrow suppression in this change, settled by the approval of the pull request: ${settledHead(item)}`, ...settledLines(item, '    ')]),
+    ...(result.settled ?? []).flatMap((item) => [`${settledLabel(item)}, settled by the approval of the pull request: ${settledHead(item)}`, ...settledLines(item, '    ')]),
   ];
   // NB-40: a deviation with an end date is a deadline, so it is shown until it lapses.
   const dated = result.deviations.filter((item) => item.until !== null && item.until !== undefined)

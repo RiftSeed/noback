@@ -3,7 +3,7 @@
 // change adds repeats from the file git finds it was copied from is not counted (NB-170).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cli, commitAll, git, makeRepo, write } from './helpers.mjs';
+import { approvedBy, cli, commitAll, git, makeRepo, write } from './helpers.mjs';
 
 const BODY = Array.from({ length: 30 }, (_, index) => `export const step${index} = (value: number) => value * ${index + 2} + ${index}\n`).join('');
 const ADAPTER = `// eslint-disable-next-line\nimport { readFileSync } from 'node:fs'\n${BODY}// @ts-ignore\nexport const read = (path) => readFileSync(path, 'utf8')\n`;
@@ -20,24 +20,30 @@ function adopted() {
   commitAll(repo, 'noback');
   return repo;
 }
-function changed(repo, edits) {
+function changed(repo, edits, approver) {
   git(repo, 'checkout', '-q', '-B', 'change', 'main');
   for (const [path, text] of Object.entries(edits)) write(repo, path, text);
   commitAll(repo, 'change');
   cli(repo, ['tighten', '--base', 'main']);
   git(repo, 'add', '-A');
   git(repo, 'commit', '-q', '--allow-empty', '-m', 'lock');
-  const run = cli(repo, ['check', '--base', 'main', '--tight'], { env: { CI: 'true', GITHUB_EVENT_NAME: 'pull_request' } });
+  const approvals = approver === undefined ? [] : ['--approvals', approvedBy(repo, approver)];
+  const run = cli(repo, ['check', '--base', 'main', '--tight', ...approvals], { env: { CI: 'true', GITHUB_EVENT_NAME: 'pull_request' } });
   git(repo, 'checkout', '-q', 'main');
   return run;
 }
 
+// Round 14, track O (NB-190): the copy is written by the change, so the approval of the pull request settles it.
 test('NB-170 check: a file added as a copy of a file that stays brings the suppressions and skips of its source with a note', () => {
   const repo = adopted();
-  const copied = changed(repo, { 'adapters/bun/src/adapter.ts': ADAPTER.replace('step0', 'first'), 'adapters/bun/src/adapter.test.ts': SPEC });
+  const files = { 'adapters/bun/src/adapter.ts': ADAPTER.replace('step0', 'first'), 'adapters/bun/src/adapter.test.ts': SPEC };
+  const waiting = changed(repo, files);
+  assert.equal(waiting.status, 1, waiting.stdout);
+  assert.match(waiting.stdout, /the approver confirms: the change says these files are copies of files that stay: adapters\/bun\/src\/adapter\.ts of src\/adapter\/node\/adapter\.ts \(2 suppressions\)/);
+  const copied = changed(repo, files, 'owner');
   assert.equal(copied.status, 0, copied.stdout);
-  assert.match(copied.stdout, /suppressions: adapters\/bun\/src\/adapter\.ts: copied from src\/adapter\/node\/adapter\.ts, 2 found there too, not counted/);
-  assert.match(copied.stdout, /skipped-tests: adapters\/bun\/src\/adapter\.test\.ts: copied from src\/adapter\/node\/adapter\.test\.ts/);
+  assert.match(copied.stdout, /suppressions: .*what the change says of its own files/);
+  assert.match(copied.stdout, /the change says these files are copies of files that stay: adapters\/bun\/src\/adapter\.test\.ts of src\/adapter\/node\/adapter\.test\.ts \(1 skipped-test\)/);
 });
 
 test('NB-170 attack: a line a copy adds beyond its source counts, and a new file that is no copy counts whole', () => {

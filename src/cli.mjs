@@ -6,6 +6,7 @@ import { escapeText } from './escape.mjs';
 import { fail } from './errors.mjs';
 import { forgetFileDigests } from './digest.mjs';
 import { forgetTracked } from './moved.mjs';
+import { forgetListings, runListTests } from './listings.mjs';
 import { VERSION } from './version.mjs';
 
 const OPTIONS = {
@@ -29,19 +30,22 @@ const OPTIONS = {
   'tests-by-name': { type: 'boolean' },
   resolve: { type: 'boolean' },
   'no-package-json-owner': { type: 'boolean' },
+  listings: { type: 'string' },
+  out: { type: 'string' },
   help: { type: 'boolean', short: 'h' },
   version: { type: 'boolean', short: 'v' },
 };
 
 const ALLOWED = {
-  check: ['base', 'no-base', 'report', 'json', 'tight', 'approvals', 'event'],
+  check: ['base', 'no-base', 'report', 'json', 'tight', 'approvals', 'event', 'listings'],
   tighten: ['base'],
   init: ['approver', 'record', 'signed', 'key', 'github', 'tests-by-name', 'no-package-json-owner'],
   deviate: ['base', 'why', 'until', 'refs', 'sign', 'key', 'judge'],
   'merge-lock': ['resolve'],
+  'list-tests': ['base', 'out'],
 };
 
-const MAX_POSITIONALS = { check: 0, tighten: 0, init: 0, deviate: Infinity, 'merge-lock': 3 };
+const MAX_POSITIONALS = { check: 0, tighten: 0, init: 0, deviate: Infinity, 'merge-lock': 3, 'list-tests': 0 };
 
 // NB-40
 const USAGE = `noback: what got better does not go back
@@ -62,16 +66,20 @@ The rules are in noback.json, the values they are held to in noback.lock.json.
       listed in .noback/allowed_signers; on a noback.json not yet committed, or in
       mode record, it moves that file to mode signed
   noback check [--base <ref> | --no-base] [--tight] [--report <file>] [--json]
-               [--approvals <file>] [--event <name>]
+               [--approvals <file>] [--event <name>] [--listings <file>]
       measure every ratchet and compare it with the lock;
       with --base, the rules and the lock are read from that commit (use it in CI);
       with --tight, a lock that is behind what is measured fails too;
       in mode review, --approvals is the file of reviews the action writes,
-      and --event the event of the run (default: GITHUB_EVENT_NAME)
+      and --event the event of the run (default: GITHUB_EVENT_NAME);
+      --listings reads the tests held by name from the file of list-tests
   noback tighten [--base <ref>]
       move the lock to what is measured now, when that is better; in mode review it
       also takes in narrow suppressions, which the approval of the pull request then
-      settles; it loosens nothing else; files git does not track are not measured;
+      settles, and so does what the change says of its own files (a new generated
+      file, a copy, a checker raised); a line moved between files, or a rise a file
+      generated at the base explains, is taken with a note; it loosens nothing else;
+      files git does not track are not measured;
       with --base, a line moved between files is read against the commit where
       the branch left that ref, so a move already committed is settled too
   noback deviate <ratchet> --why <text> [--until YYYY-MM-DD] [--refs a,b]
@@ -86,6 +94,9 @@ The rules are in noback.json, the values they are held to in noback.lock.json.
       records of this branch again against the lock of the base; stages the result
   noback merge-lock <ancestor> <ours> <theirs>
       the same as a git merge driver (%O %A %B): it settles a ratchet only one side moved
+  noback list-tests --out <file> [--base <ref>]
+      run the commands that list the tests held by name, of the base and of the
+      change, and write what each printed, for a check in another job (--listings)
   noback --version
       print the version
 
@@ -118,6 +129,7 @@ function checkOptions(command, values, positionals) {
 function dispatch(argv, io) {
   forgetTracked();
   forgetFileDigests();
+  forgetListings();
   const { values, positionals } = parse(argv);
   if (values.version) {
     io.out(`${VERSION}\n`);
@@ -135,6 +147,7 @@ function dispatch(argv, io) {
   if (command === 'tighten') return runTighten(io, values);
   if (command === 'deviate') return runDeviate(io, rest, values);
   if (command === 'merge-lock') return runMergeLock(io, rest, values);
+  if (command === 'list-tests') return runListTests(io, values);
   return runInit(io, values);
 }
 

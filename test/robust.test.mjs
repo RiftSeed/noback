@@ -136,13 +136,24 @@ test('NB-91 moves: a test moved out of a describe, with new indentation, spacing
 
 test('NB-91 moves: by the line alone only where the line stood once where it left and once where it arrived', () => {
   // Twice in the file it left: the line alone does not say which one moved, so the neighbour decides.
+  // Round 14, track Q (NB-225), 16 Dec 2026: an assertion in a one-line test is read as the statement it
+  // starts in the block, with the closing brackets as its neighbour, as a formatter would wrap it. So the
+  // one-line form below is now the same finding as the wrapped one, a move by line and neighbour; before,
+  // it asserted a stop. The line twice with different neighbours, written out on lines, still stops.
   const twice = assertionsRepo({ 'test/a.test.ts': "it('x', () => { expect(f()).toBe(1) })\nit('y', () => { expect(f()).toBe(1) })\nit('z', () => {\n  expect(z()).toBe(1)\n})\n" });
   const fromTwice = moveAndSettle(twice, {
     'test/a.test.ts': "it('x', () => { expect(f()).toBe(1) })\nit('z', () => {\n  expect(z()).toBe(1)\n})\n",
     'test/b.test.ts': "it('w', () => { expect(f()).toBe(1) })\n",
   });
-  assert.equal(fromTwice.tightened.status, 1, fromTwice.tightened.stdout);
-  assert.equal(fromTwice.last.status, 1, fromTwice.last.stdout);
+  assert.equal(fromTwice.tightened.status, 0, fromTwice.tightened.stdout);
+  assert.equal(fromTwice.last.status, 0, fromTwice.last.stdout);
+  const twiceOnLines = assertionsRepo({ 'test/a.test.ts': "it('x', () => {\n  expect(f()).toBe(1)\n  expect(x()).toBe(1)\n})\nit('y', () => {\n  expect(f()).toBe(1)\n  expect(y()).toBe(1)\n})\n" });
+  const fromTwiceOnLines = moveAndSettle(twiceOnLines, {
+    'test/a.test.ts': "it('x', () => {\n  expect(f()).toBe(1)\n  expect(x()).toBe(1)\n})\nit('y', () => {\n  expect(y()).toBe(1)\n})\n",
+    'test/b.test.ts': "it('w', () => {\n  expect(f()).toBe(1)\n  expect(w()).toBe(1)\n})\n",
+  });
+  assert.equal(fromTwiceOnLines.tightened.status, 1, fromTwiceOnLines.tightened.stdout);
+  assert.equal(fromTwiceOnLines.last.status, 1, fromTwiceOnLines.last.stdout);
   // Already in the file it reached: its neighbour changed there, and a different assertion was added.
   const there = assertionsRepo({
     'test/a.test.ts': "it('a', () => {\n  expect(shared()).toBe(1)\n  expect(a()).toBe(1)\n})\n",
@@ -232,11 +243,13 @@ test('NB-95 tighten: a warning when files git does not track reach the globs of 
   assert.doesNotMatch(cli(repo, ['tighten']).stdout, /warning/);
 });
 
+// Round 14, track O (NB-190): the help names what the change says of its own files beside narrow suppressions.
 test('NB-40 messages: --help says tighten raises the lock only for narrow suppressions in mode review, and never loosens anything else', () => {
   const { stdout } = cli(tmp(), ['--help']);
   const block = stdout.slice(stdout.indexOf('  noback tighten'), stdout.indexOf('  noback deviate <ratchet>'));
   assert.doesNotMatch(block, /it never loosens;/);
-  assert.match(block, /in mode review it\s+also takes in narrow suppressions, which the approval of the pull request then\s+settles; it loosens nothing else/);
+  assert.match(block, /in mode review it\s+also takes in narrow suppressions, which the approval of the pull request then\s+settles, and so does what the change says of its own files/);
+  assert.match(block, /it loosens nothing else/);
   assert.match(stdout, /noback init --signed --key <public key>/);
 });
 

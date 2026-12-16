@@ -6,7 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { cli, commitAll, git, makeRepo, write } from './helpers.mjs';
+import { approvedBy, cli, commitAll, git, makeRepo, write } from './helpers.mjs';
 
 const read = (repo, path) => readFileSync(join(repo, path), 'utf8');
 const EXAMPLES = 'import attrs\n\n\na: list[int] = attrs.field(factory=list)  # pyright: ignore[reportUnknownVariableType]\nb: int = "x"  # type: ignore[assignment]\nc = attrs.make_class("C", [])  # type: ignore\nd = 1  # noqa: E501\n';
@@ -37,14 +37,15 @@ test('NB-172 check: a coded ignore added to a type test passes, one removed stop
   const repo = makeRepo(PROJECT);
   assert.equal(cli(repo, ['init', '--approver', 'owner']).status, 0);
   commitAll(repo, 'noback');
-  const changed = (edits) => {
+  const changed = (edits, approver) => {
     git(repo, 'checkout', '-q', '-B', 'change', 'main');
     for (const [path, text] of Object.entries(edits)) write(repo, path, text);
     commitAll(repo, 'change');
     cli(repo, ['tighten', '--base', 'main']);
     git(repo, 'add', '-A');
     git(repo, 'commit', '-q', '--allow-empty', '-m', 'lock');
-    const run = cli(repo, ['check', '--base', 'main', '--tight'], { env: { CI: 'true', GITHUB_EVENT_NAME: 'push' } });
+    const approvals = approver === undefined ? [] : ['--approvals', approvedBy(repo, approver)];
+    const run = cli(repo, ['check', '--base', 'main', '--tight', ...approvals], { env: { CI: 'true', GITHUB_EVENT_NAME: 'push' } });
     git(repo, 'checkout', '-q', 'main');
     return run;
   };
@@ -72,25 +73,30 @@ const PYTHON = {
 };
 const TYPING_TEST = 'from shop import total\n\nnone_var: None = total  # type: ignore[assignment]\nother: str = total(1, 2)  # type: ignore[assignment]\n';
 const CHECKED = PYTHON['noxfile.py'].replace('session.run("mypy", "shop")', 'session.run("mypy", "shop")\n    session.run("mypy", "--warn-unused-ignores", "shop/tests/typing")');
+// Round 14, track O (NB-190): the folder is new in the change, so the approval of the pull request settles it.
 test('NB-185 check: coded type ignores in a new type-test folder under the tests pass with a note when mypy runs there with --warn-unused-ignores or --strict; without it, in product code, or bare, they stop', () => {
   const repo = makeRepo(PYTHON);
   assert.equal(cli(repo, ['init', '--approver', 'owner']).status, 0);
   commitAll(repo, 'noback');
-  const changed = (edits) => {
+  const changed = (edits, approver) => {
     git(repo, 'checkout', '-q', '-B', 'change', 'main');
     for (const [path, text] of Object.entries(edits)) write(repo, path, text);
     commitAll(repo, 'change');
     cli(repo, ['tighten', '--base', 'main']);
     git(repo, 'add', '-A');
     git(repo, 'commit', '-q', '--allow-empty', '-m', 'lock');
-    const run = cli(repo, ['check', '--base', 'main', '--tight'], { env: { CI: 'true', GITHUB_EVENT_NAME: 'push' } });
+    const approvals = approver === undefined ? [] : ['--approvals', approvedBy(repo, approver)];
+    const run = cli(repo, ['check', '--base', 'main', '--tight', ...approvals], { env: { CI: 'true', GITHUB_EVENT_NAME: 'push' } });
     git(repo, 'checkout', '-q', 'main');
     return run;
   };
-  const checked = changed({ 'shop/tests/typing/test_protocol.py': TYPING_TEST, 'noxfile.py': CHECKED });
+  const waiting = changed({ 'shop/tests/typing/test_protocol.py': TYPING_TEST, 'noxfile.py': CHECKED });
+  assert.equal(waiting.status, 1, waiting.stdout);
+  assert.match(waiting.stdout, /the approver confirms: the change says these files are type tests that mypy checks for unused ignores: shop\/tests\/typing\/test_protocol\.py \(2 suppressions\)/);
+  const checked = changed({ 'shop/tests/typing/test_protocol.py': TYPING_TEST, 'noxfile.py': CHECKED }, 'owner');
   assert.equal(checked.status, 0, checked.stdout);
-  assert.match(checked.stdout, /2 coded type ignores in a type test that mypy checks with --warn-unused-ignores/);
-  const strict = changed({ 'shop/tests/typing/test_protocol.py': TYPING_TEST, 'pyproject.toml': `${PYTHON['pyproject.toml']}\n[tool.mypy]\nstrict = true\n` });
+  assert.match(checked.stdout, /approved by @owner/);
+  const strict = changed({ 'shop/tests/typing/test_protocol.py': TYPING_TEST, 'pyproject.toml': `${PYTHON['pyproject.toml']}\n[tool.mypy]\nstrict = true\n` }, 'owner');
   assert.equal(strict.status, 0, strict.stdout);
   for (const [what, edits] of [
     ['no flag', { 'shop/tests/typing/test_protocol.py': TYPING_TEST }],

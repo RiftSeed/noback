@@ -77,9 +77,44 @@ test('NB-47 init: --github writes the workflow, and the next steps name the bran
 
 test('NB-47 init: the push branch of the workflow is the branch init runs on', () => {
   const repo = makeRepo({ 'src/a.js': 'x\n' });
-  git(repo, 'checkout', '-q', '-b', 'trunk');
+  // NB-215: with a branch named main, main is taken; the branch is renamed so that none is left.
+  git(repo, 'branch', '-q', '-m', 'trunk');
   assert.equal(cli(repo, ['init', '--github']).status, 0);
   assert.match(read(repo, '.github/workflows/noback.yml'), /^ {2}push:\n {4}branches: \[trunk\]$/m);
+});
+
+// Round 14, track Q. 16 Dec 2026, a fresh evaluator: "init run on a non-default branch writes
+// `push: branches: [<that branch>]`. It warns, but the file is still wrong."
+test('NB-215 init: without origin/HEAD the push branch is main or master where one exists, here or on origin, and only then the branch checked out, with the warning', () => {
+  const pushed = (repo) => /^ {2}push:\n {4}branches: \[([^\]]*)\]$/m.exec(read(repo, '.github/workflows/noback.yml'))[1];
+  const onFeature = makeRepo({ 'src/a.js': 'x\n' });
+  git(onFeature, 'checkout', '-q', '-b', 'feature');
+  const taken = cli(onFeature, ['init', '--github']);
+  assert.equal(taken.status, 0, taken.stderr);
+  assert.equal(pushed(onFeature), 'main');
+  assert.doesNotMatch(taken.stdout, /origin\/HEAD is not set/);
+  const master = makeRepo({ 'src/a.js': 'x\n' });
+  git(master, 'branch', '-q', '-m', 'master');
+  git(master, 'checkout', '-q', '-b', 'feature');
+  assert.equal(cli(master, ['init', '--github']).status, 0);
+  assert.equal(pushed(master), 'master');
+  // Only a branch of origin named main: a clone that never checked it out.
+  const clone = makeRepo({ 'src/a.js': 'x\n' });
+  git(clone, 'branch', '-q', '-m', 'work');
+  git(clone, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+  assert.equal(cli(clone, ['init', '--github']).status, 0);
+  assert.equal(pushed(clone), 'main');
+  // origin/HEAD comes first, whatever names exist.
+  const named = makeRepo({ 'src/a.js': 'x\n' });
+  git(named, 'update-ref', 'refs/remotes/origin/trunk', 'HEAD');
+  git(named, 'symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/trunk');
+  assert.equal(cli(named, ['init', '--github']).status, 0);
+  assert.equal(pushed(named), 'trunk');
+  const none = makeRepo({ 'src/a.js': 'x\n' });
+  git(none, 'branch', '-q', '-m', 'work');
+  const warned = cli(none, ['init', '--github']);
+  assert.equal(pushed(none), 'work');
+  assert.match(warned.stdout, /^warning: origin\/HEAD is not set, so the workflow checks the pushes to "work", the branch checked out/m);
 });
 
 test('NB-47 init: it refuses to overwrite any file it would write, and then writes none', () => {

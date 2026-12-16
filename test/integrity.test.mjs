@@ -268,7 +268,8 @@ test('NB-25 annotations: a ratchet that slipped on a file is annotated on that f
 
 test('NB-47 init: without origin/HEAD the push branch of the workflow is the branch checked out, and init says so', () => {
   const repo = source();
-  git(repo, 'checkout', '-q', '-b', 'trunk');
+  // NB-215: with a branch named main, main is taken; the branch is renamed so that none is left.
+  git(repo, 'branch', '-q', '-m', 'trunk');
   const { stdout } = cli(repo, ['init', '--github']);
   assert.match(read(repo, '.github/workflows/noback.yml'), /^ {2}push:\n {4}branches: \[trunk\]$/m);
   assert.match(stdout, /^warning: origin\/HEAD is not set, so the workflow checks the pushes to "trunk", the branch checked out; if the default branch is another, change it in \.github\/workflows\/noback\.yml \(git remote set-head origin --auto sets origin\/HEAD\)$/m);
