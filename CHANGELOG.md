@@ -68,6 +68,7 @@ A person approves every step back, by default where the configuration asks for i
 - With pytest found, `init` writes optional judge globs for `conftest.py` (judged whole), `pytest.ini`, `.pytest.ini`, the files of coverage.py, mypy, ruff, pyright and flake8, and the test sections of `setup.cfg`, `tox.ini` and `pyproject.toml`. pytest `markers` that only adds markers passes with a note. mocha, karma, Playwright, c8 and nyc are known tools (NB-102 to NB-104).
 - The listing of pytest clears `addopts` (`-o addopts=""`), so a `-q` or `-v` in the configuration no longer breaks `init --tests-by-name`; `pytest-collect` names that cause when it reads a count per file or the verbose tree. The Jest listing passes `--passWithNoTests`, and `vitest-list` and `jest-json` skip what a configuration prints before the JSON (NB-105).
 - Attack corpora for pytest, Jest and Go beside the Vitest one, each verdict of ATTACKS.md asserted by a test; the figures of the README are checked against the replay, the field trial and ATTACKS.md (NB-106, NB-107).
+- Configuration edits that move nothing pass with a note: tox launched through `uv run` or by factor, a tox environment that changes only its Python or runner, test environments renamed with the same commands, paths that follow a folder renamed in git, settings that only add checks, and matrix versions moved with the support floor (NB-140 to NB-146).
 - Requirements NB-42 to NB-48, NB-50 to NB-65, NB-70 to NB-87, NB-90 to NB-97 and NB-100 to NB-107.
 
 ## 0.1.0

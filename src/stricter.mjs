@@ -8,6 +8,8 @@
 // JavaScript or TypeScript configuration stay a loosening, judged by the digest as before.
 import { posix } from 'node:path';
 import { parseIni, parseJsonc, parseToml } from './configdata.mjs';
+import { mapList, mapTable, NO_RENAMES } from './renames.mjs';
+import { isEnvSection, toxSections } from './tox.mjs';
 import { scriptTokens } from './comments.mjs';
 import { judgedPart } from './sections.mjs';
 import { readYaml } from './yaml.mjs';
@@ -96,6 +98,21 @@ const TS_RULES = {
   allowUnusedLabels: TS_TRISTATE,
 };
 
+// NB-144: the version a type checker or linter targets, raised to at most the floor of requires-python
+// (or python_requires) of the same file in the change: the versions below it are no longer supported.
+const versionNumbers = (value) => {
+  const found = /^(?:py)?(\d+)\.?(\d+)?$/.exec(String(value).trim().replace(/^py(\d)(\d+)$/, 'py$1.$2'));
+  return found === null ? unknown() : [Number(found[1]), Number(found[2] ?? 0)];
+};
+const versionAbove = (a, b) => a[0] !== b[0] ? a[0] > b[0] : a[1] > b[1];
+const TARGET = {
+  kind: 'custom',
+  check: (before, after, context = {}) => {
+    if (before === undefined || after === undefined || context.floor?.after == null) return false;
+    const [from, to] = [versionNumbers(before), versionNumbers(after)];
+    return versionAbove(to, from) && !versionAbove(to, context.floor.after);
+  },
+};
 // mypy, its global section and its overrides.
 const MYPY_FAMILY = ['warn_unused_configs', 'disallow_any_generics', 'disallow_subclassing_any', 'disallow_untyped_calls', 'disallow_untyped_defs', 'disallow_incomplete_defs', 'check_untyped_defs', 'disallow_untyped_decorators', 'warn_redundant_casts', 'warn_unused_ignores', 'warn_return_any', 'no_implicit_reexport', 'strict_equality', 'strict_concatenate', 'extra_checks'];
 const MYPY_ON = ['strict', 'disallow_any_unimported', 'disallow_any_expr', 'disallow_any_decorated', 'disallow_any_explicit', 'warn_unreachable', 'local_partial_types', 'strict_bytes', 'warn_incomplete_stub'];
@@ -108,13 +125,14 @@ const MYPY_RULES = {
   implicit_reexport: ordered((value) => (asBool(value) ? 0 : 1), FAMILY, 0, 1),
   enable_error_code: grows(), disable_error_code: shrinks(),
   follow_imports: level(['skip', 'silent', 'normal', 'error'], 'normal'),
+  files: grows(null), exclude: shrinks(), python_version: TARGET,
 };
 
 // ruff, written at the top of its table or under `lint`.
 const RUFF_RULES = {
   select: grows(null), 'extend-select': grows(), ignore: shrinks(), 'extend-ignore': shrinks(),
   exclude: shrinks(null), 'extend-exclude': shrinks(), 'line-length': lower(88), 'mccabe.max-complexity': lower(10),
-  fixable: NEUTRAL, unfixable: NEUTRAL, 'extend-fixable': NEUTRAL, 'extend-unfixable': NEUTRAL,
+  fixable: NEUTRAL, unfixable: NEUTRAL, 'extend-fixable': NEUTRAL, 'extend-unfixable': NEUTRAL, 'target-version': TARGET,
 };
 const RUFF_PREFIXES = [['per-file-ignores.', shrinks()], ['extend-per-file-ignores.', shrinks()]];
 
@@ -124,11 +142,19 @@ const addoptsTokens = (value) => {
   const text = value === undefined ? '' : Array.isArray(value) ? value.join(' ') : typeof value === 'string' ? value : unknown();
   return text.replace(/-W\s+(\S+)/g, '-W $1').split(/\s+/).filter(Boolean).map((token) => token.replace(' ', ' '));
 };
+// NB-144: options that change how a run reports or imports, not which tests it collects or how a
+// failure counts. 16 Dec 2026, replay of round 10: `--import-mode=importlib` added needed a record. An
+// option that selects or skips tests (`-k`, `-m`, `--deselect`, `--ignore`, `-p no:...`) is not here.
+const NEUTRAL_ADDOPTS = [/^--import-mode=(?:prepend|append|importlib)$/, /^-r[a-zA-Z]+$/, /^--tb=\w+$/, /^--color=\w+$/, /^-v+$/, /^-q+$/, /^--showlocals$/, /^-l$/, /^--durations=\d+$/, /^--no-header$/];
+// What `strict = true` of pytest 9 turns on, written as options.
+const STRICT_FAMILY_OPTIONS = ['--strict-markers', '--strict-config', '--strict'];
+const isNeutralOption = (token) => NEUTRAL_ADDOPTS.some((pattern) => pattern.test(token));
 const ADDOPTS = {
   kind: 'custom',
-  check: (before, after) => {
+  check: (before, after, context = {}) => {
     const [was, now] = [addoptsTokens(before), addoptsTokens(after)];
-    return was.every((token) => now.includes(token)) && now.every((token) => was.includes(token) || STRICT_OPTIONS.includes(token));
+    const kept = (token) => now.includes(token) || isNeutralOption(token) || (context.strictAfter && STRICT_FAMILY_OPTIONS.includes(token));
+    return was.every(kept) && now.every((token) => was.includes(token) || STRICT_OPTIONS.includes(token) || isNeutralOption(token));
   },
 };
 // Later entries win. "error" put first, or an entry that ignored a warning taken out, is stricter.
@@ -147,10 +173,11 @@ const FILTERWARNINGS = {
 // though it loosens nothing. A marker added, every other kept as it was, passes; it selects no test.
 // Its value is read as the lines of filterwarnings are.
 const MARKERS = { kind: 'custom', check: (before, after) => warningLines(before).every((line) => warningLines(after).includes(line)) };
+// NB-144: `strict = true` (pytest 9) turns on the four strict options; testpaths may only grow.
 const PYTEST_RULES = {
-  xfail_strict: flagOn(false), strict: flagOn(false), strict_markers: flagOn(false), strict_config: flagOn(false),
-  strict_xfail: flagOn(false), strict_parametrization_ids: flagOn(false), addopts: ADDOPTS, filterwarnings: FILTERWARNINGS,
-  markers: MARKERS,
+  xfail_strict: flagOn(FAMILY), strict: flagOn(false), strict_markers: flagOn(FAMILY), strict_config: flagOn(FAMILY),
+  strict_xfail: flagOn(FAMILY), strict_parametrization_ids: flagOn(FAMILY), addopts: ADDOPTS, filterwarnings: FILTERWARNINGS,
+  markers: MARKERS, testpaths: grows(null),
 };
 
 // flake8 in an INI section. per-file-ignores is lines of "path: codes".
@@ -180,7 +207,7 @@ const FLAKE8_RULES = {
 const REPORT = level(['none', 'information', 'warning', 'error'], null, { true: 'error', false: 'none' });
 const PYRIGHT_RULES = {
   typeCheckingMode: level(['off', 'basic', 'standard', 'strict'], 'standard'),
-  strict: grows(), ignore: shrinks(), exclude: shrinks(null), enableTypeIgnoreComments: flagOff(true),
+  strict: grows(), ignore: shrinks(), exclude: shrinks(null), enableTypeIgnoreComments: flagOff(true), include: grows(null), pythonVersion: TARGET,
 };
 const PYRIGHT_PREFIXES = [['report', REPORT]];
 
@@ -189,6 +216,8 @@ const COVERAGE_RULES = {
   'report.fail_under': higher(0), 'run.omit': shrinks(), 'report.omit': shrinks(), 'report.exclude_also': shrinks(),
   'report.exclude_lines': shrinks(null), 'run.branch': flagOn(false),
 };
+// NB-144: `paths` maps the same files measured in two places to one name; it leaves no line unmeasured.
+const COVERAGE_PREFIXES = [['paths.', NEUTRAL]];
 
 const TOOLS = {
   ruff: { rules: RUFF_RULES, prefixes: RUFF_PREFIXES, alias: (key) => key.replace(/^lint\./, '') },
@@ -196,7 +225,7 @@ const TOOLS = {
   pytest: { rules: PYTEST_RULES, alias: (key) => key.replace(/^ini_options\./, '') },
   flake8: { rules: FLAKE8_RULES },
   pyright: { rules: PYRIGHT_RULES, prefixes: PYRIGHT_PREFIXES },
-  coverage: { rules: COVERAGE_RULES },
+  coverage: { rules: COVERAGE_RULES, prefixes: COVERAGE_PREFIXES },
   typescript: { rules: TS_RULES },
 };
 
@@ -224,10 +253,11 @@ const shown = (value) => {
 };
 
 // The notes for one scope, or null when a setting moved that is not known, or not the strict way.
-function compareScope(name, tool, before, after, { inherits = false, strict = null } = {}) {
+function compareScope(name, tool, before, after, { inherits = false, strict = null, floor = null } = {}) {
   const [was, now] = [flatten(before), flatten(after)];
   const context = {
     inherits,
+    floor,
     strictBefore: strict === null ? false : Boolean(was[strict] !== undefined && asBool(was[strict])),
     strictAfter: strict === null ? false : Boolean(now[strict] !== undefined && asBool(now[strict])),
   };
@@ -264,21 +294,118 @@ function compareOverrides(prefix, before = [], after = []) {
 
 const joinNotes = (parts) => (parts.some((part) => part === null) ? null : parts.flat());
 
-function tomlTool(name, before, after) {
-  const tool = TOOLS[name === 'pyright' ? 'pyright' : name];
-  if (name === 'mypy') {
-    const strip = (value) => Object.fromEntries(Object.entries(value ?? {}).filter(([key]) => key !== 'overrides'));
-    return joinNotes([compareScope('tool.mypy.', tool, strip(before), strip(after), { strict: 'strict' }), compareOverrides('tool.mypy.overrides', before?.overrides, after?.overrides)]);
-  }
-  return tool === undefined ? null : compareScope(`tool.${name}.`, tool, before, after);
+// NB-144: pytest reads `[tool.pytest.ini_options]` and, since pytest 9, `[tool.pytest]`: the options
+// of both are one scope. An option written in both is not read as data.
+function pytestScope(value) {
+  if (!isPlainObject(value)) return value;
+  const { ini_options: ini, ...rest } = value;
+  if (ini === undefined) return value;
+  if (!isPlainObject(ini) || Object.keys(ini).some((key) => Object.hasOwn(rest, key))) return unknown();
+  return { ...rest, ...ini };
 }
 
-function pyproject(before, after) {
+// NB-144: coverage's `exclude_lines` replaces the default patterns, `exclude_also` adds to them. A
+// switch from one to the other is read as the patterns in force: the defaults stand for the lines these
+// samples show, and must have been excluded at the base already; every pattern written after it must
+// have been there before.
+const DEFAULT_EXCLUDED = ['    x = 1  # pragma: no cover', '    ...', '    def f(self) -> int: ...'];
+function excludedPatterns(report) {
+  const lines = report?.exclude_lines;
+  const also = report?.exclude_also ?? [];
+  if ((lines !== undefined && !Array.isArray(lines)) || !Array.isArray(also)) return unknown();
+  return { written: [...(lines ?? []), ...also], defaults: lines === undefined };
+}
+function coverageExclusions(before, after) {
+  const [was, now] = [before?.report, after?.report];
+  if (deepEqual(was?.exclude_lines, now?.exclude_lines) && deepEqual(was?.exclude_also, now?.exclude_also)) return { before, after, notes: [] };
+  const [old, fresh] = [excludedPatterns(was), excludedPatterns(now)];
+  const patterns = old.written.map((text) => new RegExp(String(text)));
+  const defaultsKept = !fresh.defaults || old.defaults || DEFAULT_EXCLUDED.every((line) => patterns.some((pattern) => pattern.test(line)));
+  if (!defaultsKept || !fresh.written.every((text) => old.written.includes(text))) return { before, after, notes: [] };
+  const strip = (value) => (isPlainObject(value?.report) ? { ...value, report: Object.fromEntries(Object.entries(value.report).filter(([key]) => key !== 'exclude_lines' && key !== 'exclude_also')) } : value);
+  return { before: strip(before), after: strip(after), notes: [`tool.coverage.report exclusions ${old.written.length} → ${fresh.written.length} patterns, ${fresh.defaults ? 'the defaults kept' : 'no default added'}, none added`] };
+}
+
+// NB-144: the settings table of a ruff plugin whose rules the change selects, where the base selected
+// none of them, can only shape checks that did not run before.
+const RUFF_PLUGINS = {
+  'flake8-import-conventions': ['ICN'], 'flake8-quotes': ['Q'], 'flake8-tidy-imports': ['TID'], pydocstyle: ['D'], 'flake8-annotations': ['ANN'],
+  'flake8-pytest-style': ['PT'], 'pep8-naming': ['N'], 'flake8-builtins': ['A'], 'flake8-comprehensions': ['C4'], 'flake8-errmsg': ['EM'],
+  'flake8-unused-arguments': ['ARG'], 'flake8-self': ['SLF'], 'flake8-boolean-trap': ['FBT'], 'flake8-copyright': ['CPY'], 'flake8-bandit': ['S'],
+  'flake8-implicit-str-concat': ['ISC'], 'flake8-type-checking': ['TC', 'TCH'], 'flake8-gettext': ['INT'], pylint: ['PL'], mccabe: ['C90'],
+};
+const RUFF_DEFAULT = ['E4', 'E7', 'E9', 'F'];
+function ruffSelected(value) {
+  const lint = isPlainObject(value?.lint) ? value.lint : {};
+  const select = lint.select ?? value?.select ?? RUFF_DEFAULT;
+  const extend = [...(lint['extend-select'] ?? []), ...(value?.['extend-select'] ?? [])];
+  return Array.isArray(select) && Array.isArray(extend) ? [...select, ...extend].map(String) : unknown();
+}
+// A selector names a linter or rules of it: `I` is isort, not flake8-import-conventions (`ICN`); `C`
+// reaches `C4` and `C90`.
+const selects = (entries, code) => entries.some((entry) => entry === 'ALL' || entry.startsWith(code) || (code.startsWith(entry) && /^\d/.test(code.slice(entry.length))));
+function ruffPlugins(before, after) {
+  const [was, now] = [ruffSelected(before), ruffSelected(after)];
+  const notes = [];
+  const without = (table, name) => Object.fromEntries(Object.entries(table).filter(([key]) => key !== name));
+  const strip = (value, name) => {
+    if (!isPlainObject(value)) return value;
+    const out = without(value, name);
+    return isPlainObject(value.lint) ? { ...out, lint: without(value.lint, name) } : out;
+  };
+  let [left, right] = [before, after];
+  for (const [name, codes] of Object.entries(RUFF_PLUGINS)) {
+    const table = (value) => value?.lint?.[name] ?? value?.[name];
+    if (deepEqual(table(before), table(after))) continue;
+    if (codes.some((code) => selects(was, code)) || !codes.some((code) => selects(now, code))) continue;
+    [left, right] = [strip(left, name), strip(right, name)];
+    notes.push(`tool.ruff ${name} settings, for rules this change selects (${codes.join(', ')})`);
+  }
+  return { before: left, after: right, notes };
+}
+
+function tomlTool(name, before, after, context = {}) {
+  const tool = TOOLS[name === 'pyright' ? 'pyright' : name];
+  const options = { floor: context.floor ?? null };
+  if (name === 'mypy') {
+    const strip = (value) => Object.fromEntries(Object.entries(value ?? {}).filter(([key]) => key !== 'overrides'));
+    return joinNotes([compareScope('tool.mypy.', tool, strip(before), strip(after), { ...options, strict: 'strict' }), compareOverrides('tool.mypy.overrides', before?.overrides, after?.overrides)]);
+  }
+  if (name === 'pytest') {
+    // Both sides written under ini_options keep their names; a move between the two forms is merged.
+    const onlyIni = (value) => !isPlainObject(value) || Object.keys(value).every((key) => key === 'ini_options');
+    if (onlyIni(before) && onlyIni(after)) return compareScope('tool.pytest.', tool, before, after, { ...options, strict: 'ini_options.strict' });
+    return compareScope('tool.pytest.', tool, pytestScope(before), pytestScope(after), { ...options, strict: 'strict' });
+  }
+  if (name === 'coverage' || name === 'ruff') {
+    const found = name === 'coverage' ? coverageExclusions(before, after) : ruffPlugins(before, after);
+    const notes = compareScope(`tool.${name}.`, tool, found.before, found.after, options);
+    return notes === null ? null : [...found.notes, ...notes];
+  }
+  return tool === undefined ? null : compareScope(`tool.${name}.`, tool, before, after, options);
+}
+
+// ruff.toml and .ruff.toml: the table of ruff at the top of the file.
+function tomlRuff(before, after, context = {}) {
+  const { value, moves } = mapTable(before, context.renames ?? NO_RENAMES);
+  if (deepEqual(value, after)) return moves.map((move) => `follows the rename ${move}`);
+  const found = ruffPlugins(value, after);
+  const notes = compareScope('', TOOLS.ruff, found.before, found.after, { floor: context.floor ?? null });
+  return notes === null ? null : [...moves.map((move) => `follows the rename ${move}`), ...found.notes, ...notes];
+}
+
+function pyproject(before, after, context = {}) {
   const keys = new Set([...Object.keys(before), ...Object.keys(after)]);
   if ([...keys].some((key) => key !== 'tool' && !deepEqual(before[key], after[key]))) return null;
   const [was, now] = [before.tool ?? {}, after.tool ?? {}];
   const names = [...new Set([...Object.keys(was), ...Object.keys(now)])].filter((name) => !deepEqual(was[name], now[name]));
-  return joinNotes(names.map((name) => (Object.hasOwn(TOOLS, name) ? tomlTool(name, was[name], now[name]) : null)));
+  return joinNotes(names.map((name) => {
+    if (!Object.hasOwn(TOOLS, name)) return null;
+    // NB-143: the paths of the base read through the renames of the change.
+    const { value, moves } = mapTable(was[name], context.renames ?? NO_RENAMES);
+    const notes = deepEqual(value, now[name]) ? [] : tomlTool(name, value, now[name], context);
+    return notes === null ? null : [...moves.map((move) => `tool.${name} follows the rename ${move}`), ...notes];
+  }));
 }
 
 function onlyKey(before, after, key) {
@@ -286,9 +413,20 @@ function onlyKey(before, after, key) {
   return [...keys].every((name) => name === key || deepEqual(before[name], after[name]));
 }
 
-function tsconfig(before, after) {
-  if (!isPlainObject(before) || !isPlainObject(after) || !onlyKey(before, after, 'compilerOptions')) return null;
-  return compareScope('compilerOptions.', TOOLS.typescript, before.compilerOptions ?? {}, after.compilerOptions ?? {}, { strict: 'strict' });
+function tsconfig(before, after, context = {}) {
+  if (!isPlainObject(before) || !isPlainObject(after)) return null;
+  // NB-143: include, exclude and files read through the renames of the change.
+  const moves = [];
+  const mapped = { ...before };
+  for (const key of ['include', 'exclude', 'files']) {
+    if (!Array.isArray(before[key])) continue;
+    const found = mapList(before[key], context.renames ?? NO_RENAMES);
+    mapped[key] = found.list;
+    moves.push(...found.moves.map((move) => `${key} follows the rename ${move}`));
+  }
+  if (!onlyKey(mapped, after, 'compilerOptions')) return null;
+  const notes = compareScope('compilerOptions.', TOOLS.typescript, mapped.compilerOptions ?? {}, after.compilerOptions ?? {}, { strict: 'strict' });
+  return notes === null ? null : [...moves, ...notes];
 }
 
 // ESLint: a severity as a number, and the options after it.
@@ -319,8 +457,11 @@ function eslintrc(before, after) {
   return notes;
 }
 
-function pyrightJson(before, after) {
-  return isPlainObject(before) && isPlainObject(after) ? compareScope('', TOOLS.pyright, before, after) : null;
+function pyrightJson(before, after, context = {}) {
+  if (!isPlainObject(before) || !isPlainObject(after)) return null;
+  const { value, moves } = mapTable(before, context.renames ?? NO_RENAMES);
+  const notes = deepEqual(value, after) ? [] : compareScope('', TOOLS.pyright, value, after, { floor: context.floor ?? null });
+  return notes === null ? null : [...moves.map((move) => `follows the rename ${move}`), ...notes];
 }
 
 // INI files: each section a tool knows, under the name it has in that file.
@@ -332,16 +473,20 @@ function iniTool(section) {
   const coverage = /^(?:coverage:)?(run|report)$/.exec(section);
   return coverage === null ? null : { tool: 'coverage', scope: coverage[1] };
 }
-function ini(before, after) {
+function ini(before, after, context = {}) {
   const names = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter((name) => !deepEqual(before[name], after[name]));
-  return joinNotes(names.map((name) => {
+  // NB-141, NB-142: the environments of tox, read together so that a renamed one is followed.
+  const envs = names.filter(isEnvSection);
+  const pick = (value) => Object.fromEntries(Object.entries(value).filter(([name]) => isEnvSection(name)));
+  const tox = envs.length === 0 ? [] : toxSections(pick(before), pick(after), context.renames ?? NO_RENAMES);
+  return joinNotes([tox, ...names.filter((name) => !isEnvSection(name)).map((name) => {
     const found = iniTool(name);
     if (found === null) return null;
     const [was, now] = [before[name] ?? {}, after[name] ?? {}];
     if (found.tool === 'coverage') return compareScope(`[${name}] `, TOOLS.coverage, { [found.scope]: was }, { [found.scope]: now });
-    if (found.scope === 'override') return compareScope(`[${name}] `, TOOLS.mypy, was, now, { inherits: true });
-    return compareScope(`[${name}] `, TOOLS[found.tool], was, now, { strict: found.tool === 'mypy' ? 'strict' : null });
-  }));
+    if (found.scope === 'override') return compareScope(`[${name}] `, TOOLS.mypy, was, now, { inherits: true, floor: context.floor ?? null });
+    return compareScope(`[${name}] `, TOOLS[found.tool], was, now, { strict: found.tool === 'mypy' || found.tool === 'pytest' ? 'strict' : null, floor: context.floor ?? null });
+  })]);
 }
 
 // NB-119: 16 Dec 2026, round 10, a new evaluator: a linter enabled in .golangci.yml, and an eslint rule
@@ -434,7 +579,7 @@ function readerOf(path) {
   if (name === '.eslintrc.json' || name === '.eslintrc') return { read: parseJsonc, compare: eslintrc };
   if (name === 'pyrightconfig.json') return { read: parseJsonc, compare: pyrightJson };
   if (name === 'pyproject.toml') return { read: parseToml, compare: pyproject };
-  if (name === 'ruff.toml' || name === '.ruff.toml') return { read: parseToml, compare: (before, after) => compareScope('', TOOLS.ruff, before, after) };
+  if (name === 'ruff.toml' || name === '.ruff.toml') return { read: parseToml, compare: (before, after, context) => tomlRuff(before, after, context) };
   if (INI_NAMES.includes(name)) return { read: parseIni, compare: ini };
   if (name === 'pnpm-workspace.yaml') return { read: JSON.parse, compare: workspacePairs };
   if (name === 'go.work') return { read: readGoWork, compare: goWork };
@@ -445,14 +590,24 @@ function readerOf(path) {
 
 // The notes of a change that only makes the file stricter, or null. `sections` as in NB-60: then only
 // the judged part is read, and what lies outside it is no concern of the judge.
-export function stricterNotes(path, before, after, sections = null) {
+// NB-144: the support floor a file states, `requires-python` of pyproject.toml or `python_requires` of
+// setup.cfg, as [major, minor], or null.
+export function floorOf(text) {
+  if (typeof text !== 'string') return null;
+  const found = /^[ \t]*(?:requires-python|python_requires)[ \t]*=[ \t]*["']?[ \t]*>=[ \t]*(\d+)\.(\d+)/m.exec(text);
+  return found === null ? null : [Number(found[1]), Number(found[2])];
+}
+
+// `context`: `renames` (NB-143), the renames of the change; the floor is read from the file itself.
+export function stricterNotes(path, before, after, sections = null, context = {}) {
   if (before === null || after === null) return null;
   if (WORKFLOW.test(path)) return actionBumps(before, after);
   const reader = readerOf(path);
   if (reader === null) return null;
   const part = (text) => (sections === null ? text : judgedPart(path, text, sections));
+  const floor = { before: floorOf(before), after: floorOf(after) };
   try {
-    const notes = reader.compare(reader.read(part(before)), reader.read(part(after)));
+    const notes = reader.compare(reader.read(part(before)), reader.read(part(after)), { renames: context.renames ?? NO_RENAMES, floor });
     return notes === null || notes.length === 0 ? null : notes;
   } catch {
     return null;
