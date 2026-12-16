@@ -1,7 +1,8 @@
-import { existsSync } from 'node:fs';
+import { existsSync, lstatSync } from 'node:fs';
 import { join, posix } from 'node:path';
 import { approversAt } from './approvals.mjs';
 import { CONFIG_FILE, DEVIATIONS_DIR, LOCK_FILE, approversPath, emptyLock, judgeGlobs, optionalGlobs, parseConfig, parseLock, sectionsByGlob, signersPath } from './config.mjs';
+import { onlyCommentsChanged } from './comments.mjs';
 import { judgedPart } from './sections.mjs';
 import { addedNotes, stricterNotes } from './stricter.mjs';
 import { storedForm } from './stored.mjs';
@@ -280,8 +281,10 @@ export function judgeChanges(root, base, working) {
   if (wholeAgain.length > 0) found.push({ key: 'judge', message: `judged whole again: ${wholeAgain.join(', ')}` });
   for (const { glob, added: names } of moreSections) found.push({ key: 'judge', message: `sections judged in ${glob} from now on: ${names.join(', ')}` });
   // NB-75, NB-76: a judge file made stricter passes, and says what moved; NB-79: so does one added.
-  for (const { path, stricter, added } of changedJudgeFiles(root, base).filter((entry) => entry.stricter !== null)) {
-    found.push({ key: 'judge', message: `${added ? 'added' : 'made stricter'}, no record needed: ${path}: ${stricter.join('; ')}` });
+  // NB-80: and so does one changed only in comments and whitespace.
+  for (const { path, stricter, added, comments } of changedJudgeFiles(root, base).filter((entry) => entry.stricter !== null)) {
+    if (comments) found.push({ key: 'judge', message: `only comments or whitespace changed, no record needed: ${path}` });
+    else found.push({ key: 'judge', message: `${added ? 'added' : 'made stricter'}, no record needed: ${path}: ${stricter.join('; ')}` });
   }
   return found;
 }
@@ -316,7 +319,8 @@ function sameSections(root, base, { path, bytes }, inTree) {
 }
 
 // NB-75, NB-76: the notes of a judge file whose change only makes its tool stricter, or null. NB-79: a
-// file added is read against the base it extends, or as a new package. A file deleted, the list of
+// file added is read against the base it extends, or as a new package. NB-80: a file changed only in
+// comments and whitespace has no notes and `comments` set. A file deleted, the list of
 // signers, and a file read through a submodule are never stricter.
 function stricterOf(root, base, { path, bytes }, baseRead) {
   const none = { stricter: null, added: false };
@@ -324,8 +328,19 @@ function stricterOf(root, base, { path, bytes }, baseRead) {
   if (gitlinkAt(root, path) !== undefined || !existsSync(underRoot(root, bytes))) return none;
   const before = textOrNull(showAt(root, base.commit, path));
   const after = storedForm(root, bytes).toString('utf8');
-  if (before === null) return { stricter: addedNotes(path, after, { ...baseRead(), sections: sectionsOfPath(base.config, path) }), added: true };
-  return { stricter: stricterNotes(path, before, after, sectionsOfPath(base.config, path)), added: false };
+  const sections = sectionsOfPath(base.config, path);
+  if (before === null) return { stricter: addedNotes(path, after, { ...baseRead(), sections }), added: true };
+  // NB-80: the part judged, read without its comments; the record is still bound to the raw file.
+  const part = (text) => (sections === null ? text : judgedPart(path, text, sections));
+  if (isPlainOnBothSides(root, base, path, bytes) && onlyCommentsChanged(path, part(before), part(after))) return { stricter: [], added: false, comments: true };
+  return { stricter: stricterNotes(path, before, after, sections), added: false };
+}
+
+// NB-80: a link is read as the path it points to, where a space is no comment: only a plain file on
+// both sides is read without its comments.
+function isPlainOnBothSides(root, base, path, bytes) {
+  const atBase = listAt(root, base.commit, path).find((entry) => entry.path === path);
+  return atBase !== undefined && REGULAR.has(atBase.mode) && lstatSync(underRoot(root, bytes)).isFile();
 }
 
 // NB-79: what an added judge file may read of the base: a file there, whether the base judges a path,

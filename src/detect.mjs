@@ -40,8 +40,10 @@ const PYTHON_INI = [
 ];
 // NB-78: 16 Dec 2026, replay of round 8: in one Python project most stops were edits of [tox] (the list
 // of environments) and of the docs, lint and coverage environments of tox.ini, none of them a test run.
-const TOX_TEST_ENVS = ['[testenv]', '[testenv:py*]', '[testenv:pytest*]', '[testenv:test*]', '[testenv:unit*]'];
-const TOX_TEST_ENV = /^\[testenv(?::(?:py|test|unit)[^\]]*)?\][ \t]*$/m;
+// Round 8, track E: names that start with a version (`3.1{0,4}-tests`) fell out, and `py*` reached
+// `pyright` and `pylint`: any name that holds `test`, and `py2*`, `py3*`, `pypy*` and `unit*`.
+const TOX_TEST_ENVS = ['[testenv]', '[testenv:*test*]', '[testenv:py2*]', '[testenv:py3*]', '[testenv:pypy*]', '[testenv:unit*]'];
+const TOX_TEST_ENV = /^\[testenv(?::(?:[^\]]*test[^\]]*|py[23][^\]]*|pypy[^\]]*|unit[^\]]*))?\][ \t]*$/m;
 // `judged`: the sections written in the judge (NB-60), every tool's, so that one added later counts.
 const MIXED = [
   {

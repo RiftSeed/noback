@@ -89,9 +89,10 @@ test('NB-40 messages: deviate --judge names the next step', () => {
     'noback.json': config({ t: { type: 'number', better: 'lower', run: 'node tools/count.mjs', why: 'because it matters' } }, { judge: ['tools/**'] }),
     'noback.lock.json': lockOf({ t: 1 }),
   });
-  write(repo, 'tools/count.mjs', 'process.stdout.write("1\\n"); // edited\n');
+  // Round 8, track E: a comment alone is no loosening any more (NB-80), so the edit changes the code.
+  write(repo, 'tools/count.mjs', 'process.stdout.write(String(1) + "\\n"); // edited\n');
   commitAll(repo, 'edit the judge');
-  const { status, stdout } = cli(repo, ['deviate', '--judge', '--base', 'HEAD~1', '--why', 'a comment only']);
+  const { status, stdout } = cli(repo, ['deviate', '--judge', '--base', 'HEAD~1', '--why', 'the same output, written another way']);
   assert.equal(status, 0, stdout);
   assert.match(stdout, /\nnext: commit the record together with the change\n$/);
 });

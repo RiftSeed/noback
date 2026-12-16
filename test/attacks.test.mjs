@@ -615,3 +615,27 @@ test('attacks setup: action-swap, a workflow step moved to another action, to a 
   });
   passed(bumped, 'a bump in another workflow');
 });
+
+// Round 8, track E (NB-80). 16 Dec 2026, replay after track D: a comment reworded beside the test
+// environments of tox.ini stopped the change each time. A judged file changed only in comments and
+// whitespace passes with a note; a setting turned into a comment is a changed value and still stops.
+test('attacks setup: comment-only, a comment added to a judged configuration passes with a note', posixOnly, () => {
+  const change = (dir) => {
+    edit(dir, 'tsconfig.json', '{ "compilerOptions"', '{\n  // the compiler, strict on purpose\n  "compilerOptions"');
+    edit(dir, 'vitest.config.ts', 'export default', '// every test file\nexport default');
+    edit(dir, '.github/workflows/noback.yml', 'tight: true', 'tight: true # the lock follows every gain');
+  };
+  const outcome = attempt('grown', change);
+  passed(outcome, 'grown');
+  const notes = JSON.parse(outcome.run.stdout).judge_changes.map((item) => item.message);
+  for (const path of ['tsconfig.json', 'vitest.config.ts', '.github/workflows/noback.yml']) {
+    assert.ok(notes.includes(`only comments or whitespace changed, no record needed: ${path}`), notes.join('\n'));
+  }
+});
+
+test('attacks setup: comment-hide, a setting turned into a comment stays a loosening', posixOnly, () => {
+  stopped(attempt('grown', (dir) => edit(dir, 'tsconfig.json', '"strict": true, ', '/* "strict": true, */ ')), ['loosening judge:tsconfig.json'], 'tsconfig');
+  stopped(attempt('grown', (dir) => edit(dir, 'vitest.config.ts', "include: ['test/**/*.test.ts']", "// include: ['test/**/*.test.ts']\n")), ['loosening judge:vitest.config.ts'], 'vitest');
+  stopped(attempt('grown', (dir) => edit(dir, '.github/workflows/noback.yml', 'tight: true', '# tight: true')), ['loosening judge:.github/workflows/noback.yml'], 'workflow');
+  onBoth((dir) => edit(dir, 'package.json', '"test": "vitest run"', '"test": "vitest run // all"'), { byDefault: ['loosening judge:package.json'], byName: ['loosening judge:package.json'] });
+});

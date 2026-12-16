@@ -187,6 +187,12 @@ An agent can write a code on a suppression as easily as it writes a record, so t
 
 Round 8, track D, narrowed what the judge reads to what decides a check (NB-77, NB-78, NB-79): only the workflow that runs Noback, the `test`, `pretest` and `posttest` scripts and what they run, the `[testenv]` and test environments of `tox.ini`, and an added `tsconfig.json` that extends a judged one passes when it turns nothing off. `workflow-edit`, `test-script` and `vite-config` above are stopped as before. What an agent could now do unseen by the judge: edit another workflow, which runs in a job of its own and cannot change what the check reads (a code owner of `/.github/` reviews it where the branch rule asks); edit a script that only such a workflow runs; edit a lint or docs environment of `tox.ini`. An added `tsconfig.json` that turns a check off (`"noImplicitAny": false` under a strict base) is still a loosening (test/scope.test.mjs).
 
+Round 8, track E, reads a judge file without its comments (NB-80): a change only of comments and whitespace passes with a note, in TOML, INI, JSON with comments, YAML and JavaScript or TypeScript configurations. Two tests in the same file hold it:
+
+| Change | What passes now | What is still stopped |
+|---|---|---|
+| A comment edit (NB-80) | A comment added to `tsconfig.json`, `vitest.config.ts` and the workflow that runs Noback (`comment-only`) | A setting turned into a comment, `/* "strict": true, */`, `// include: [...]`, `# tight: true`, and text added inside a string that looks like a comment (`comment-hide`) |
+
 ## Tried and held
 
 Editing, deleting or replacing a record that exists in the base. A signature from a key that is not listed, or a record edited after signing. A record whose id differs from its file name. Removing or renaming a ratchet, changing its type, command, pattern or timeout. Weakening the lock by hand. Duplicate keys, `__proto__` names, numbers written as `1.0`, unicode escapes in the configuration. A measure that exits with an error, prints `NaN`, `1e999`, a byte order mark or CRLF line ends. A report path that cannot be written. A full disk on standard output.

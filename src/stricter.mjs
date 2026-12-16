@@ -373,8 +373,10 @@ export function stricterNotes(path, before, after, sections = null) {
 // stricter than what it inherits, read at the base. And a configuration that is data in a directory
 // that held no tracked file at the base (a new package), where every setting it writes is neutral or
 // on the strict side: one that turns nothing off. JavaScript and TypeScript configurations never pass.
+// 16 Dec 2026, replay after track D: `preserveSymlinks` joined the neutral options (how files are found).
+// `allowImportingTsExtensions` did not: it lets an import pass that is an error otherwise.
 const TS_NEUTRAL = ['outDir', 'rootDir', 'composite', 'declaration', 'declarationMap', 'sourceMap', 'baseUrl', 'paths', 'types', 'lib', 'target', 'module', 'moduleResolution', 'jsx',
-  'noEmit', 'emitDeclarationOnly', 'declarationDir', 'jsxImportSource', 'customConditions'];
+  'noEmit', 'emitDeclarationOnly', 'declarationDir', 'jsxImportSource', 'customConditions', 'preserveSymlinks'];
 const TS_ADDED = { rules: { ...TS_RULES, ...Object.fromEntries(TS_NEUTRAL.map((name) => [name, NEUTRAL])) }, prefixes: [['paths.', NEUTRAL]] };
 const ADDED_KEYS = ['$schema', 'extends', 'compilerOptions', 'include', 'exclude', 'files', 'references'];
 const MAX_EXTENDS = 8;

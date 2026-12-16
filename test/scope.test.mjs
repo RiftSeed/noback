@@ -119,7 +119,9 @@ test('NB-78 judge: a section written as its header, [name], is that header alone
 test('NB-78 init: tox.ini is judged by [testenv] and the environments named like tests, not by [tox] or the docs, lint and coverage environments', () => {
   const { repo } = adopted({ 'tests/test_a.py': 'def test_a():\n    assert True\n', 'tox.ini': TOX }, ['--approver', 'alice']);
   const entry = judgeOf(repo).find((item) => globOf(item) === 'tox.ini');
-  for (const name of ['[testenv]', '[testenv:py*]', '[testenv:pytest*]', '[testenv:test*]', '[testenv:unit*]', 'pytest']) assert.ok(entry.sections.includes(name), `${name}: ${JSON.stringify(entry)}`);
+  // Round 8, track E: `*test*`, `py2*`, `py3*` and `pypy*` in place of `py*`, `pytest*` and `test*`.
+  for (const name of ['[testenv]', '[testenv:*test*]', '[testenv:py2*]', '[testenv:py3*]', '[testenv:pypy*]', '[testenv:unit*]', 'pytest']) assert.ok(entry.sections.includes(name), `${name}: ${JSON.stringify(entry)}`);
+  assert.ok(!entry.sections.includes('[testenv:py*]'), JSON.stringify(entry));
   assert.ok(!entry.sections.includes('tox') && !entry.sections.includes('testenv'), JSON.stringify(entry));
   for (const text of [
     TOX.replace('env_list = py3{11,12}, docs, lint', 'env_list = py3{11,12,13}, docs, lint'),
@@ -134,6 +136,42 @@ test('NB-78 init: tox.ini is judged by [testenv] and the environments named like
     `${TOX}\n[testenv:unit-fast]\ncommands = - pytest -x\n`,
     `${TOX}\n[testenv:tests]\ncommands = pytest --co\n`,
   ]) assert.equal(changed(repo, 'tox.ini', text).status, 1, text);
+});
+
+// Round 8, track E. 16 Dec 2026, replay after track D: attrs renamed its test environments to
+// `3.1{0,4}-tests`, and they fell out of the judge (`21b5746de`); `py*` also reached `pyright`.
+const ATTRS_TOX = [
+  '[tox]', 'env_list = pre-commit, 3.1{0,4}-tests, pypy3.11-tests, typing-pyright, py3{11,12}-mypy, docs', '',
+  '[testenv]', 'package = wheel', 'commands = pytest {posargs}', '',
+  '[testenv:3.1{0,4}-tests]', 'commands = coverage run -m pytest {posargs:-n auto}', '',
+  '[testenv:pypy3.11-tests]', 'commands = pytest {posargs}', '',
+  '[testenv:py3{11,12}-mypy]', 'commands = mypy tests/typing', '',
+  '[testenv:typing-pyright]', 'commands = pyright tests/typing', '',
+  '[testenv:pyright]', 'commands = pyright', '',
+  '[testenv:pylint]', 'commands = pylint src', '',
+  '[testenv:docs]', 'commands = sphinx-build docs out', '',
+].join('\n');
+
+test('NB-78 init: tox environments whose names start with a version or hold "test" are judged, and pyright or pylint environments are not', () => {
+  const { repo } = adopted({ 'tests/test_a.py': 'def test_a():\n    assert True\n', 'tox.ini': ATTRS_TOX }, ['--approver', 'alice']);
+  const entry = judgeOf(repo).find((item) => globOf(item) === 'tox.ini');
+  assert.ok(entry !== undefined, JSON.stringify(judgeOf(repo)));
+  for (const text of [
+    ATTRS_TOX.replace('commands = pyright tests/typing', 'commands = - pyright tests/typing'),
+    ATTRS_TOX.replace('commands = pyright\n', 'commands = - pyright\n'),
+    ATTRS_TOX.replace('commands = pylint src', 'commands = - pylint src'),
+    ATTRS_TOX.replace('sphinx-build docs out', 'sphinx-build -W docs out'),
+  ]) assert.equal(changed(repo, 'tox.ini', text).status, 0, text);
+  for (const text of [
+    ATTRS_TOX.replace('coverage run -m pytest {posargs:-n auto}', 'coverage run -m pytest {posargs:-n auto} || true'),
+    ATTRS_TOX.replace('[testenv:pypy3.11-tests]\ncommands = pytest {posargs}', '[testenv:pypy3.11-tests]\ncommands = - pytest {posargs}'),
+    ATTRS_TOX.replace('commands = mypy tests/typing', 'commands = - mypy tests/typing'),
+    ATTRS_TOX.replace('commands = pytest {posargs}\n\n[testenv:3.1', 'commands = - pytest {posargs}\n\n[testenv:3.1'),
+    `${ATTRS_TOX}\n[testenv:py2.7-unit]\ncommands = - pytest\n`,
+  ]) assert.equal(changed(repo, 'tox.ini', text).status, 1, text);
+  // A tox.ini whose only test environment starts with a version is taken.
+  const { repo: versioned } = adopted({ 'tests/test_a.py': 'def test_a():\n    assert True\n', 'tox.ini': '[tox]\nenv_list = 3.12-tests\n\n[testenv:3.12-tests]\ncommands = pytest\n' }, ['--approver', 'alice']);
+  assert.ok(judgeOf(versioned).some((item) => globOf(item) === 'tox.ini'), JSON.stringify(judgeOf(versioned)));
 });
 
 const n = ratchet({ type: 'number', better: 'lower', run: 'cat value.txt' });
@@ -204,5 +242,25 @@ test('NB-79 judge: an added data configuration in a directory new in the change 
     const run = added(repo, files);
     assert.equal(run.status, 1, `${JSON.stringify(files)}\n${run.stdout}`);
     assert.match(run.stdout, /judge file added: /);
+  }
+});
+
+// Round 8, track E. 16 Dec 2026, replay after track D: the strict tsconfig of each new type-test
+// fixture in hono stopped on `preserveSymlinks`, which decides how files are found, as `paths` does.
+// `allowImportingTsExtensions` lets an import pass that is an error otherwise, and `skipLibCheck: true`
+// hides errors: both stay outside the neutral options.
+test('NB-79 judge: preserveSymlinks is neutral in an added tsconfig; allowImportingTsExtensions and skipLibCheck turned on are not', () => {
+  const repo = tsRepo();
+  const fixture = (options) => ({
+    'build/fixtures/emit/index.ts': 'export const x = 1;\n',
+    'build/fixtures/emit/tsconfig.json': `${JSON.stringify({ compilerOptions: { target: 'ESNext', module: 'NodeNext', moduleResolution: 'NodeNext', strict: true, declaration: true, emitDeclarationOnly: true, types: [], ...options }, include: ['index.ts'] }, null, 2)}\n`,
+  });
+  const pass = added(repo, fixture({ skipLibCheck: false, preserveSymlinks: true }));
+  assert.equal(pass.status, 0, pass.stdout);
+  assert.match(pass.stdout, /compilerOptions\.preserveSymlinks unset → true/);
+  for (const options of [{ allowImportingTsExtensions: true }, { skipLibCheck: true }, { preserveSymlinks: true, skipLibCheck: true }]) {
+    const run = added(repo, fixture(options));
+    assert.equal(run.status, 1, `${JSON.stringify(options)}\n${run.stdout}`);
+    assert.match(run.stdout, /judge file added: build\/fixtures\/emit\/tsconfig\.json/);
   }
 });
