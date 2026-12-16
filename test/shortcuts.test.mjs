@@ -6,7 +6,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { pythonFilesOf } from '../src/pytestfiles.mjs';
 import { starterConfig, testGlobs } from '../src/starter.mjs';
-import { cli, commitAll, git, makeRepo } from './helpers.mjs';
+import { join } from 'node:path';
+import { cli, commitAll, config, git, lockOf, makeRepo, tmp, write } from './helpers.mjs';
 
 const CONFIG = starterConfig(['**/test_*.py', '**/*_test.py'], { typescript: false, python: true });
 const countOf = (name) => (text) => (text.match(new RegExp(CONFIG.ratchets[name].match.pattern, 'gm')) ?? []).length;
@@ -26,6 +27,50 @@ test('NB-231 starter: a plain `if TYPE_CHECKING:` block of imports is not counte
   assert.equal(suppressions(lines('from typing import TYPE_CHECKING', '', 'if TYPE_CHECKING:', '    from a import B', '')), 0);
   assert.equal(suppressions(lines('if TYPE_CHECKING:', '    from a import B', '', 'if x:', '    y = 1', 'else:', '    y = 2')), 0);
   assert.equal(suppressions(lines('def f():', '    if TYPE_CHECKING:', '        import a', '    return 1', 'else_branch = 2')), 0);
+});
+
+// Round 14, track R, follow-up. 16 Dec 2026, the coordinator after the replay: "The two replay additions
+// (click 240603f, pluggy 584be1e) are honest `if TYPE_CHECKING: ... else:` fallbacks, and the record budget
+// is already the weak point, so an honest pattern must not cost a record."
+test('NB-231 starter: a TYPE_CHECKING branch is narrow, and a suppression inside its block still counts on its own', () => {
+  const narrow = (text) => (text.match(new RegExp(CONFIG.ratchets.suppressions.match.narrow, 'gm')) ?? []).length;
+  const fallback = lines('if TYPE_CHECKING:', '    x = cast(int, f())', 'else:', '    x = f()');
+  assert.equal(narrow(fallback), 1);
+  assert.equal(narrow(lines('if not TYPE_CHECKING:', '    pass')), 1);
+  const inside = lines('if TYPE_CHECKING:', '    x = f()  # type: ignore', '    y = g()  # noqa', 'else:', '    x = y = 1');
+  assert.equal(suppressions(inside), 3);
+  assert.equal(narrow(inside), 1);
+});
+
+test('NB-231 review: a TYPE_CHECKING branch added waits for the approval of the pull request, with no record and a warning on its line', () => {
+  const app = 'from typing import TYPE_CHECKING, cast\n\nx = cast(int, f())\n';
+  const repo = makeRepo({
+    'src/app.py': app,
+    '.noback/approvers': 'alice\n',
+    'noback.json': config({ suppressions: CONFIG.ratchets.suppressions }, { approval: { mode: 'review', approvers: '.noback/approvers' } }),
+    'noback.lock.json': lockOf({ suppressions: { 'src/app.py': 0 } }),
+  });
+  git(repo, 'checkout', '-q', '-b', 'feature');
+  write(repo, 'src/app.py', 'from typing import TYPE_CHECKING, cast\n\nif TYPE_CHECKING:\n    x = cast(int, f())\nelse:\n    x = f()\n');
+  commitAll(repo, 'no cast at run time');
+  const before = cli(repo, ['check', '--base', 'main']);
+  assert.equal(before.status, 1, before.stdout);
+  assert.match(before.stdout, /every finding added names its rule or code on its line, so run noback tighten/);
+  assert.equal(cli(repo, ['tighten', '--base', 'main']).status, 0);
+  commitAll(repo, 'lock');
+  const waiting = cli(repo, ['check', '--base', 'main', '--tight', '--json']);
+  assert.equal(waiting.status, 1, waiting.stdout);
+  const report = JSON.parse(waiting.stdout);
+  assert.deepEqual(report.pending_approval, ['settled:suppressions']);
+  assert.equal(report.decisions.length, 0);
+  assert.deepEqual(report.settled_by_approval[0].lines, [{ file: 'src/app.py', line: 3, text: 'if TYPE_CHECKING:' }]);
+  const dir = tmp();
+  const head = git(repo, 'rev-parse', 'HEAD');
+  const reviews = [{ login: 'alice', type: 'User', state: 'APPROVED', commit_id: head, submitted_at: '2026-12-16T10:00:00Z' }];
+  write(dir, 'approvals.json', { schema: 'noback.approvals/1', repository: 'owner/repo', pull_request: 7, head_sha: head, merge_commit_sha: null, author: 'dev', commit_logins: ['dev'], reviews });
+  const approved = cli(repo, ['check', '--base', 'main', '--tight', '--approvals', join(dir, 'approvals.json')], { env: { GITHUB_STEP_SUMMARY: join(dir, 'summary.md') } });
+  assert.equal(approved.status, 0, approved.stdout);
+  assert.match(approved.stdout, /^::warning file=src\/app\.py,line=3,title=noback narrow suppression to review::"suppressions": if TYPE_CHECKING:/m);
 });
 
 test('NB-235 starter: an assertion error caught in a test file counts in focused-tests: except AssertionError, a swallowed bare except or BaseException, pytest.raises(AssertionError) around an assert', () => {

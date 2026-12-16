@@ -334,7 +334,7 @@ export function starterConfig(tests, { typescript = true, python = false, typeTe
     approval: { mode: 'record' },
     judge: [],
     ratchets: {
-      suppressions: ratchet('counts', 'lower', others, [...SOURCE, ...DATA, ...notTyped], 'A suppression hides a problem instead of fixing it.', { narrow: apart ? NARROW : `${NARROW}|${EXPECT_ERROR}` }),
+      suppressions: ratchet('counts', 'lower', others, [...SOURCE, ...DATA, ...notTyped], 'A suppression hides a problem instead of fixing it.', { narrow: [NARROW, TYPE_CHECKING_HIDDEN, ...(apart ? [] : [EXPECT_ERROR])].join('|') }),
       ...(apart ? { 'expect-error': ratchet('counts', 'lower', EXPECT_ERROR, outsideTests, 'A @ts-expect-error outside the tests hides a type error; in a test it states one, and is not counted.', { narrow: EXPECT_ERROR }) } : {}),
       ...(pragmas ? { 'cover-pragmas': ratchet('counts', 'lower', COVERAGE_PRAGMA, [...outsideTests, ...DATA], 'A coverage pragma outside the tests leaves code out of the coverage measure; in a test it marks a stub that is not meant to run, and is not counted.') } : {}),
       ...(typed.length > 0 ? {

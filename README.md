@@ -327,7 +327,7 @@ A `run` command is started by the system shell (`sh`, or `cmd.exe` on Windows). 
 
 | Shortcut | Stopped by |
 |---|---|
-| The common comments that silence a linter, a type checker or a compiler warning, and in Python `# pragma: no cover`, an inline `# mypy:` or `# pyright:` setting that turns a check down, and code under `if not TYPE_CHECKING:` or the `else:` of `if TYPE_CHECKING:` | `suppressions`; in mode `review` one that names its rule or code on its line waits for the approval of the pull request, with no record |
+| The common comments that silence a linter, a type checker or a compiler warning, and in Python `# pragma: no cover`, an inline `# mypy:` or `# pyright:` setting that turns a check down, and code under `if not TYPE_CHECKING:` or the `else:` of `if TYPE_CHECKING:` | `suppressions`; in mode `review` one that names its rule or code on its line, or a `TYPE_CHECKING` branch, waits for the approval of the pull request, with no record |
 | A `@ts-expect-error` outside the test files | `expect-error`, where test files exist; in a test it states that a call does not type-check, which TypeScript itself verifies, and is not counted |
 | The common ways to switch a test off or mark it todo; in pytest and unittest also an xfail, `pytest.skip()` and `pytest.importorskip()`, `self.skipTest()`, `__test__ = False`, a skip through an alias (`import pytest as pt`, whose import is counted), and a skip on a constant condition (`skipif(True)`, `it.skipIf(true)`) | `skipped-tests` |
 | A test deleted, or commented out line by line | `tests` |

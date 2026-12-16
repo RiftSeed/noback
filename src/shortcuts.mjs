@@ -13,10 +13,15 @@ const TRAILING_COMMENT = `(?:#[^\\n]{0,${COMMENT_REACH}})?`;
 // or any module prefix, and an `elif`), and `if TYPE_CHECKING:` that has an `else:` at its own
 // indentation, a few hundred lines later at most: the `else:` branch is read by Python only. A plain
 // `if TYPE_CHECKING:` block of imports, with no `else:`, is what the constant is for and is not counted.
+// The block is looked ahead at, not taken: a suppression inside it is a finding of its own. Both forms are
+// narrow (NB-74): the branch stands on its line, and in mode review the approval of the pull request
+// settles it with no record. Round 14, track R, follow-up. 16 Dec 2026, the coordinator after the replay:
+// "The two replay additions (click 240603f, pluggy 584be1e) are honest `if TYPE_CHECKING: ... else:`
+// fallbacks, and the record budget is already the weak point, so an honest pattern must not cost a record."
 const TYPE_CHECKING_NAME = '(?:\\w+\\.)?TYPE_CHECKING\\b';
 export const TYPE_CHECKING_HIDDEN = [
   `^[ \\t]*(?:el)?if[ \\t]+not[ \\t]+${TYPE_CHECKING_NAME}`,
-  `^(?<tcif>[ \\t]*)if[ \\t]+${TYPE_CHECKING_NAME}[ \\t]*:[ \\t]*${TRAILING_COMMENT}\\r?\\n(?:(?:\\k<tcif>[ \\t]+[^\\n]*|[ \\t]*)\\r?\\n){1,400}?\\k<tcif>else[ \\t]*:`,
+  `^(?<tcif>[ \\t]*)if[ \\t]+${TYPE_CHECKING_NAME}[ \\t]*:(?=[ \\t]*${TRAILING_COMMENT}\\r?\\n(?:(?:\\k<tcif>[ \\t]+[^\\n]*|[ \\t]*)\\r?\\n){1,400}?\\k<tcif>else[ \\t]*:)`,
 ].join('|');
 
 // NB-235: an assertion error caught in a test file: `except AssertionError` in any form (`except
