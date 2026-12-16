@@ -504,15 +504,22 @@ function envRenames(was, now, keys, runs) {
   }
   return pairs;
 }
+// NB-181: Round 13, track N. 16 Dec 2026, replay of round 12: `GO111MODULE: off` dropped beside a Go
+// version added stopped, though the tests then build in module mode, the default since Go 1.16, as go.mod
+// says. Module mode reads the same packages; a build that cannot resolve them fails, it does not pass.
+const toModules = (key, was, now) => key === 'GO111MODULE' && String(was ?? '').trim().toLowerCase() === 'off' && (now === undefined || ['on', 'auto'].includes(String(now).trim().toLowerCase()));
 function envChange(was, now, where, out, every, matrix = null, runs = null) {
   const keys = [...new Set([...Object.keys(was), ...Object.keys(now)])].filter((key) => canon(was[key] ?? null) !== canon(now[key] ?? null));
   const renamed = envRenames(was, now, keys, runs);
   const settled = new Set(renamed.flat());
   for (const key of keys) if (!settled.has(key) && Object.hasOwn(now, key) && fromMatrix(key, now[key], matrix)) settled.add(key);
+  const modules = keys.filter((key) => !settled.has(key) && toModules(key, was[key], now[key]));
+  for (const key of modules) settled.add(key);
   const judged = (every ? keys : keys.filter((key) => RUNNER_ENV.test(key))).filter((key) => !settled.has(key));
   if (judged.length > 0) out.loosened.push(`${where} changed (${judged.sort().join(', ')})`);
   for (const [old, next] of renamed) out.stricter.push(`${where}: ${old} renamed ${next}, its value kept`);
-  for (const key of keys.filter((name) => settled.has(name) && !renamed.flat().includes(name))) out.stricter.push(`${where}: ${key} set to an axis of the matrix the base holds unchanged`);
+  for (const key of modules) out.stricter.push(`${where}: ${key} ${JSON.stringify(was[key])} → ${JSON.stringify(now[key] ?? null)}, so go builds in module mode as go.mod says`);
+  for (const key of keys.filter((name) => settled.has(name) && !renamed.flat().includes(name) && !modules.includes(name))) out.stricter.push(`${where}: ${key} set to an axis of the matrix the base holds unchanged`);
 }
 
 // NB-118: golangci-lint-action told to pass whatever it finds, or to look at new issues only.

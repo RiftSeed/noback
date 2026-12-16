@@ -79,3 +79,21 @@ test('NB-178 check: Go 1.14 dropped from the matrix while go.mod says go 1.14 st
   const raised = attempt({ '.github/workflows/ci.yml': ci.replace('[1.14.x, 1.15.x]', '[1.15.x]'), 'go.mod': 'module example.com/shop\n\ngo 1.15\n' });
   assert.equal(raised.status, 0, raised.stdout);
 });
+
+// Round 13, track N. 16 Dec 2026, replay of round 12: GO111MODULE=off dropped beside a Go version added.
+test('NB-181 env: GO111MODULE off dropped or turned on, in a job or a step, passes with a note; any other runner setting of Go changed stays a loosening', () => {
+  const ENV = (env) => `on: [push]\njobs:\n  t:\n    runs-on: ubuntu-latest\n${env}    steps:\n      - run: go test ./...\n`;
+  const move = (from, to) => testStepsChange(testSteps(ENV(from), []), testSteps(ENV(to), []));
+  for (const to of ['', '    env:\n      GO111MODULE: on\n', '    env:\n      GO111MODULE: auto\n']) {
+    const found = move('    env:\n      GO111MODULE: off\n', to);
+    assert.deepEqual(found.loosened, [], to);
+    assert.match(found.stricter.join('; '), /GO111MODULE "off" → .*module mode as go\.mod says/);
+  }
+  for (const [from, to] of [
+    ['    env:\n      GO111MODULE: on\n', '    env:\n      GO111MODULE: off\n'],
+    ['    env:\n      GO111MODULE: off\n', '    env:\n      GOFLAGS: -short\n'],
+    ['    env:\n      GO111MODULE: off\n', '    env:\n      GO111MODULE: on\n      GOFLAGS: -run=TestOne\n'],
+  ]) {
+    assert.match(move(from, to).loosened.join('; '), /its env changed/, to);
+  }
+});
