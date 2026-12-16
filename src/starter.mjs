@@ -229,13 +229,29 @@ const readPaths = (paths) => {
   return paths.filter((path) => !matchesAny(path, leftOut));
 };
 
-// The test globs that reach a tracked file the starter reads.
+// NB-156: 16 Dec 2026, round 10 replay: the globs written from the test files present at the first
+// commit left a suite rewritten later as `*.spec.ts` out of assertions. Where a test file is tracked,
+// each extension of JavaScript or TypeScript present gets every place a runner looks by default:
+// `*.test.*`, `*.spec.*`, `__tests__/`, `test/` and `tests/`, in every package. A glob is per
+// extension, never `*.test.*`: a test file renamed to `.bak` must leave the count. These globs are
+// written by Noback, so one that reaches nothing is no typo (NB-07).
+const placesOf = (ext) => [`**/*.test.${ext}`, `**/*.spec.${ext}`, `**/test/**/*.${ext}`, `**/tests/**/*.${ext}`];
+export const DEFAULT_TEST_GLOBS = new Set([...TEST_GLOBS, ...JS_EXTENSIONS.flatMap(placesOf)]);
+export const isDefaultTestGlob = (glob) => DEFAULT_TEST_GLOBS.has(glob);
+
+// The test globs to write: none without a test file, else those that reach a tracked file the starter
+// reads and the default places of each extension present.
 export function testGlobs(paths) {
   const read = readPaths(paths);
-  return TEST_GLOBS.filter((glob) => {
+  const reaches = (glob) => {
     const matcher = compileGlob(glob);
     return read.some((path) => matcher.test(path));
-  });
+  };
+  const reached = TEST_GLOBS.filter(reaches);
+  if (reached.length === 0) return [];
+  const present = JS_EXTENSIONS.filter((ext) => read.some((path) => path.endsWith(`.${ext}`)));
+  const places = present.length > 0 ? [...present.flatMap(placesOf), '**/__tests__/**'] : [];
+  return [...new Set([...places, ...reached])];
 }
 
 // NB-128: Round 10, track J. 16 Dec 2026, the engineering lead: an expect-error ratchet, empty, was

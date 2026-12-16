@@ -25,7 +25,8 @@ test('NB-61 init: with test files, a @ts-expect-error is counted by expect-error
   assert.doesNotMatch(ratchets.suppressions.match.pattern, /expect-error/);
   assert.match(ratchets.suppressions.match.pattern, /@ts-\(\?:ignore\|nocheck\)/);
   const left = ratchets['expect-error'].match.in.filter((glob) => glob.startsWith('!') && ratchets.assertions.match.in.includes(glob.slice(1)));
-  assert.deepEqual(left, ['!**/*.test.ts', '!**/*.tst.ts'], 'the test globs found, type tests included, are left out');
+  // NB-156: the default places of the extension present are test globs too.
+  assert.deepEqual(left, ['!**/*.test.ts', '!**/*.spec.ts', '!**/test/**/*.ts', '!**/tests/**/*.ts', '!**/__tests__/**', '!**/*.tst.ts'], 'the test globs found, type tests included, are left out');
   assert.ok(ratchets.assertions.match.in.includes('**/*.tst.ts'), 'a type test of tstyche is a test file');
   commitAll(repo, 'adopt');
 

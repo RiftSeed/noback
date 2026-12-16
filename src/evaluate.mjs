@@ -6,6 +6,7 @@ import { headCommit } from './git.mjs';
 import { approvedRecords, coverLoosenings } from './cover.mjs';
 import { digestOfItem, wasOfItem } from './digest.mjs';
 import { detectLoosenings, judgeChanges, judgedRatchets } from './judge.mjs';
+import { uncountedTests } from './uncounted.mjs';
 import { matchAtCommit } from './match.mjs';
 import { globsOf, measureDetailed } from './measure.mjs';
 import { firstGained, goneKeys, hasFileKeys, lineMoves } from './moved.mjs';
@@ -436,7 +437,7 @@ export function evaluate({ root, working, base, today, before, tight = false, ap
   const waiting = approved.filter((record) => approval.pending.includes(record.id));
   // NB-21: a new record that does nothing fails too. Once in the base it could never be removed.
   return {
-    ratchets, loosenings, settled, invalid, behind, behind_warned: warned, behind_moved: behindMoved, judge_changes: judgeChanges(root, base, working), ...told, approval, waiting,
+    ratchets, loosenings, settled, invalid, behind, behind_warned: warned, behind_moved: behindMoved, judge_changes: [...judgeChanges(root, base, working), ...uncountedTests(root, base)], ...told, approval, waiting,
     deviations: inForce(counted, today), exit: failing || told.idle.length > 0 || approval.state === 'pending' ? 1 : 0,
   };
 }
