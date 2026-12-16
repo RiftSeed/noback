@@ -486,6 +486,7 @@
       "NB-155 check: a build plugin added to a vite.config written as a function passes with a note; a branch on the mode that turns its tests off stays a loosening",
       "NB-155 vite: a configuration exported as a function that returns an object literal is read by the test block of that object",
       "NB-156 check: a change that adds test files a ratchet of the tests does not read passes with a note and a warning that names them",
+      "NB-156 check: a ratchet whose globs reach no test file at the base is no ratchet of the tests, and is not told of added test files",
       "NB-156 check: an assertion taken out of a spec file added after init stops, and a test file renamed to .bak still drops its assertions",
       "NB-156 init: with no test file, focused-tests and assertions are still not written",
       "NB-156 init: with one test file, the assertions and focused-tests globs cover *.test.*, *.spec.*, __tests__, test/ and tests/ for each extension present, and no glob that reaches nothing is an error",
