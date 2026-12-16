@@ -573,11 +573,22 @@ function stepsChange(id, was, now, out, context, matrix = null, events = null) {
     // The same script first; else a step that still runs the same command, with its script rewritten.
     let at = step.run === null ? -1 : left.findIndex((candidate) => candidate.run === step.run);
     if (at < 0) at = left.findIndex((candidate) => candidate.command === step.command);
+    let moved = null;
+    if (at < 0 && step.run !== null) {
+      at = left.findIndex((candidate) => (moved = targetsMoved(step.run, candidate.run, context)) !== null);
+      if (at >= 0) out.stricter.push(`${where}: makes ${moved.map(([from, to]) => `${to} in place of ${from}`).join(', ')}, the same recipe and prerequisites under another name`);
+    }
     if (at < 0) {
       out.loosened.push(`${where}: removed, or changed so that it runs something else`);
       continue;
     }
     const next = left[at];
+    if (moved !== null) {
+      envChange(step.env, next.env, `${where}: its env`, out, true, matrix, { before: step.run, after: next.run });
+      fieldsChange(step, next, where, out, ['shell', 'working-directory'], events);
+      left.splice(at, 1);
+      continue;
+    }
     if (step.with !== null) actionChange(step.with, next.with ?? {}, where, out);
     else if (next.run !== step.run) {
       if (escapes(next.run) && !escapes(step.run)) out.loosened.push(`${where}: made to pass whatever happens`);
@@ -593,6 +604,19 @@ function stepsChange(id, was, now, out, context, matrix = null, events = null) {
   if (out.loosened.length > before) return;
   if (rewritten.length > 0) out.stricter.push(`job ${id}: the script of the step that runs ${sortedList(rewritten)} rewritten, the command kept`);
   if (left.some((step) => step.command !== null && !was.steps.some((old) => old.run === step.run && old.command === step.command))) out.stricter.push(`job ${id}: test steps added`);
+}
+
+// NB-182: a step whose script differs from the one of the base only in the targets make is asked for,
+// each renamed in every Makefile of the base that held it with the same recipe and prerequisites: the
+// pairs, or null.
+function targetsMoved(was, now, context) {
+  if (typeof now !== 'string' || context?.makeMoved === undefined) return null;
+  const [before, after] = [was.split(/(\s+)/), now.split(/(\s+)/)];
+  if (before.length !== after.length) return null;
+  const made = new Set(context.makeTargetsIn(was));
+  const pairs = before.map((word, at) => [word, after[at]]).filter(([from, to]) => from !== to);
+  if (pairs.length === 0 || !pairs.every(([from, to]) => made.has(from) && context.makeMoved(from, to))) return null;
+  return pairs;
 }
 
 const sortedList = (items) => [...new Set(items)].map((item) => `"${item}"`).join(', ');

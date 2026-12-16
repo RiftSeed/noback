@@ -10,6 +10,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { judgedPart } from '../src/sections.mjs';
 import { testCommand, testSteps, testStepsChange } from '../src/workflow.mjs';
+import { makeChange } from '../src/makefile.mjs';
 import { cli, commitAll, git, makeRepo, write } from './helpers.mjs';
 
 const read = (repo, path) => readFileSync(join(repo, path), 'utf8');
@@ -168,4 +169,41 @@ test('NB-179 check: a recipe made to pass in any Makefile the step could reach, 
   }
   const { run } = changed(repo, { Makefile: MAKEFILE.replace('VERSION = 1.2.3', 'VERSION = 1.3.0') });
   assert.equal(run.status, 0, run.stdout);
+});
+
+// Round 13, track N. 16 Dec 2026, replay of round 12: a target renamed, with the same recipe and
+// prerequisites, and the test steps updated to make it, ran the same tests and stopped twice.
+test('NB-182 check: a test target renamed with the same recipe and prerequisites, and the step updated to make it, passes with a note; a recipe changed on the way, or the old name still made, stops', () => {
+  const { repo } = adopted();
+  const ci = PROJECT['.github/workflows/ci.yml'];
+  const renamed = MAKEFILE.replace('test: lint unit', 'verify: lint unit').replace('.PHONY: test', '.PHONY: verify');
+  const both = { Makefile: renamed, '.github/workflows/ci.yml': ci.replace('make test', 'make verify') };
+  const kept = changed(repo, both);
+  assert.equal(kept.run.status, 0, kept.run.stdout);
+  const plainName = MAKEFILE.replace('test: lint unit', 'richer: lint unit\n\ntest: unit');
+  const swapped = changed(repo, { Makefile: plainName, '.github/workflows/ci.yml': ci.replace('make test', 'make richer') });
+  assert.equal(swapped.run.status, 0, swapped.run.stdout);
+  for (const edits of [
+    { Makefile: renamed.replace('verify: lint unit', 'verify: unit'), '.github/workflows/ci.yml': ci.replace('make test', 'make verify') },
+    { Makefile: plainName.replace('\tgo test $(GOFLAGS) ./...', '\tgo test $(GOFLAGS) ./pkg/one'), '.github/workflows/ci.yml': ci.replace('make test', 'make richer') },
+    { Makefile: plainName, '.github/workflows/ci.yml': ci.replace('make test', 'make richer && make test') },
+    { Makefile: plainName },
+  ]) {
+    const { run } = changed(repo, edits);
+    assert.equal(run.status, 1, `${JSON.stringify(edits)}: ${run.stdout}`);
+  }
+});
+
+// Round 13, track N. 16 Dec 2026, a blind second reader of round 12: a variable added to the recipe of a
+// judged target was read as one word, and the command line or the environment can set it to anything.
+test('NB-183 check: a variable added to a judged recipe stops unless the Makefile sets it to a value the rules of a rewrite accept', () => {
+  const unit = '\tgo test $(GOFLAGS) ./...';
+  const loose = makeChange(MAKEFILE, MAKEFILE.replace(unit, '\tgo test $(GOFLAGS) $(TEST_FLAGS) ./...'), ['test']);
+  assert.ok(loose.loosened.some((text) => text.includes('TEST_FLAGS')), JSON.stringify(loose));
+  const narrowed = makeChange(MAKEFILE, `TEST_FLAGS ?= -run TestOne\n${MAKEFILE.replace(unit, '\tgo test $(GOFLAGS) $(TEST_FLAGS) ./...')}`, ['test']);
+  assert.ok(narrowed.loosened.length > 0, JSON.stringify(narrowed));
+  const set = makeChange(MAKEFILE, `TEST_FLAGS ?= -count=1\n${MAKEFILE.replace(unit, '\tgo test $(GOFLAGS) $(TEST_FLAGS) ./...')}`, ['test']);
+  assert.deepEqual(set.loosened, []);
+  const make = makeChange(MAKEFILE, MAKEFILE.replace('test: lint unit', 'test: lint\n\t$(MAKE) unit'), ['test']);
+  assert.ok(!make.loosened.some((text) => text.includes('MAKE')), JSON.stringify(make));
 });

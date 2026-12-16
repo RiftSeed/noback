@@ -13,7 +13,7 @@ import { isTestConfig, isViteConfig, isVitestConfig, NO_TEST_PART, testPart } fr
 import { projectMove } from './projects.mjs';
 import { postsStatus, runsTests, testSteps, testStepsChange } from './workflow.mjs';
 import { scriptsChange, stepScripts } from './stepscripts.mjs';
-import { madeTargets, MAKEFILE, makeChange, makeScriptNames } from './makefile.mjs';
+import { madeTargets, MAKEFILE, makeChange, makeInvocations, makeScriptNames, makeTargets, parseMakefile, targetMoved } from './makefile.mjs';
 import { constraintTags } from './gotags.mjs';
 import { freshNotes } from './fresh.mjs';
 import { goneWithDirectory, isLiteralGlob } from './gonedir.mjs';
@@ -498,6 +498,7 @@ function runtimeFloor(root, base, kind) {
 // judged, added by the change (and whether it includes nothing), or missing.
 function configContext(root, base, baseRead) {
   let tags = null;
+  let invoked = null;
   const readText = (path) => {
     try {
       return readFileSync(join(root, path), 'utf8');
@@ -529,7 +530,38 @@ function configContext(root, base, baseRead) {
       }
       return { path, state: 'added', empty: includesNothing(path, text, read) };
     },
+    // NB-182: the targets make is asked for in the change, by the judged workflows, a package.json or
+    // another recipe; and whether every Makefile of the base that holds a target holds it, the same,
+    // under another name in the change.
+    makeInvoked: () => {
+      invoked ??= madeInChange(root, base, readText);
+      return invoked;
+    },
+    makeTargetsIn: (text) => makeInvocations(text).flatMap((call) => call.targets),
+    makeMoved: (from, to) => {
+      const paths = baseScripts(root, base).paths.filter((path) => MAKEFILE.test(path));
+      let seen = false;
+      for (const path of paths) {
+        const before = textOrNull(showAt(root, base.commit, path));
+        if (before === null || !parseMakefile(before).targets.has(from)) continue;
+        const after = readText(path);
+        if (after === null || !targetMoved(before, after, from, to)) return false;
+        seen = true;
+      }
+      return seen;
+    },
   };
+}
+
+function madeInChange(root, base, readText) {
+  const out = new Set();
+  for (const path of trackedPaths(root)) {
+    const text = stepsJudged(base.config, path) || PACKAGE.test(path) ? readText(path) : MAKEFILE.test(path) ? readText(path) : null;
+    if (text === null) continue;
+    if (MAKEFILE.test(path)) for (const { recipe } of parseMakefile(text).targets.values()) for (const name of recipe.flatMap(makeTargets)) out.add(name);
+    else for (const call of makeInvocations(text)) for (const name of call.targets) out.add(name);
+  }
+  return out;
 }
 
 // NB-112: the scripts each package.json of the base must keep, from the test steps of the judged workflows.

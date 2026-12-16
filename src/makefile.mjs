@@ -127,7 +127,38 @@ export function testTargets(text) {
 const ignoresErrors = (recipe) => recipe.filter((line) => /^[@+]*-/.test(line)).length;
 // A make variable, `$(NAME)`, is read as one word `$NAME` (what it holds is judged as a variable): the
 // parenthesis would end the arguments of the command for the shell reader.
-const recipeText = (recipe) => recipe.map((line) => line.replace(/^[@+-]+/, '').replace(REFERENCE, (_, name) => `$${name}`)).join('\n');
+const recipeText = (recipe, values = new Map()) => recipe.map((line) => line.replace(/^[@+-]+/, '').replace(REFERENCE, (_, name) => values.get(name) ?? `$${name}`)).join('\n');
+
+// NB-183: Round 13, track N. 16 Dec 2026, a blind second reader of round 12: a recipe that gained
+// `$(TEST_FLAGS)` was read as one word, and make takes the value from the command line or the
+// environment when the Makefile does not set it. A variable a judged recipe did not read before is read
+// as the value the Makefile gives it, through the variables that value reads; one the Makefile does not
+// set, at any depth, is a loosening. The variables make sets itself are not read.
+const MAKE_OWN = new Set(['MAKE', 'MAKEFLAGS', 'MAKECMDGOALS', 'MAKEFILE_LIST', 'CURDIR', 'SHELL', 'MAKELEVEL']);
+const referenced = (lines) => new Set(lines.flatMap((line) => [...line.matchAll(REFERENCE)].map((found) => found[1])).filter((name) => !MAKE_OWN.has(name)));
+function valueOf(name, vars, seen = new Set()) {
+  if (!vars.has(name) || seen.has(name)) return null;
+  const inner = new Set([...seen, name]);
+  let unset = false;
+  const value = vars.get(name).replace(REFERENCE, (whole, ref) => {
+    if (MAKE_OWN.has(ref)) return whole;
+    const found = valueOf(ref, vars, inner);
+    if (found === null) unset = true;
+    return found ?? whole;
+  });
+  return unset ? null : value;
+}
+
+// NB-182: Round 13, track N. 16 Dec 2026, replay of round 12: a test target renamed, with the same
+// recipe, the same prerequisites and the same variables, is the same target under another name.
+export function targetMoved(before, after, from, to) {
+  if (from === to) return false;
+  const [was, now] = [JSON.parse(makePart(before, [from])), JSON.parse(makePart(after, [to]))];
+  if (was.targets[from] === undefined || now.targets[to] === undefined) return false;
+  const { [from]: body, ...rest } = was.targets;
+  const sorted = (object) => JSON.stringify(Object.keys(object).sort().map((key) => [key, object[key]]));
+  return sorted({ ...rest, [to]: body }) === sorted(now.targets) && sorted(was.vars) === sorted(now.vars);
+}
 
 // What a change of the judged part of a Makefile loosened and made stricter. `sections` are the targets
 // of the base that are judged; `dir` the directory of the Makefile.
@@ -135,8 +166,16 @@ export function makeChange(before, after, sections, context = null, dir = null) 
   const out = { loosened: [], stricter: [] };
   const [was, now] = [parseMakefile(before), parseMakefile(after)];
   const judged = closure(was, sections);
+  const invoked = context?.makeInvoked?.() ?? null;
   for (const name of judged.targets) {
     const [old, fresh] = [was.targets.get(name), now.targets.get(name)];
+    if (invoked !== null && !invoked.has(name) && JSON.stringify(old) !== JSON.stringify(fresh ?? null)) {
+      const moved = [...now.targets.keys()].find((other) => invoked.has(other) && targetMoved(before, after, name, other));
+      if (moved !== undefined) {
+        out.stricter.push(`target ${name}: its recipe and prerequisites moved to ${moved}, which the test steps make in its place`);
+        continue;
+      }
+    }
     if (fresh === undefined) {
       out.loosened.push(`target ${name} removed`);
       continue;
@@ -146,7 +185,12 @@ export function makeChange(before, after, sections, context = null, dir = null) 
     if (fresh.prereqs.some((item) => !old.prereqs.includes(item))) out.stricter.push(`target ${name}: prerequisites added`);
     if (JSON.stringify(old.recipe) === JSON.stringify(fresh.recipe)) continue;
     if (ignoresErrors(fresh.recipe) > ignoresErrors(old.recipe)) out.loosened.push(`target ${name}: a recipe line made to go on when it fails (-)`);
-    const [oldText, newText] = [recipeText(old.recipe), recipeText(fresh.recipe)];
+    const readBefore = referenced(old.recipe);
+    const added = [...referenced(fresh.recipe)].filter((ref) => !readBefore.has(ref)).sort();
+    const values = new Map(added.map((ref) => [ref, valueOf(ref, now.vars)]));
+    const unset = added.filter((ref) => values.get(ref) === null);
+    if (unset.length > 0) out.loosened.push(`target ${name}: its recipe reads ${unset.map((ref) => `$(${ref})`).join(', ')}, which it did not read before and the Makefile does not set, so the command line or the environment can set it to anything`);
+    const [oldText, newText] = [recipeText(old.recipe), recipeText(fresh.recipe, new Map([...values].filter(([, value]) => value !== null)))];
     if (oldText === newText) continue;
     const command = testCommand(oldText, []);
     if (command === null) {
