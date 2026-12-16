@@ -103,16 +103,19 @@ function contextOf(git, before, after, report, rules) {
 // check is an error (NB-17). The team does that, in the commit of the change: the glob goes, which is
 // a loosening of the judge, and the check runs again. 16 Dec 2026, replay of a held-out repository:
 // a project that replaced its linter left every later check in an error.
+// 16 Dec 2026, round 10: a change of a held-out repository deleted nine judged files at once, and a cap
+// of five passes left every later check in an error. There is no cap: each pass removes one glob that
+// the rules hold, so the passes end once no glob is left to remove.
 const GONE_GLOB = /judge glob "([^"]+)" reaches no tracked file in this change: remove the glob in the same change/;
-const MAX_ADAPT = 5;
+const globOf = (entry) => (typeof entry === 'string' ? entry : entry.glob);
 function checkAdapting(git, noback, repo, previous, commit) {
   const adapted = [];
   for (;;) {
     const check = noback('check', '--base', previous, '--tight', '--json', '--event', 'pull_request');
     const gone = check.status === 2 ? GONE_GLOB.exec(check.stderr) : null;
-    if (gone === null || adapted.length >= MAX_ADAPT) return { check, adapted };
-    const rules = JSON.parse(readFileSync(join(repo, 'noback.json'), 'utf8'));
-    rules.judge = rules.judge.filter((entry) => (typeof entry === 'string' ? entry : entry.glob) !== gone[1]);
+    const rules = gone === null ? null : JSON.parse(readFileSync(join(repo, 'noback.json'), 'utf8'));
+    if (gone === null || !rules.judge.some((entry) => globOf(entry) === gone[1])) return { check, adapted };
+    rules.judge = rules.judge.filter((entry) => globOf(entry) !== gone[1]);
     writeFileSync(join(repo, 'noback.json'), `${JSON.stringify(rules, null, 2)}\n`);
     git('add', 'noback.json');
     commit(git('log', '-1', '--format=%s').trim(), true);
