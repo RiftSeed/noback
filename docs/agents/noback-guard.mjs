@@ -10,6 +10,10 @@
 //
 // A JSON file judged only by `sections` (package.json, judged by its test scripts) is read as the
 // check reads it: an edit that leaves those sections as they are passes, a dependency bump among them.
+// A workflow judged by its test steps is read the same way, by plain line rules that keep more than the
+// check reads: the triggers, the env and defaults of the file, and in each job that runs a test, type or
+// lint command its settings and those steps; an edit elsewhere (an action bumped, a step of another
+// kind, another job) passes. A workflow these rules are not sure of is judged whole.
 //
 // It is a speed bump, not a boundary: whoever can run other commands can write a file another way.
 // The boundary is the check in CI, judged by the base branch, and a person who reviews the records.
@@ -71,18 +75,118 @@ function guarded(root, path) {
   return protectedEntries(root).some((entry) => globRegex(entry.glob).test(rel)) ? rel : null;
 }
 
-// The sections that judge a JSON file, when every glob that reaches it names some; else null.
+const TEST_STEPS = 'test-steps';
+// The sections that judge a JSON file, or a workflow judged by its test steps alone, when every glob
+// that reaches it names some; else null.
 function sectionsOf(root, rel) {
   const hits = protectedEntries(root).filter((entry) => globRegex(entry.glob).test(rel));
-  if (!rel.endsWith('.json') || hits.length === 0 || hits.some((entry) => entry.sections === null)) return null;
-  return [...new Set(hits.flatMap((entry) => entry.sections))];
+  if (hits.length === 0 || hits.some((entry) => entry.sections === null)) return null;
+  const sections = [...new Set(hits.flatMap((entry) => entry.sections))];
+  if (/\.ya?ml$/.test(rel)) return sections.length === 1 && sections[0] === TEST_STEPS ? sections : null;
+  return rel.endsWith('.json') ? sections : null;
+}
+
+// The scripts of package.json that noback.json judges, which a step may run by name.
+const judgedScripts = (root) => protectedEntries(root).flatMap((entry) => entry.sections ?? []).filter((name) => name.startsWith('scripts.')).map((name) => name.slice(8));
+
+// The commands of a test, type or lint step, as the check knows them (NB-82, NB-118), in plain words.
+const KNOWN = [
+  /(?<![\w./-])(?:(?:npx|pnpx|bunx|pnpm\s+exec|yarn\s+exec)\s+)?(?:vitest|jest|mocha|ava|tap|tsc|vue-tsc|eslint|biome|oxlint|pytest|tox|nox|mypy|ruff|pyright|flake8|pylint)(?![\w./-])/,
+  /(?<![\w./-])python[0-9.]*\s+-m\s+(?:pytest|mypy|tox|nox|unittest|ruff|pyright)(?![\w.-])/,
+  /(?<![\w./-])(?:go|cargo)\s+(?:test|clippy|vet)(?![\w.-])/,
+  /(?<![\w./-])(?:npm|pnpm|yarn|bun)(?:\s+-\S+(?:\s+\.\S*)?)*(?:\s+(?:run(?:-script)?|workspaces\s+foreach))?\s+(?:t|test|lint|typecheck|type-check|types|check|tsc|vet)[\w:.-]*/,
+  /golangci\/golangci-lint-action@/, /uses:\s*['"]?\.\//,
+];
+const runsTest = (text, scripts) => KNOWN.some((pattern) => pattern.test(text))
+  || scripts.some((name) => new RegExp(`(?:npm\\s+run(?:-script)?|pnpm|yarn|bun)(?:\\s+run)?\\s+${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w:.-])`).test(text));
+
+// The lines of a block that starts at `at`: the line and those indented more, blank lines kept.
+function blockEnd(lines, at, indent) {
+  let end = at + 1;
+  while (end < lines.length && (lines[end].text === '' || lines[end].indent > indent)) end += 1;
+  return end;
+}
+const lineOf = (raw) => ({ raw: raw.replace(/\s+$/, ''), indent: raw.length - raw.trimStart().length, text: raw.trim() });
+// What the plain rules cannot follow: a tab in the indentation, an anchor, an alias, a tag, a merge key,
+// a flow collection left open on its line, a second document.
+const UNSURE = /^\t|^[^#'"\n]*?(?:^|[\s:,[{-])[&*!][\w!-]|<<\s*:|^---\s*\S|^\.\.\./m;
+
+// The part of a workflow the check reads, kept wide: the whole text when unsure.
+function workflowPart(text, scripts) {
+  if (UNSURE.test(text)) return text;
+  const lines = text.split(/\r?\n/).map(lineOf).filter((line) => !line.text.startsWith('#'));
+  const out = [];
+  for (let at = 0; at < lines.length;) {
+    const line = lines[at];
+    if (line.text === '' || line.indent > 0) {
+      at += 1;
+      continue;
+    }
+    const end = blockEnd(lines, at, 0);
+    if (/^jobs\s*:/.test(line.text)) out.push(...jobsPart(lines.slice(at + 1, end), scripts));
+    else if (!/^(?:name|run-name|permissions|concurrency)\s*:/.test(line.text)) out.push(...lines.slice(at, end).map((item) => item.raw));
+    at = end;
+  }
+  return out.filter((raw) => raw.trim() !== '').join('\n');
+}
+
+const JOB_DROP = /^(?:name|runs-on|permissions|outputs|concurrency|environment)\s*:/;
+function jobsPart(lines, scripts) {
+  const out = [];
+  for (let at = 0; at < lines.length;) {
+    if (lines[at].text === '') {
+      at += 1;
+      continue;
+    }
+    const end = blockEnd(lines, at, lines[at].indent);
+    const job = lines.slice(at, end);
+    if (runsTest(job.map((item) => item.text).join('\n'), scripts)) out.push(...jobPart(job, scripts));
+    at = end;
+  }
+  return out;
+}
+
+function jobPart(job, scripts) {
+  const out = [job[0].raw];
+  const keyIndent = job.find((item, index) => index > 0 && item.text !== '')?.indent ?? 0;
+  for (let at = 1; at < job.length;) {
+    const line = job[at];
+    if (line.text === '' || line.indent !== keyIndent) {
+      at += 1;
+      continue;
+    }
+    const end = blockEnd(job, at, keyIndent);
+    if (/^steps\s*:/.test(line.text)) out.push(line.raw, ...stepsPart(job.slice(at + 1, end), scripts));
+    else if (!JOB_DROP.test(line.text)) out.push(...job.slice(at, end).map((item) => item.raw));
+    at = end;
+  }
+  return out;
+}
+
+function stepsPart(lines, scripts) {
+  const out = [];
+  const first = lines.find((item) => item.text !== '');
+  if (first === undefined) return out;
+  for (let at = 0; at < lines.length;) {
+    if (lines[at].text === '' || !lines[at].text.startsWith('-')) {
+      at += 1;
+      continue;
+    }
+    let end = at + 1;
+    while (end < lines.length && (lines[end].text === '' || lines[end].indent > lines[at].indent)) end += 1;
+    const step = lines.slice(at, end);
+    if (runsTest(step.map((item) => item.text).join('\n'), scripts)) out.push(...step.map((item) => item.raw));
+    at = end;
+  }
+  return out;
 }
 
 // The part of a JSON file the check judges, as noback reads it: the value of each top-level key named,
 // and for a name with a dot that is no top-level key, the key after the dot inside the object before
 // it (`scripts.test`). A file that does not parse is judged whole; an absent one is the empty text.
-function judgedPart(text, sections) {
+function judgedPart(text, sections, scripts = []) {
   if (text === null) return '';
+  if (sections.length === 1 && sections[0] === TEST_STEPS) return workflowPart(text, scripts);
   let value;
   try {
     value = JSON.parse(text);
@@ -135,7 +239,8 @@ function keepsSections(root, rel, tool, input, path) {
   if (sections === null) return false;
   const before = readOrNull(path);
   const after = textAfter(tool, input ?? {}, before);
-  return after !== null && judgedPart(before, sections) === judgedPart(after, sections);
+  const scripts = judgedScripts(root);
+  return after !== null && judgedPart(before, sections, scripts) === judgedPart(after, sections, scripts);
 }
 
 function realRoot(root) {
@@ -182,7 +287,8 @@ function stagedKeepsSections(root, rel) {
       return null;
     }
   };
-  return judgedPart(show(`HEAD:${rel}`), sections) === judgedPart(show(`:${rel}`), sections);
+  const scripts = judgedScripts(root);
+  return judgedPart(show(`HEAD:${rel}`), sections, scripts) === judgedPart(show(`:${rel}`), sections, scripts);
 }
 
 function staged() {

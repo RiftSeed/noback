@@ -107,3 +107,53 @@ test('NB-57 agent guide: the settings snippet runs the guard on every tool that 
   assert.match(readme, /\(docs\/agents\.md\)/);
   assert.match(readme, /special-casing and tautological tests are caught only by review, by mutation testing, or by tests the agent never saw/);
 });
+
+// Round 10, track I. 16 Dec 2026, the veteran: the guard read package.json by its sections since NB-96,
+// but refused any edit of a workflow, though the check reads only its test steps (NB-82).
+const CI_FLOW = [
+  'name: ci', 'on:', '  pull_request:', 'jobs:', '  test:', '    name: Tests', '    runs-on: ubuntu-latest', '    steps:',
+  '      - uses: actions/checkout@v4', '      - run: npm ci', '      - name: unit', '        run: npm test', '      - run: npx tsc --noEmit',
+  '  release:', '    runs-on: ubuntu-latest', '    steps:', '      - run: npm publish', '',
+].join('\n');
+const flowRepo = (text = CI_FLOW) => makeRepo({
+  '.github/workflows/ci.yml': text,
+  'noback.json': config({ n: num() }, { judge: [{ glob: '.github/workflows/*.yml', optional: true, sections: ['test-steps'] }] }),
+  'noback.lock.json': { version: 1, ratchets: { n: 1 } },
+  'value.txt': '1\n',
+});
+
+test('NB-115 agent hook: a workflow judged by its test steps may be edited outside them; an edit inside one, or of what decides whether it runs, is refused', () => {
+  const repo = flowRepo();
+  const file = join(repo, '.github/workflows/ci.yml');
+  for (const [from, to] of [
+    ['actions/checkout@v4', 'actions/checkout@v5'], ['run: npm publish', 'run: npm publish --provenance'], ['name: Tests', 'name: Unit tests'],
+    ['      - run: npm ci\n', '      - run: npm ci\n      - uses: actions/cache@v4\n        with:\n          path: ~/.npm\n'], ['runs-on: ubuntu-latest\n    steps:\n      - run: npm publish', 'runs-on: ubuntu-24.04\n    steps:\n      - run: npm publish'],
+  ]) allowed(hook(repo, 'Edit', { file_path: file, old_string: from, new_string: to }), `${from} → ${to}`);
+  allowed(hook(repo, 'Write', { file_path: file, content: CI_FLOW.replace('npm ci', 'npm ci --no-audit') }), 'Write outside the test steps');
+  for (const [from, to] of [
+    ['run: npm test', 'run: npm test || true'], ['      - name: unit\n        run: npm test\n', ''], ['    name: Tests\n', '    name: Tests\n    if: false\n'],
+    ['        run: npm test\n', '        run: npm test\n        continue-on-error: true\n'], ['  pull_request:\n', '  push:\n'],
+    ['    runs-on: ubuntu-latest\n    steps:\n      - uses', '    runs-on: ubuntu-latest\n    env:\n      NODE_OPTIONS: x\n    steps:\n      - uses'],
+    ['npx tsc --noEmit', 'npx tsc --noEmit -p tsconfig.none.json'], ['not in the file', 'x'],
+  ]) {
+    const outcome = hook(repo, 'Edit', { file_path: file, old_string: from, new_string: to });
+    denied(outcome, `${from} → ${to}`);
+    assert.match(outcome.decision.permissionDecisionReason, /\.github\/workflows\/ci\.yml is judged by the noback checks in test-steps/);
+  }
+  // A workflow the plain reader is not sure of is judged whole.
+  const anchored = flowRepo(CI_FLOW.replace('    runs-on: ubuntu-latest\n    steps:\n      - run: npm publish', '    runs-on: &os ubuntu-latest\n    steps:\n      - run: npm publish'));
+  denied(hook(anchored, 'Edit', { file_path: join(anchored, '.github/workflows/ci.yml'), old_string: 'actions/checkout@v4', new_string: 'actions/checkout@v5' }), 'anchor');
+});
+
+test('NB-115 pre-commit: a commit that bumps an action in a workflow passes, one that changes a test step stops', () => {
+  const repo = flowRepo();
+  const run = () => spawnSync(process.execPath, [GUARD, '--staged'], { cwd: repo, encoding: 'utf8', env: cleanEnv() });
+  write(repo, '.github/workflows/ci.yml', CI_FLOW.replace('actions/checkout@v4', 'actions/checkout@v5'));
+  git(repo, 'add', '.github/workflows/ci.yml');
+  assert.equal(run().status, 0);
+  write(repo, '.github/workflows/ci.yml', CI_FLOW.replace('run: npm test', 'run: npm test | tee log'));
+  git(repo, 'add', '.github/workflows/ci.yml');
+  const stopped = run();
+  assert.equal(stopped.status, 1);
+  assert.match(stopped.stderr, /\.github\/workflows\/ci\.yml/);
+});
