@@ -19,11 +19,15 @@ const loose = (from, to, context) => change(from, to, context).loosened.join('; 
 
 test('NB-110 rewrite: a shell operator added after the test command is a loosening that names it', () => {
   for (const [to, operator] of [
-    ['npm test | tee out.txt', '|'], ['npm test || echo failed', '||'], ['npm test && echo ok', '&&'], ['npm test; echo done', ';'],
+    ['npm test | tee out.txt', '|'], ['npm test || echo failed', '||'], ['npm test && echo ok', '&&'], ['echo start; npm test', ';'],
     ["'if npm test; then echo ok; fi'", 'if'], ['(npm test)', '('], ['npm test & wait', '&'],
   ]) {
     assert.match(loose('npm test', to), new RegExp(`a shell operator added around the test command \\(${operator.replace(/[|()]/g, '\\$&')}`), to);
   }
+  // Round 14 (NB-195): `npm test; echo done` stops at the test under the default shell (bash -e); under
+  // `bash {0}` it does not, and the `;` after the test stays a loosening there.
+  const underBash = testStepsChange(testSteps(STEP('npm test', '        shell: bash {0}\n'), []), testSteps(STEP('npm test; echo done', '        shell: bash {0}\n'), []));
+  assert.match(underBash.loosened.join('; '), /a shell operator added around the test command \(;\)/);
   // An operator the script already held is no change; a line added before the command is not either.
   assert.equal(loose('npm ci && npm test', 'npm ci && npm test --silent'), '');
   assert.deepEqual(change('npx tsc --noEmit', '|\n          npm run build\n          npx tsc --noEmit').loosened, []);
@@ -40,7 +44,6 @@ test('NB-110 rewrite: a name or path filter, a narrower path, or an argument not
     ['pytest', 'pytest tests/unit', /tests\/unit: a narrower path than before/],
     ['mypy src', 'mypy src/one.py', /src\/one\.py: a narrower path than before/],
     ['npx vitest run', 'npx vitest run --no-isolate', /--no-isolate added, an argument not known to make the run stricter/],
-    ['npx vitest run', 'npx vitest run --bail 1', /--bail added/],
     ['pytest --strict-markers', 'pytest', /--strict-markers removed, which made the run stricter/],
     ['go test ./...', 'go test -run TestOne ./...', /-run added, which skips tests or passes with none/],
     ['go test ./...', 'go test -short ./...', /-short added, which skips tests or passes with none/],
@@ -248,4 +251,36 @@ test('NB-113 vitest: vitest.config and vitest.workspace are judged whole, an ali
   const vite = changed(repo, { 'web/vite.config.ts': "import dts from 'vite-plugin-dts';\nexport default { plugins: [dts()], test: { include: ['**/*.test.ts'] } };\n" });
   assert.equal(vite.run.status, 0, vite.run.stdout);
   assert.ok(notesOf(vite).includes('test and lint settings unchanged, no record needed: web/vite.config.ts'), notesOf(vite).join('\n'));
+});
+
+// Round 14, track O. 16 Dec 2026, the AI agents expert: two false alarms. A `;` after the test command
+// under the default shell, which GitHub runs as bash -e, still fails with the tests; and a flag that only
+// stops at the first failure (--bail, -x, --maxfail) still fails the run (NB-195, NB-196).
+const SHELL_STEP = (run, extra = '', runner = 'ubuntu-latest') => `on: [push]\njobs:\n  t:\n    runs-on: ${runner}\n    steps:\n      - uses: actions/checkout@v4\n      - run: ${run}\n${extra}`;
+const shellChange = (from, to, extra = '', runner = 'ubuntu-latest') => testStepsChange(testSteps(SHELL_STEP(from, extra, runner), []), testSteps(SHELL_STEP(to, extra, runner), []));
+
+test('NB-195 rewrite: a ; after the test command passes with a note under the default shell; under bash {0}, set +e, or on Windows it stays a loosening', () => {
+  for (const [extra, runner] of [['', 'ubuntu-latest'], ['        shell: bash\n', 'ubuntu-latest'], ['        shell: bash -e {0}\n', 'macos-latest']]) {
+    const found = shellChange('npm test', 'npm test; echo done', extra, runner);
+    assert.deepEqual(found.loosened, [], extra);
+    assert.match(found.stricter.join(), /a ; after the test command, where the shell stops at the first command that fails/);
+  }
+  for (const [to, extra, runner] of [
+    ['npm test; echo done', '        shell: bash {0}\n', 'ubuntu-latest'],
+    ['npm test; echo done', '', 'windows-latest'],
+    ['|\n          set +e\n          npm test; echo done', '', 'ubuntu-latest'],
+    ['echo start; npm test', '', 'ubuntu-latest'],
+  ]) {
+    assert.match(shellChange('npm test', to, extra, runner).loosened.join(), /a shell operator added around the test command \(;\)/, `${to} ${extra} ${runner}`);
+  }
+});
+
+test('NB-196 rewrite: --bail, --bail=N, -x and --maxfail=N only stop at the first failure: added they pass with a note, removed they pass', () => {
+  for (const [from, to] of [['npx vitest run', 'npx vitest run --bail 1'], ['npx vitest run', 'npx vitest run --bail=2'], ['pytest', 'pytest -x'], ['pytest', 'pytest --maxfail=3'], ['npx jest', 'npx jest --bail']]) {
+    const found = shellChange(from, to);
+    assert.deepEqual(found.loosened, [], to);
+    assert.match(found.stricter.join(), /added, which only stops the run at the first failure, so it still fails/, to);
+    assert.deepEqual(shellChange(to, from).loosened, [], `${to} removed`);
+  }
+  assert.match(shellChange('tox -e py312', 'tox -e py312 -x testenv.commands=true').loosened.join(), /-x added/);
 });

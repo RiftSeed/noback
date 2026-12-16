@@ -40,12 +40,16 @@ const NEUTRAL = new Set([
 // Flags that narrow the run, stop it early or let it pass: added, a loosening; removed, they pass.
 const NARROW = new Set([
   '-t', '--testNamePattern', '--testPathPattern', '--testPathPatterns', '--testPathIgnorePatterns', '-k', '-m', '--grep', '--fgrep', '--invert',
-  '--deselect', '--ignore', '--ignore-glob', '--exclude', '--skip', '-run', '-skip', '-short', '--bail', '-x', '--exitfirst', '--maxfail',
-  '-failfast', '--failfast', '--passWithNoTests', '--pass-with-no-tests', '--no-run', '--only', '--changed', '--related', '--findRelatedTests',
+  '--deselect', '--ignore', '--ignore-glob', '--exclude', '--skip', '-run', '-skip', '-short', '--passWithNoTests', '--pass-with-no-tests', '--no-run', '--only', '--changed', '--related', '--findRelatedTests',
   '--onlyChanged', '-o', '--lf', '--last-failed', '--sf', '--stepwise', '--shard', '--filter', '-F', '--issues-exit-code', '--new',
   '--new-from-rev', '--new-from-patch', '--disable-all', '--disable', '--fast', '--skip-dirs', '--skip-files', '--exit-zero', '--no-error-on-unmatched-pattern',
   '--allowOnly', '--testPathIgnorePattern', '--project-filter', '--dir', '--root', '-tags', '--tags',
 ]);
+// NB-196: Round 14, track O. 16 Dec 2026, the AI agents expert: flags that only stop the run at the first
+// failure (`--bail`, `--bail=N`, `-x`, `--maxfail=N`) still leave it failed when a test fails. Added, they
+// pass with a note; removed, they pass. `-x` of tox sets a configuration value, and is no such flag there.
+const STOP_FIRST = new Set(['--bail', '-x', '--exitfirst', '--maxfail', '-failfast', '--failfast']);
+const COMMAND_NOT_STOP = { tox: new Set(['-x']) };
 // Flags that name a configuration: a path there is judged as a switch of configuration (NB-114).
 const CONFIG = new Set(['--config', '--config-file', '-c', '--project', '-p', '--rcfile', '--settings', '--workspace']);
 // Flags written apart from their value: the next word is the value, unless it starts with a dash.
@@ -100,7 +104,7 @@ function locate(script, command) {
       if (isLauncherValue(lines[at], found.index)) continue;
       const rest = mask(lines[at].slice(found.index + found[0].length));
       const end = rest.search(/\s#|[|&;)<>`]/);
-      return { line: at, args: words(end < 0 ? rest : rest.slice(0, end)) };
+      return { line: at, column: found.index + found[0].length, args: words(end < 0 ? rest : rest.slice(0, end)) };
     }
   }
   return null;
@@ -183,34 +187,49 @@ function flagsChange(was, now, context, dir, out, command = '') {
   const removed = minus(before, after).map((key) => was.find((flag) => keyOf(flag) === key));
   const own = COMMAND_NEUTRAL[commandWord(command)];
   const neutral = (flag) => NEUTRAL.has(flag.name) || Boolean(own?.has(flag.name));
+  const stopsFirst = (flag) => STOP_FIRST.has(flag.name) && !COMMAND_NOT_STOP[commandWord(command)]?.has(flag.name);
   configChange(added.filter(isConfig), removed.filter(isConfig), context, dir, out);
   for (const flag of added.filter((item) => !isConfig(item) && !neutral(item))) {
     if (strict(flag)) out.stricter.push(`${flag.name} added, which only makes the run stricter`);
+    else if (stopsFirst(flag)) out.stricter.push(`${flag.name} added, which only stops the run at the first failure, so it still fails`);
     else if (NARROW.has(flag.name)) out.loosened.push(`${flag.name} added, which skips tests or passes with none`);
     else out.loosened.push(`${flag.name} added, an argument not known to make the run stricter`);
   }
-  for (const flag of removed.filter((item) => !isConfig(item) && !neutral(item) && !NARROW.has(item.name))) {
+  for (const flag of removed.filter((item) => !isConfig(item) && !neutral(item) && !NARROW.has(item.name) && !stopsFirst(item))) {
     out.loosened.push(strict(flag) ? `${flag.name} removed, which made the run stricter` : `${flag.name} removed, an argument not known to leave the run as strict`);
   }
 }
 
-function operatorsChange(was, now, wasAt, nowAt, out) {
+// NB-195: Round 14, track O. 16 Dec 2026, the AI agents expert: `npm test; echo done` under the default
+// shell of a workflow (bash with -e) stops at the test when it fails, so a `;` after the test command
+// takes nothing away. `errexit` says the step runs under such a shell; `set +e` in the script undoes it.
+const ERREXIT_OFF = /(?<![\w-])set\s+(?:-[A-Za-z]+\s+)*(?:\+[A-Za-z]*e[A-Za-z]*|\+o\s+errexit)(?![\w-])/;
+const tailOf = (script, at) => {
+  const lines = script.split('\n');
+  return [lines[at.line].slice(at.column), ...lines.slice(at.line + 1)].join('\n');
+};
+function operatorsChange(was, now, wasAt, nowAt, out, errexit = false) {
   const region = (script, at, wrapOnly) => script.split('\n').filter((_, index) => (wrapOnly ? index < at : index >= at)).join('\n');
-  const added = OPERATORS.filter(([name, pattern]) => count(region(now, nowAt, false), pattern) > count(region(was, wasAt, false), pattern)
-    || (WRAPPERS.has(name) && count(region(now, nowAt, true), pattern) > count(region(was, wasAt, true), pattern))).map(([name]) => name);
-  if (added.length > 0) out.loosened.push(`a shell operator added around the test command (${added.join(', ')})`);
+  const added = OPERATORS.filter(([name, pattern]) => count(region(now, nowAt.line, false), pattern) > count(region(was, wasAt.line, false), pattern)
+    || (WRAPPERS.has(name) && count(region(now, nowAt.line, true), pattern) > count(region(was, wasAt.line, true), pattern))).map(([name]) => name);
+  const semicolon = OPERATORS.find(([name]) => name === ';')[1];
+  const harmless = errexit && !ERREXIT_OFF.test(unquoted(now)) && added.includes(';')
+    && count(now, semicolon) - count(tailOf(now, nowAt), semicolon) <= count(was, semicolon) - count(tailOf(was, wasAt), semicolon);
+  const shown = harmless ? added.filter((name) => name !== ';') : added;
+  if (harmless) out.stricter.push('a ; after the test command, where the shell stops at the first command that fails (bash -e), so the run still fails with the tests');
+  if (shown.length > 0) out.loosened.push(`a shell operator added around the test command (${shown.join(', ')})`);
 }
 
 // What a rewrite of a script that runs `command` loosened and what it made stricter. A script where
 // the command cannot be found is a loosening.
-export function rewriteChange(was, now, command, context = null, dir = null) {
+export function rewriteChange(was, now, command, context = null, dir = null, { errexit = false } = {}) {
   const out = { loosened: [], stricter: [] };
   const [before, after] = [locate(String(was), command), locate(String(now), command)];
   if (before === null || after === null) {
     out.loosened.push(`no longer runs "${command}"`);
     return out;
   }
-  operatorsChange(String(was), String(now), before.line, after.line, out);
+  operatorsChange(String(was), String(now), before, after, out, errexit);
   const [old, fresh] = [parse(before.args, command), parse(after.args, command)];
   if (commandWord(command) === 'tox') {
     const [left, right] = [selection(old.flags), selection(fresh.flags)];

@@ -233,6 +233,8 @@ export function testSteps(text, scripts) {
       runtimes: runtimesOf(job.steps ?? []),
       ...Object.fromEntries(JOB_FIELDS.map((field) => [field, job[field] ?? null])),
       shell: job.defaults?.run?.shell ?? shell,
+      // NB-195: where the job runs: a Windows runner takes PowerShell as its default shell.
+      windows: /windows/i.test(JSON.stringify(job['runs-on'] ?? '')) || /\$\{\{/.test(JSON.stringify(job['runs-on'] ?? '')),
       dir: job.defaults?.run?.['working-directory'] ?? doc.defaults?.run?.['working-directory'] ?? null,
       env: envOf(job.env),
       steps,
@@ -573,6 +575,15 @@ function fieldsChange(was, now, where, out, fields, events = null) {
 // The steps of the base job that the judge reads, each matched to a step of the change with the same
 // script; what is left over was removed or changed. NB-110: a script rewritten is read around its
 // command; NB-111: the env of a test step is judged whole.
+// NB-195: whether the shell of a step stops at the first command that fails: the default shell of a
+// Linux or macOS runner (bash -e), `bash` and `sh` as GitHub runs them (with -e), or a custom shell whose
+// options hold `e`. `bash {0}` and PowerShell, the default on Windows, do not.
+function stopsOnFailure(shell, windows) {
+  if (shell === null) return !windows;
+  const text = String(shell).trim();
+  if (text === 'bash' || text === 'sh') return true;
+  return /^(?:bash|sh)\s+(?:-[A-Za-z]*e[A-Za-z]*\s+)*-[A-Za-z]*e[A-Za-z]*\b.*\{0\}\s*$/.test(text) || /^(?:bash|sh)\b(?:\s+--?[\w-]+)*\s+-[A-Za-z]*e[A-Za-z]*\b/.test(text);
+}
 function stepsChange(id, was, now, out, context, matrix = null, events = null) {
   const left = [...now.steps];
   const before = out.loosened.length;
@@ -601,7 +612,7 @@ function stepsChange(id, was, now, out, context, matrix = null, events = null) {
     if (step.with !== null) actionChange(step.with, next.with ?? {}, where, out);
     else if (next.run !== step.run) {
       if (escapes(next.run) && !escapes(step.run)) out.loosened.push(`${where}: made to pass whatever happens`);
-      const found = rewriteChange(step.run, next.run, step.command, context, next['working-directory'] ?? now.dir);
+      const found = rewriteChange(step.run, next.run, step.command, context, next['working-directory'] ?? now.dir, { errexit: stopsOnFailure(next.shell ?? now.shell, now.windows) });
       for (const text of found.loosened) out.loosened.push(`${where}: ${text}`);
       for (const text of found.stricter) out.stricter.push(`${where}: ${text}`);
       rewritten.push(step.command);
