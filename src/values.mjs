@@ -135,9 +135,11 @@ const notIn = (items, other) => {
   return items.filter((item) => !known.has(item));
 };
 
-function worseSet(better, value, lock) {
+// NB-222: `excuse` holds the items that went and moved, which are no step back.
+function worseSet(better, value, lock, excuse) {
   if (better === 'lower') return notIn(value, lock).map((item) => ({ kind: 'item', item, change: 'added' }));
-  return notIn(lock, value).map((item) => ({ kind: 'item', item, change: 'removed' }));
+  const moved = excuse instanceof Set ? excuse : new Set();
+  return notIn(lock, value).filter((item) => !moved.has(item)).map((item) => ({ kind: 'item', item, change: 'removed' }));
 }
 
 // NB-04, NB-05: what got worse, empty when the ratchet holds.
@@ -146,7 +148,7 @@ export function worsening(type, better, value, lock, gone = NONE, excuse = null)
     const worse = better === 'lower' ? value > lock : value < lock;
     return worse ? [{ kind: 'number', lock, value }] : [];
   }
-  if (type === 'set') return worseSet(better, value, lock);
+  if (type === 'set') return worseSet(better, value, lock, excuse);
   return worseCounts(better, value, lock, gone, excuse);
 }
 

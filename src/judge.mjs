@@ -26,6 +26,7 @@ import { changedFields } from './fields.mjs';
 import { compileGlob, matchesAny } from './glob.mjs';
 import { changedSince, isAncestorOfHead, isShallow, listAt, listTrackedEntries, resolveCommit, showAt, trackedPaths } from './git.mjs';
 import { gitlinkAt, goneKeys, hasFileKeys, lineMoves } from './moved.mjs';
+import { testMoves } from './testmoves.mjs';
 import { underRoot } from './paths.mjs';
 import { loadConfig, loadLock, lockEntry } from './state.mjs';
 import { cmp, deepEqual, sortedUnique } from './util.mjs';
@@ -161,7 +162,8 @@ function lockLoosening(root, name, ratchet, { baseLock, workLock, turned, commit
   const held = normalizeValue(ratchet.type, before, name);
   // NB-39, NB-50: the lock of a change may follow a moved file, and a line moved to another file.
   const next = normalizeValue(ratchet.type, after, name);
-  const lines = hasFileKeys(ratchet) ? lineMoves(root, name, ratchet, commit, next, held) : null;
+  // NB-222: and a test held by name that moved.
+  const lines = hasFileKeys(ratchet) ? lineMoves(root, name, ratchet, commit, next, held) : testMoves(root, ratchet, commit, next, held);
   const worse = worsening(ratchet.type, ratchet.better, next, held, goneKeys(hasFileKeys(ratchet), held, root), lines?.excuse ?? null);
   if (worse.length > 0) return loosening(`lock:${name}`, 'the lock entry is weaker than in the base');
   // A change that turns the direction round is judged in the new direction too: a lock that only

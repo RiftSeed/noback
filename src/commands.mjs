@@ -11,6 +11,7 @@ import { assertJudgeReaches, assertOwnFiles, loadBaseState, loadWorkingState, re
 import { NOTHING_REACHED, reachedBy } from './match.mjs';
 import { globsOf, measureDetailed, measureRatchet } from './measure.mjs';
 import { goneKeys, hasFileKeys, lineMoves } from './moved.mjs';
+import { testMoves } from './testmoves.mjs';
 import { narrowTighten } from './narrow.mjs';
 import { brief, optOutLine, renderHuman } from './render.mjs';
 import { assertCleanStart, trackedState } from './tree.mjs';
@@ -100,7 +101,8 @@ export function tightenOne(root, name, def, lockRaw, measured, since = headCommi
   if (lockRaw === undefined) return { kept: measured, line: `locked ${esc(name)} at its measured value`, worse: false };
   const lock = lockValue(def.type, lockRaw, name);
   // NB-50: a line moved since then is no step back, and the lock takes the values per file.
-  const lines = hasFileKeys(def) ? lineMoves(root, name, def, since, measured, lock) : null;
+  // NB-222: on a set of tests held by name, a test moved with the same body is no step back either.
+  const lines = hasFileKeys(def) ? lineMoves(root, name, def, since, measured, lock) : testMoves(root, def, since, measured, lock);
   const worse = worsening(def.type, def.better, measured, lock, goneKeys(hasFileKeys(def), lock, root), lines?.excuse ?? null);
   // NB-74: in mode review a rise of narrow suppressions only takes the lock, and the check then waits
   // for the approval of the pull request, which settles it with no record.
