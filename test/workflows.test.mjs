@@ -138,7 +138,8 @@ test('NB-82 workflow: a test step removed, made to pass whatever happens, given 
   assert.match(after('    timeout-minutes: 20\n', '    timeout-minutes: 20\n    if: false\n').loosened.join(), /if: changed/);
   assert.match(after('    timeout-minutes: 20\n', '    timeout-minutes: 20\n    continue-on-error: true\n').loosened.join(), /job test: continue-on-error/);
   assert.match(after('    timeout-minutes: 20\n', '    timeout-minutes: 20\n    needs: [lint]\n').loosened.join(), /needs lint added/);
-  assert.match(after('node: [20, 22]', 'node: [22]').loosened.join(), /matrix entries removed/);
+  // NB-117: an older runtime dropped beside a newer one passes since round 10; the newest dropped does not.
+  assert.match(after('node: [20, 22]', 'node: [20]').loosened.join(), /matrix entries removed/);
   assert.match(after('  pull_request:\n', '').loosened.join(), /on: pull_request removed/);
   assert.match(after('    branches: [main]', '    branches: [main]\n    paths: [src/**]').loosened.join(), /on: push changed \(paths\)/);
   assert.match(after('timeout-minutes: 20', 'timeout-minutes: 90').loosened.join(), /timeout-minutes 20 → 90/);

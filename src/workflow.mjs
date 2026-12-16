@@ -9,11 +9,19 @@
 // pass whatever happens, or put under a condition that changed is a loosening; a step or a trigger
 // added, a matrix entry added and a timeout lowered are not. Everything else in the file is shown in a
 // warning for the code owner, and a file the reader is not sure of is judged whole.
+import { argsChange, rewriteChange } from './rewrite.mjs';
 import { readYaml } from './yaml.mjs';
 
 // The commands that run tests, type checks or lints, as words of a `run:` script.
 const COMMAND = String.raw`(?<![\w./-])(?:(?:npx|pnpx|bunx|pnpm\s+exec|yarn\s+exec)\s+)?(?:vitest|jest|mocha|ava|tap|tsc|vue-tsc|eslint|biome|oxlint|pytest|tox|nox|mypy|ruff|pyright|flake8|pylint)(?![\w./-])`;
+// NB-118: a package script named for a test, a lint or a type check, run by pnpm (in the root, in
+// every package with -r, or in those a filter names), npm, yarn or bun. The flags are part of the
+// command, so that `pnpm -r lint` narrowed to `pnpm lint` runs something else.
+const SCRIPT_WORD = String.raw`(?:test|lint|typecheck|type-check|types|check|tsc|vet)[\w:.-]*(?![\w:.-])`;
+const PNPM_FLAGS = String.raw`(?:\s+(?:-r|--recursive|--parallel|--stream|--no-bail|-w|--workspace-root|(?:--filter|-F)(?:=|\s+)\S+))*`;
 const KNOWN = [
+  new RegExp(String.raw`(?<![\w./-])pnpm${PNPM_FLAGS}\s+(?:run\s+)?${SCRIPT_WORD}`),
+  new RegExp(String.raw`(?<![\w./-])(?:npm\s+run(?:-script)?|yarn(?:\s+workspaces\s+foreach(?:\s+-\S+)*)?(?:\s+run)?|bun\s+run)\s+${SCRIPT_WORD}`),
   new RegExp(COMMAND),
   /(?<![\w./-])python[0-9.]*\s+-m\s+(?:pytest|mypy|tox|nox|unittest|ruff|pyright)(?![\w.-])/,
   /(?<![\w./-])(?:go|cargo)\s+(?:test|clippy|vet)(?![\w.-])/,
@@ -61,12 +69,28 @@ function triggers(on) {
   return null;
 }
 
+// NB-118: an action that runs a linter, read by its inputs.
+const LINT_ACTIONS = ['golangci/golangci-lint-action'];
+const actionOf = (uses) => (typeof uses === 'string' ? LINT_ACTIONS.find((name) => uses.startsWith(`${name}@`)) ?? null : null);
+const envOf = (value) => (isMap(value) ? value : value === undefined || value === null ? {} : { '': value });
+
+function stepOf(step, scripts) {
+  const action = actionOf(step.uses);
+  return {
+    ...Object.fromEntries(STEP_FIELDS.map((field) => [field, step[field] ?? null])),
+    run: typeof step.run === 'string' ? scriptText(step.run) : null,
+    command: action ?? testCommand(step.run, scripts),
+    with: action === null ? null : (isMap(step.with) ? step.with : {}),
+    env: envOf(step.env),
+  };
+}
+
 // What the judge reads of a workflow, or null when the reader is not sure of it.
 export function testSteps(text, scripts) {
   if (text === null) return null;
   const doc = readYaml(text);
   if (!isMap(doc)) return null;
-  if (doc.jobs === undefined) return { on: {}, jobs: {}, judged: [] };
+  if (doc.jobs === undefined) return { on: {}, jobs: {}, judged: [], env: envOf(doc.env) };
   if (!isMap(doc.jobs)) return null;
   const on = triggers(doc.on ?? null) ?? {};
   const shell = doc.defaults?.run?.shell ?? null;
@@ -74,20 +98,18 @@ export function testSteps(text, scripts) {
   for (const [id, job] of Object.entries(doc.jobs)) {
     if (!isMap(job)) return null;
     if (job.steps !== undefined && !Array.isArray(job.steps)) return null;
-    const steps = (job.steps ?? []).filter(isMap).map((step) => ({
-      ...Object.fromEntries(STEP_FIELDS.map((field) => [field, step[field] ?? null])),
-      run: typeof step.run === 'string' ? scriptText(step.run) : null,
-      command: testCommand(step.run, scripts),
-    }));
+    const steps = (job.steps ?? []).filter(isMap).map((step) => stepOf(step, scripts));
     const calls = typeof job.uses === 'string' && job.uses.startsWith('./');
     jobs[id] = {
       ...Object.fromEntries(JOB_FIELDS.map((field) => [field, job[field] ?? null])),
       shell: job.defaults?.run?.shell ?? shell,
+      dir: job.defaults?.run?.['working-directory'] ?? doc.defaults?.run?.['working-directory'] ?? null,
+      env: envOf(job.env),
       steps,
       judged: calls || steps.some((step) => step.command !== null),
     };
   }
-  return { on, jobs, judged: Object.keys(jobs).filter((id) => jobs[id].judged) };
+  return { on, jobs, judged: Object.keys(jobs).filter((id) => jobs[id].judged), env: envOf(doc.env) };
 }
 
 // The settings of an event that decide when it fires; inputs and the like decide nothing about the tests.
@@ -113,23 +135,55 @@ function timeoutLoosened(was, now) {
 
 // The matrix as rows to compare: each axis and its values, and the include and exclude entries.
 function matrixRows(strategy) {
-  if (strategy === null) return { rows: [], raw: null };
+  if (strategy === null) return { rows: [], axes: {}, include: [], raw: null };
   if (!isMap(strategy) || (strategy.matrix !== undefined && !isMap(strategy.matrix))) return { rows: null, raw: canon(strategy) };
   const matrix = strategy.matrix ?? {};
   const rows = [];
+  const axes = {};
+  const include = [];
   for (const [axis, values] of Object.entries(matrix)) {
     if (axis === 'include' || axis === 'exclude') {
       if (!Array.isArray(values)) return { rows: null, raw: canon(strategy) };
       for (const entry of values) rows.push(`${axis} ${canon(entry)}`);
-    } else if (Array.isArray(values)) {
-      for (const value of values) rows.push(`axis ${axis} ${canon(value)}`);
+      if (axis === 'include') include.push(...values);
     } else {
-      rows.push(`axis ${axis} ${canon(values)}`);
+      axes[axis] = Array.isArray(values) ? values : [values];
+      for (const value of axes[axis]) rows.push(`axis ${axis} ${canon(value)}`);
     }
   }
   const rest = Object.fromEntries(Object.entries(strategy).filter(([key]) => key !== 'matrix' && key !== 'fail-fast' && key !== 'max-parallel'));
   if (Object.keys(rest).length > 0) rows.push(`strategy ${canon(rest)}`);
-  return { rows, raw: null };
+  return { rows, axes, include, raw: null };
+}
+
+// NB-117: a version of a runtime, as numbers, or null. 16 Dec 2026, round 10, the engineering lead:
+// node 20 bumped to 22 in a matrix was a loosening, and so was an old row dropped beside a newer one.
+const versionOf = (value) => {
+  const found = /^v?(\d+(?:\.\d+)*)(?:\.x)?$/.exec(String(value));
+  return found === null ? null : found[1].split('.').map(Number);
+};
+const compareVersions = (a, b) => {
+  for (let at = 0; at < Math.max(a.length, b.length); at += 1) if ((a[at] ?? 0) !== (b[at] ?? 0)) return (a[at] ?? 0) - (b[at] ?? 0);
+  return 0;
+};
+const newest = (values) => values.map(versionOf).sort(compareVersions).at(-1);
+// A row of `include` without its versions: the runtime it stands for.
+const runtimeOf = (entry) => (isMap(entry) ? canon(Object.fromEntries(Object.entries(entry).filter(([, value]) => versionOf(value) === null))) : canon(entry));
+
+// A row that may go: a version of an axis that keeps a version at least as new, or an include row
+// whose runtime keeps another row.
+function mayGo(row, before, after) {
+  const axis = /^axis (\S+) /.exec(row);
+  if (axis !== null) {
+    const [was, now] = [before.axes[axis[1]] ?? [], after.axes[axis[1]] ?? []];
+    if (now.length === 0 || ![...was, ...now].every((value) => versionOf(value) !== null)) return false;
+    return compareVersions(newest(now), newest(was)) >= 0;
+  }
+  if (row.startsWith('include ')) {
+    const entry = before.include.find((item) => `include ${canon(item)}` === row);
+    return after.include.some((item) => runtimeOf(item) === runtimeOf(entry));
+  }
+  return false;
 }
 
 function matrixChange(was, now, where, out) {
@@ -139,10 +193,31 @@ function matrixChange(was, now, where, out) {
     return;
   }
   const gone = before.rows.filter((row) => !row.startsWith('exclude ') && !after.rows.includes(row));
+  const lost = gone.filter((row) => !mayGo(row, before, after));
   const excluded = after.rows.filter((row) => row.startsWith('exclude ') && !before.rows.includes(row));
-  if (gone.length > 0 || excluded.length > 0) out.loosened.push(`${where}: matrix entries removed (${[...gone, ...excluded].map((row) => row.replace(/^axis /, '')).join('; ')})`);
+  if (lost.length > 0 || excluded.length > 0) out.loosened.push(`${where}: matrix entries removed (${[...lost, ...excluded].map((row) => row.replace(/^axis /, '')).join('; ')})`);
+  else if (gone.length > 0) out.stricter.push(`${where}: matrix rows replaced by newer versions of the same runtime`);
   const added = after.rows.filter((row) => !row.startsWith('exclude ') && !before.rows.includes(row));
   if (added.length > 0) out.stricter.push(`${where}: matrix entries added`);
+}
+
+// NB-111: the settings of the environment that the test runners read.
+const RUNNER_ENV = /^(?:CI|NODE_OPTIONS|NODE_ENV|NODE_V8_COVERAGE|PYTEST_\w*|PYTHON\w*|PY_\w*|JEST_\w*|VITEST\w*|VITE_\w*|COVERAGE_\w*|MYPY\w*|RUFF_\w*|ESLINT\w*|TS_NODE_\w*|TSC_\w*|GO\w*|CGO_\w*|CARGO_\w*|RUST\w*|TOX_\w*|NOX_\w*|SKIP\w*|NPM_CONFIG_\w*|PNPM_\w*|YARN_\w*|GOLANGCI_\w*|BIOME_\w*|OXLINT\w*)$/i;
+function envChange(was, now, where, out, every) {
+  const keys = [...new Set([...Object.keys(was), ...Object.keys(now)])].filter((key) => canon(was[key] ?? null) !== canon(now[key] ?? null));
+  const judged = every ? keys : keys.filter((key) => RUNNER_ENV.test(key));
+  if (judged.length > 0) out.loosened.push(`${where} changed (${judged.sort().join(', ')})`);
+}
+
+// NB-118: golangci-lint-action told to pass whatever it finds, or to look at new issues only.
+const NEUTRAL_INPUTS = ['version', 'args', 'skip-cache', 'skip-save-cache', 'cache-invalidation-interval', 'install-mode', 'github-token', 'problem-matchers', 'verify'];
+function actionChange(was, now, where, out) {
+  const flags = argsChange(was.args, now.args);
+  for (const text of flags.loosened) out.loosened.push(`${where}: args ${text}`);
+  for (const text of flags.stricter) out.stricter.push(`${where}: args ${text}`);
+  if (truthy(now['only-new-issues'] ?? null) && !truthy(was['only-new-issues'] ?? null)) out.loosened.push(`${where}: only-new-issues: true, which reports only what the change adds`);
+  const keys = [...new Set([...Object.keys(was), ...Object.keys(now)])].filter((key) => !NEUTRAL_INPUTS.includes(key) && key !== 'only-new-issues' && canon(was[key] ?? null) !== canon(now[key] ?? null));
+  if (keys.length > 0) out.loosened.push(`${where}: its inputs changed (${keys.sort().join(', ')})`);
 }
 
 // The fields of a step or a job that decide whether it runs and whether its failure counts.
@@ -161,40 +236,40 @@ function fieldsChange(was, now, where, out, fields) {
 }
 
 // The steps of the base job that the judge reads, each matched to a step of the change with the same
-// script; what is left over was removed or changed.
-function stepsChange(id, was, now, out) {
+// script; what is left over was removed or changed. NB-110: a script rewritten is read around its
+// command; NB-111: the env of a test step is judged whole.
+function stepsChange(id, was, now, out, context) {
   const left = [...now.steps];
   const before = out.loosened.length;
   const rewritten = [];
   for (const step of was.steps.filter((candidate) => candidate.command !== null)) {
     const where = `job ${id}, the step that runs "${step.command}"`;
     // The same script first; else a step that still runs the same command, with its script rewritten.
-    let at = left.findIndex((candidate) => candidate.run === step.run);
+    let at = step.run === null ? -1 : left.findIndex((candidate) => candidate.run === step.run);
     if (at < 0) at = left.findIndex((candidate) => candidate.command === step.command);
     if (at < 0) {
       out.loosened.push(`${where}: removed, or changed so that it runs something else`);
       continue;
     }
     const next = left[at];
-    if (next.run !== step.run) {
+    if (step.with !== null) actionChange(step.with, next.with ?? {}, where, out);
+    else if (next.run !== step.run) {
       if (escapes(next.run) && !escapes(step.run)) out.loosened.push(`${where}: made to pass whatever happens`);
-      const skips = skipFlags(next.run).filter((flag) => !skipFlags(step.run).includes(flag));
-      if (skips.length > 0) out.loosened.push(`${where}: ${skips.join(', ')} added, which skips tests or passes with none`);
+      const found = rewriteChange(step.run, next.run, step.command, context, next['working-directory'] ?? now.dir);
+      for (const text of found.loosened) out.loosened.push(`${where}: ${text}`);
+      for (const text of found.stricter) out.stricter.push(`${where}: ${text}`);
       rewritten.push(step.command);
     }
+    envChange(step.env, next.env, `${where}: its env`, out, true);
     fieldsChange(step, next, where, out, ['shell', 'working-directory']);
     left.splice(at, 1);
   }
   if (out.loosened.length > before) return;
   if (rewritten.length > 0) out.stricter.push(`job ${id}: the script of the step that runs ${sortedList(rewritten)} rewritten, the command kept`);
-  if (left.some((step) => step.command !== null && !was.steps.some((old) => old.run === step.run))) out.stricter.push(`job ${id}: test steps added`);
+  if (left.some((step) => step.command !== null && !was.steps.some((old) => old.run === step.run && old.command === step.command))) out.stricter.push(`job ${id}: test steps added`);
 }
 
 const sortedList = (items) => [...new Set(items)].map((item) => `"${item}"`).join(', ');
-
-// Flags of the test runners that skip tests, or let a run with no test pass.
-const SKIP_FLAGS = /(?:^|\s)(--passWithNoTests|--pass-with-no-tests|--deselect|--ignore(?:-glob)?|--testPathIgnorePatterns|--exclude|--skip|--no-run|-k)(?=[\s=]|$)/g;
-const skipFlags = (run) => [...new Set([...String(run).matchAll(SKIP_FLAGS)].map((found) => found[1]))];
 
 // A job of the base that is gone, matched to a job new in the change that runs at least the same
 // commands: a job renamed is the same job.
@@ -206,7 +281,7 @@ function renamedJob(was, before, after) {
 }
 
 // What the change loosened and what it made stricter in the test steps of a workflow read on both sides.
-export function testStepsChange(before, after) {
+export function testStepsChange(before, after, context = null) {
   const out = { loosened: [], stricter: [] };
   if (before.judged.length === 0) {
     if (after.judged.length > 0) out.stricter.push('test steps added');
@@ -218,6 +293,7 @@ export function testStepsChange(before, after) {
   }
   const events = Object.keys(after.on).filter((event) => !Object.hasOwn(before.on, event));
   if (events.length > 0) out.stricter.push(`on: ${events.join(', ')} added`);
+  envChange(before.env ?? {}, after.env ?? {}, 'env of the file', out, false);
   const taken = new Set();
   for (const id of before.judged) {
     const was = before.jobs[id];
@@ -233,10 +309,11 @@ export function testStepsChange(before, after) {
     }
     const where = `job ${id}`;
     fieldsChange(was, now, where, out, ['uses', 'shell']);
+    envChange(was.env ?? {}, now.env ?? {}, `${where}: its env`, out, false);
     const needs = asList(now.needs).filter((name) => !asList(was.needs).includes(name));
     if (needs.length > 0) out.loosened.push(`${where}: needs ${needs.join(', ')} added`);
     matrixChange(was.strategy, now.strategy, where, out);
-    stepsChange(id, was, now, out);
+    stepsChange(id, was, now, out, context);
   }
   if (after.judged.some((id) => !taken.has(id) && before.jobs[id] === undefined)) out.stricter.push('jobs with test steps added');
   return out;
