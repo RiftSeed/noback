@@ -1,4 +1,4 @@
-import { appendFileSync, existsSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { bindApprovals, checkLogin, eventOf, readApprovals } from './approvals.mjs';
 import { codeownersCheck, codeownersInTree } from './codeowners.mjs';
@@ -18,6 +18,8 @@ import { renderAnnotations, renderSummary } from './summary.mjs';
 import { buildReport } from './report.mjs';
 import { detectJudge, nobackWorkflows, runnerPlaces, WORKFLOW_GLOBS } from './detect.mjs';
 import { TEST_STEPS } from './sections.mjs';
+import { madeTargets, MAKEFILE, makeScriptNames } from './makefile.mjs';
+import { compileGlob } from './glob.mjs';
 import { byNameRatchet, hasPython, hasTypeScript, languageLines, RUNNERS, starterConfig, TEST_PLACES, testGlobs } from './starter.mjs';
 import { ACTION, APPROVERS_FILE, ATTRIBUTES_FILE, ATTRIBUTES_LINE, attributesText, hasLockMergeRule, approversText, CHECK_NAME, CODEOWNERS_FILE, codeownersText, defaultBranch, GUARD_FILE, missingOwnerLines, WORKFLOW_FILE, workflowText, writeAll } from './setup.mjs';
 import { loadConfig, loadLock, lockEntry, readOptional, writeLock } from './state.mjs';
@@ -279,6 +281,21 @@ function nextSteps(options) {
   return ['next:', ...steps.map((step, index) => `  ${index + 1}. ${step}`)];
 }
 
+// NB-162: with --github, each Makefile by the targets the test steps of the workflows make.
+function madeMakefiles(root, tracked) {
+  const readText = (path) => {
+    if (!tracked.includes(path)) return null;
+    try {
+      return readFileSync(join(root, path), 'utf8');
+    } catch {
+      return null;
+    }
+  };
+  const workflows = WORKFLOW_GLOBS.map(compileGlob).flatMap((glob) => tracked.filter((path) => glob.test(path) && path !== WORKFLOW_FILE)).map(readText).filter((text) => text !== null);
+  const names = makeScriptNames(tracked.filter((path) => MAKEFILE.test(path)).map((path) => [path, readText(path)]).filter(([, text]) => text !== null));
+  return [...madeTargets(workflows, readText, names)].map(([path, sections]) => ({ path, sections, note: `by the targets a test step makes: ${sections.join(', ')}` }));
+}
+
 // NB-14, NB-47
 export function runInit(io, options = {}) {
   const root = repoRoot(io.cwd);
@@ -297,7 +314,9 @@ export function runInit(io, options = {}) {
   const tracked = trackedPaths(root);
   const tests = testGlobs(tracked);
   // NB-53: the configurations of the tools, by path, then the optional globs.
-  const tools = detectJudge(root, tracked);
+  const detectedTools = detectJudge(root, tracked);
+  const made = options.github ? madeMakefiles(root, tracked).filter(({ path }) => !detectedTools.paths.some((entry) => entry.path === path)) : [];
+  const tools = { ...detectedTools, paths: [...detectedTools.paths, ...made] };
   const detected = { ...tools, sectioned: [...(options.github ? WORKFLOW_GLOBS.map((glob) => ({ glob, sections: [TEST_STEPS] })) : []), ...tools.sectioned] };
   const { sectioned } = detected;
   const judge = [

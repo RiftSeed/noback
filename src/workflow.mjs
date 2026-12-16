@@ -52,6 +52,103 @@ function sorted(value) {
 // A script as one text: each line trimmed, the empty lines dropped.
 const scriptText = (run) => String(run).split('\n').map((line) => line.trim()).filter(Boolean).join('\n');
 
+// NB-161: Round 12, track M. 16 Dec 2026, replay of round 11: the end-to-end jobs of a monorepo ran
+// `pnpm turbo --filter <dir> test-dev`, and a Go project runs `make test`; neither was read as a test
+// step. A task runner (turbo, nx, lerna, make, just), alone or through npx, pnpm, yarn or bun, run on a
+// task named like a test, a lint or a type check, or on one that `scripts` names (a package script that
+// runs a test runner, or `make <target>` whose recipe runs one), is a test step. The command is the
+// runner with its flags and every task it runs, so a task taken out runs something else.
+export const TASK_NAME = /^(?:[\w.]+[-:])?(?:tests?|e2e|check|lint|typecheck|type-check|verify)(?:[-:][\w:.-]*)?$/;
+const TASK_RUNNER = /(?<![\w./-])(?:(?:npx|pnpx|bunx|npm[ \t]+exec|pnpm(?:[ \t]+exec)?|yarn(?:[ \t]+exec)?|bun[ \t]+x)[ \t]+)?(turbo|nx|lerna|g?make|just)(?![\w./-])/g;
+const RUNNER_VALUED = {
+  turbo: ['--filter', '-F', '--concurrency', '--cache-dir', '--env-mode', '--log-order', '--output-logs', '--cache', '--scope', '--since', '--ignore', '--graph', '--summarize', '--log-prefix'],
+  lerna: ['--scope', '--ignore', '--since', '--concurrency'],
+  nx: ['-c', '--configuration', '-p', '--projects', '--exclude', '--base', '--head', '--parallel', '--output-style'],
+  make: ['-C', '-f', '--file', '--directory', '-I', '-o', '-W'],
+  just: ['-f', '--justfile', '-d', '--working-directory', '--set'],
+};
+const NX_TARGETS = ['-t', '--target', '--targets'];
+// The words of the rest of a line up to a shell operator, each with where it ends; `${{ ... }}` is one word.
+function wordsWithEnds(rest) {
+  const masked = rest.replace(/\$\{\{[^}]*\}\}/g, (found) => found.replace(/\s/g, '_'));
+  const stop = masked.search(/\s#|[|&;<>`()]/);
+  const words = [];
+  for (const found of (stop < 0 ? masked : masked.slice(0, stop)).matchAll(/'[^']*'|"[^"]*"|\S+/g)) words.push({ word: found[0].replace(/^['"]|['"]$/g, ''), end: found.index + found[0].length });
+  return words;
+}
+// The tasks a runner is given, each with where the last one ends.
+function tasksOf(runner, words) {
+  const kind = runner.endsWith('make') ? 'make' : runner;
+  const valued = RUNNER_VALUED[kind] ?? [];
+  const tasks = [];
+  let end = 0;
+  let at = 0;
+  if ((kind === 'turbo' || kind === 'lerna') && words[0]?.word === 'run') at = 1;
+  if (kind === 'lerna' && at === 0) return { tasks, end };
+  let mode = kind === 'nx' ? 'first' : 'tasks';
+  for (; at < words.length; at += 1) {
+    const { word } = words[at];
+    if (word === '--') break;
+    if (word.startsWith('-')) {
+      const [name, value] = word.includes('=') ? [word.slice(0, word.indexOf('=')), word.slice(word.indexOf('=') + 1)] : [word, null];
+      if (kind === 'nx' && NX_TARGETS.includes(name)) {
+        if (value !== null) {
+          tasks.push(...value.split(','));
+          end = words[at].end;
+        } else mode = 'targets';
+        continue;
+      }
+      if (mode === 'targets') mode = 'done';
+      if (value === null && (valued.includes(name) || (kind === 'make' && name === '-j' && /^\d+$/.test(words[at + 1]?.word ?? '')))) at += 1;
+      continue;
+    }
+    if (kind === 'make' && word.includes('=')) continue;
+    if (mode === 'first') {
+      if (word === 'run' && words[at + 1] !== undefined) {
+        const target = words[at + 1].word.split(':')[1];
+        if (target !== undefined) tasks.push(target);
+        end = words[at + 1].end;
+        break;
+      }
+      if (['run-many', 'affected'].includes(word)) {
+        mode = 'flags';
+        continue;
+      }
+      tasks.push(word);
+      end = words[at].end;
+      break;
+    }
+    if (mode === 'flags' || mode === 'done') continue;
+    tasks.push(...word.split(',').filter(Boolean));
+    end = words[at].end;
+    if (kind === 'just') break;
+  }
+  return { tasks, end };
+}
+const isTestTask = (kind, task, scripts) => TASK_NAME.test(task) || scripts.includes(kind === 'make' ? `make ${task}` : task);
+function taskCommand(text, scripts) {
+  for (const line of text.split('\n')) {
+    for (const found of line.matchAll(TASK_RUNNER)) {
+      const start = found.index + found[0].length;
+      const { tasks, end } = tasksOf(found[1], wordsWithEnds(line.slice(start)));
+      const kind = found[1].endsWith('make') ? 'make' : found[1];
+      if (tasks.some((task) => isTestTask(kind, task, scripts))) return line.slice(found.index, start + end).replace(/\s+/g, ' ');
+    }
+  }
+  return null;
+}
+// NB-161: the tasks each runner in a text is given, for the scripts and targets they run in turn.
+export function taskCalls(text) {
+  const out = [];
+  for (const line of String(text).split('\n')) {
+    for (const found of line.matchAll(TASK_RUNNER)) {
+      const kind = found[1].endsWith('make') ? 'make' : found[1];
+      out.push({ kind, tasks: tasksOf(found[1], wordsWithEnds(line.slice(found.index + found[0].length))).tasks });
+    }
+  }
+  return out;
+}
+
 // The command a step runs that the judge reads, or null. `scripts` are the judged scripts of package.json.
 export function testCommand(run, scripts) {
   if (typeof run !== 'string') return null;
@@ -61,7 +158,7 @@ export function testCommand(run, scripts) {
     if (found !== null) return found[0].replace(/\s+/g, ' ');
   }
   for (const found of text.matchAll(RUNS_SCRIPT)) if (scripts.includes(found[1])) return found[0].replace(/\s+/g, ' ');
-  return null;
+  return taskCommand(text, scripts);
 }
 
 export const escapes = (run) => ESCAPES.some((pattern) => pattern.test(scriptText(run)));

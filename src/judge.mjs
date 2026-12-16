@@ -10,6 +10,7 @@ import { toxEnvs } from './tox.mjs';
 import { isTestConfig, isViteConfig, NO_TEST_PART, testPart } from './testblock.mjs';
 import { postsStatus, runsTests, testSteps, testStepsChange } from './workflow.mjs';
 import { scriptsChange, stepScripts } from './stepscripts.mjs';
+import { madeTargets, MAKEFILE, makeChange, makeScriptNames } from './makefile.mjs';
 import { freshNotes } from './fresh.mjs';
 import { goneWithDirectory, isLiteralGlob } from './gonedir.mjs';
 import { inlinedFrom, inlinedNotes } from './inlined.mjs';
@@ -383,6 +384,11 @@ function stricterOf(root, base, { path, bytes }, baseRead, sections, renames = (
   if (isPlainOnBothSides(root, base, path, bytes) && onlyCommentsChanged(path, part(before), part(after))) return { stricter: [], added: false, comments: true };
   // NB-112: the scripts of a package.json read by the rules of a rewrite.
   if (sections !== null && PACKAGE.test(path)) return packageOf(path, before, after, sections, configContext(root, base, baseRead));
+  // NB-162: the targets of a Makefile a test step makes, read by the same rules.
+  if (sections !== null && MAKEFILE.test(path)) {
+    const change = makeChange(before, after, sections, configContext(root, base, baseRead), posix.dirname(path) === '.' ? '' : posix.dirname(path));
+    return change.loosened.length > 0 ? { stricter: null, added: false, why: change.loosened } : { stricter: change.stricter, added: false };
+  }
   if (sections === null && isTestConfig(path) && isPlainOnBothSides(root, base, path, bytes)) {
     const was = testPart(before);
     if (was !== null && was === testPart(after)) return { stricter: [], added: false, tests: true };
@@ -518,16 +524,22 @@ function stepScriptNames(root, base) {
   if (found.names === undefined) {
     found.manifests = baseManifests(root, base, found.paths);
     const running = [...found.manifests.values()].flatMap((scripts) => Object.entries(scripts).filter(([, text]) => runsTests(text)).map(([name]) => name));
-    found.names = sortedUnique([...judgedScripts(base.config), ...running]);
+    // NB-162: `make <target>` for a target of a Makefile of the base whose recipe runs a test runner.
+    const makefiles = found.paths.filter((path) => MAKEFILE.test(path)).map((path) => [path, textOrNull(showAt(root, base.commit, path))]).filter(([, text]) => text !== null);
+    found.names = sortedUnique([...judgedScripts(base.config), ...running, ...makeScriptNames(makefiles)]);
   }
   return found;
 }
 
+// NB-112, NB-162: the sections each file is judged by because a judged test step runs them: the
+// scripts of a package.json (`scripts.<name>`) and the targets of a Makefile.
 function derivedScripts(root, base) {
   const workflows = baseScripts(root, base).paths.filter((path) => stepsJudged(base.config, path)).map((path) => textOrNull(showAt(root, base.commit, path))).filter((text) => text !== null);
   if (workflows.length === 0) return new Map();
   const { manifests, names } = stepScriptNames(root, base);
-  return stepScripts(manifests, workflows, names);
+  const scripts = [...stepScripts(manifests, workflows, names)].map(([path, found]) => [path, found.map((name) => `scripts.${name}`)]);
+  const targets = madeTargets(workflows, (path) => textOrNull(showAt(root, base.commit, path)), names);
+  return new Map([...scripts, ...targets]);
 }
 
 // NB-82: a workflow judged by its test steps.
@@ -582,7 +594,7 @@ function changedJudgeFiles(root, base) {
   if (regexes.length === 0) return [];
   const derived = derivedScripts(root, base);
   const sectionsFor = (path) => {
-    const extra = (derived.get(path) ?? []).map((name) => `scripts.${name}`);
+    const extra = derived.get(path) ?? [];
     if (!matchesAny(path, regexes)) return sortedUnique(extra);
     const own = sectionsOfPath(base.config, path);
     return own === null ? null : sortedUnique([...own, ...extra]);

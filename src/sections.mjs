@@ -6,10 +6,12 @@
 // 15 Dec 2026, replay on public repositories: in one Python project 28 of 200 changes were stopped
 // on its pyproject.toml, most of them a release.
 import { fail } from './errors.mjs';
+import { MAKEFILE, makePart } from './makefile.mjs';
 import { readYaml } from './yaml.mjs';
 
-export const SECTION_FILE = /\.(?:toml|cfg|ini|json|ya?ml)$|(?:^|\/)\.npmrc$/i;
-export const SECTION_FILES_TEXT = '.toml, .cfg, .ini and .json files, from .yml and .yaml files and from .npmrc';
+// NB-162: a Makefile is read by its targets.
+export const SECTION_FILE = /\.(?:toml|cfg|ini|json|ya?ml)$|(?:^|\/)\.npmrc$|(?:^|\/)(?:GNUmakefile|[Mm]akefile)$/i;
+export const SECTION_FILES_TEXT = '.toml, .cfg, .ini and .json files, from .yml and .yaml files, from .npmrc and from Makefiles';
 // NB-82: a workflow judged by its test steps names this one section, alone.
 export const TEST_STEPS = 'test-steps';
 export const YAML_FILE = /\.ya?ml$/i;
@@ -24,6 +26,7 @@ export const HEADER_FILE = /\.(?:cfg|ini)$/i;
 const headerPattern = (name) => new RegExp(`^${name.slice(1, -1).split('*').map((part) => part.replace(/[.+?^$()|{}\\]/g, '\\$&')).join('.*')}$`);
 
 const kindOf = (path) => {
+  if (MAKEFILE.test(path)) return 'make';
   if (/(?:^|\/)\.npmrc$/i.test(path)) return 'npmrc';
   if (YAML_FILE.test(path)) return 'yaml';
   const found = /\.(toml|cfg|ini|json)$/i.exec(path);
@@ -232,5 +235,6 @@ export function judgedPart(path, text, sections) {
   if (kind === 'ini') return iniPart(text, sections);
   if (kind === 'npmrc') return npmrcPart(text, sections);
   if (kind === 'yaml') return yamlPart(text, sections);
+  if (kind === 'make') return makePart(text, sections);
   return jsonPart(text, sections);
 }
