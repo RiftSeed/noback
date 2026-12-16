@@ -438,8 +438,17 @@ function listMove(key, was, now) {
   const grows = positiveWas.every((item) => positiveNow.includes(item)) && negativeNow.every((item) => negativeWas.includes(item));
   return grows ? 'widened' : 'narrowed';
 }
+// NB-160: Round 12, track M. 16 Dec 2026, replay of round 11: `push` with `branches` and `tags` runs on a
+// push that matches either; with only one of them written, pushes of the other kind do not run it at
+// all. A `branches` (or `branches-ignore`) filter dropped while a `tags` (or `tags-ignore`) filter stays
+// stops the pushes to every branch from running the workflow, and the same the other way round: only a
+// filter dropped that leaves the event with no filter of either kind runs it in more cases.
+const BRANCH_FILTERS = ['branches', 'branches-ignore'];
+const TAG_FILTERS = ['tags', 'tags-ignore'];
+const otherKind = (key) => (BRANCH_FILTERS.includes(key) ? TAG_FILTERS : TAG_FILTERS.includes(key) ? BRANCH_FILTERS : []);
+const droppedBeside = (key, was, now) => was[key] !== null && now[key] === null && otherKind(key).some((other) => now[other] !== null);
 function filtersChange(was, now) {
-  const moves = FILTERS.map((key) => [key, listMove(key, was[key], now[key])]);
+  const moves = FILTERS.map((key) => [key, droppedBeside(key, was, now) ? 'narrowed' : listMove(key, was[key], now[key])]);
   return { narrowed: moves.filter(([, move]) => move === 'narrowed').map(([key]) => key), widened: moves.filter(([, move]) => move === 'widened').map(([key]) => key) };
 }
 
