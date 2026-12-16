@@ -238,19 +238,31 @@ test('NB-30 self: the test list may only grow', () => {
 function skippedOnThisPlatform() {
   const marks = [...(process.platform === 'linux' ? [] : ['anyByteNames', 'linuxOnly']), ...(process.platform === 'win32' ? ['posixOnly'] : [])];
   if (marks.length === 0) return [];
-  const marked = new RegExp(`^test\\('(.*)', (?:${marks.join('|')}), `, 'gm');
+  // 16 Dec 2026, CI on Windows: a title written as a template (`NB-125 attacks python: ${shortcut.name}`)
+  // or with an escaped quote was missed by a reader of plain single-quoted titles. Each marked title
+  // becomes a pattern: an escape is undone, and a `${...}` stands for any text.
+  const marked = new RegExp(`^\\s*test\\((['\`])((?:\\\\.|(?!\\1).)*)\\1, (?:${marks.join('|')}), `, 'gm');
   const files = readdirSync(join(ROOT, 'test')).filter((name) => name.endsWith('.test.mjs'));
-  return files.flatMap((name) => [...read(`test/${name}`).matchAll(marked)].map((found) => found[1])).sort();
+  return files.flatMap((name) => [...read(`test/${name}`).matchAll(marked)].map((found) => found[2]));
+}
+
+const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+function titlePattern(source) {
+  const parts = source.replace(/\\(.)/g, '$1').split(/\$\{[^}]*\}/);
+  return new RegExp(`^${parts.map(escapeRegExp).join('.+')}$`);
 }
 
 test('NB-30 self: check passes on this repository', () => {
   const { stdout } = cli(ROOT, ['check', '--json']);
   const report = JSON.parse(stdout);
-  const skipped = skippedOnThisPlatform();
+  const patterns = skippedOnThisPlatform().map(titlePattern);
   const others = Object.entries(report.ratchets).filter(([name]) => name !== 'tests');
   assert.deepEqual(others.filter(([, ratchet]) => ratchet.verdict === 'slipped').map(([name]) => name), []);
-  assert.deepEqual(report.ratchets.tests.difference?.removed ?? [], skipped);
-  assert.equal(report.exit, skipped.length === 0 ? 0 : 1);
+  const removed = report.ratchets.tests.difference?.removed ?? [];
+  // Every test the check names is one marked for another platform, and every marked title is named.
+  assert.deepEqual(removed.filter((title) => !patterns.some((pattern) => pattern.test(title))), []);
+  assert.deepEqual(patterns.filter((pattern) => !removed.some((title) => pattern.test(title))).map(String), []);
+  assert.equal(report.exit, patterns.length === 0 ? 0 : 1);
 });
 
 test('NB-37 action: a composite action that runs check from its own copy with the base and an optional report', () => {

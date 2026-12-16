@@ -92,8 +92,10 @@ test('NB-137 init: the workspaces of package.json are members too, as a list or 
 
 test('NB-137 formats: the listings of vitest and of jest are read as several JSON documents, one after another', () => {
   const root = tmp();
-  const vitest = `[{"name":"a","file":"${root}/x/a.test.js"}]\n[\n  {"name":"b","file":"${root}/y/b.test.js"}\n]\n`;
+  // 16 Dec 2026, CI on Windows: a path of the temporary folder holds backslashes, written into JSON escaped.
+  const at = (file) => JSON.stringify(`${root}/${file}`);
+  const vitest = `[{"name":"a","file":${at('x/a.test.js')}}]\n[\n  {"name":"b","file":${at('y/b.test.js')}}\n]\n`;
   assert.deepEqual(parseFormat('vitest-list', vitest, root), ['x/a.test.js > a', 'y/b.test.js > b']);
-  const jest = `{"testResults":[{"name":"${root}/x/a.test.js","assertionResults":[{"ancestorTitles":[],"title":"a"}]}]}\nsome log [not json]\n{"testResults":[{"name":"${root}/y/b.test.js","assertionResults":[{"ancestorTitles":["g"],"title":"b"}]}]}\n`;
+  const jest = `{"testResults":[{"name":${at('x/a.test.js')},"assertionResults":[{"ancestorTitles":[],"title":"a"}]}]}\nsome log [not json]\n{"testResults":[{"name":${at('y/b.test.js')},"assertionResults":[{"ancestorTitles":["g"],"title":"b"}]}]}\n`;
   assert.equal(parseFormat('jest-json', jest, root).length, 2);
 });
