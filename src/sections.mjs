@@ -7,6 +7,7 @@
 // on its pyproject.toml, most of them a release.
 import { fail } from './errors.mjs';
 import { MAKEFILE, makePart } from './makefile.mjs';
+import { TOOL_OVERRIDES, toolOverrides } from './overrides.mjs';
 import { readYaml } from './yaml.mjs';
 
 // NB-162: a Makefile is read by its targets.
@@ -113,7 +114,7 @@ function jsonValue(value, section) {
 }
 
 // A JSON file that does not parse is judged whole.
-function jsonPart(text, sections) {
+function jsonPart(path, text, sections) {
   let value;
   try {
     value = JSON.parse(text);
@@ -121,7 +122,16 @@ function jsonPart(text, sections) {
     return text;
   }
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return text;
-  return JSON.stringify(sections.map((key) => [key, jsonValue(value, key)]));
+  return JSON.stringify([...sections.map((key) => [key, jsonValue(value, key)]), ...toolPair(path, value, false)]);
+}
+
+// NB-208: the overrides of the test tools, a pair of their own after the sections, where there are some.
+const PACKAGE_JSON = /(?:^|\/)package\.json$/;
+const PNPM_WORKSPACE = /(?:^|\/)pnpm-workspace\.yaml$/;
+function toolPair(path, value, workspace) {
+  if (!(workspace ? PNPM_WORKSPACE : PACKAGE_JSON).test(path)) return [];
+  const found = toolOverrides(value, { workspace });
+  return found === null ? [] : [[TOOL_OVERRIDES, found]];
 }
 
 // NB-85: `.npmrc` is read key by key: `key=value` lines, `#` and `;` starting a comment. npm reads a
@@ -142,10 +152,10 @@ function npmrcPart(text, sections) {
 
 // NB-85: a YAML file is read by its top-level keys (`.yarnrc.yml`: `scriptShell`, `enableScripts`). A
 // file the reader of NB-81 is not sure of is judged whole.
-function yamlPart(text, sections) {
+function yamlPart(path, text, sections) {
   const value = readYaml(text);
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return text;
-  return JSON.stringify(sections.map((key) => [key, Object.hasOwn(value, key) ? value[key] : null]));
+  return JSON.stringify([...sections.map((key) => [key, Object.hasOwn(value, key) ? value[key] : null]), ...toolPair(path, value, true)]);
 }
 
 // NB-123: Round 10, track J. 16 Dec 2026, the veteran and a fresh reviewer: "conftest.py is judged
@@ -270,20 +280,121 @@ function noxPart(text) {
   return noxUnits(text).filter((unit) => unit.kept).flatMap((unit) => unit.lines).join('\n');
 }
 
+// NB-200: Round 14, track P. 16 Dec 2026, an evaluator in a Python project: a pytest plugin registered
+// under `[project.entry-points.pytest11]` rewrote the failed reports, and every test passed with the bug
+// in place. pytest loads every plugin a package registers by the entry point group `pytest11`, so where a
+// pyproject.toml or a setup.cfg is judged by its pytest section, its pytest11 entries are judged with it:
+// a table whose name holds `pytest11` (`[project.entry-points.pytest11]`, `[tool.poetry.plugins."pytest11"]`),
+// a statement of another table that names it (`pytest11 = {...}` under `[project.entry-points]`), and the
+// `pytest11 =` key of `[options.entry_points]` with its lines. A setup.py is judged by the section
+// `pytest-plugins` alone: the text from each `pytest11` to the end of its value. Nothing else of the file
+// is read, so a version bump or another entry point passes.
+export const PYTEST_PLUGINS = 'pytest-plugins';
+export const SETUP_PY = /(?:^|\/)setup\.py$/;
+const PLUGIN_GROUP = /\bpytest11\b/;
+
+function tomlPlugins(text) {
+  const out = [];
+  let table = '';
+  let whole = false;
+  let state = { depth: 0, string: null };
+  let statement = [];
+  for (const line of text.split(/\r?\n/)) {
+    const open = state.depth === 0 && state.string === null;
+    const header = open ? TOML_HEADER.exec(line) : null;
+    if (header !== null) {
+      table = tomlName(header[1]);
+      whole = /(?:^|\.)pytest11(?:\.|$)/.test(table);
+      continue;
+    }
+    if (open) statement = [];
+    statement.push(line.trim());
+    state = tomlDepth(line, state);
+    if (state.depth !== 0 || state.string !== null) continue;
+    const body = statement.filter((part) => part !== '' && !part.startsWith('#')).join(' ');
+    if (body !== '' && (whole || PLUGIN_GROUP.test(body))) out.push(`[${table}] ${body}`);
+  }
+  return out;
+}
+
+function iniPlugins(text) {
+  const out = [];
+  let section = '';
+  let taking = false;
+  for (const line of text.split(/\r?\n/)) {
+    const header = INI_HEADER.exec(line);
+    if (header !== null) {
+      section = header[1].trim();
+      taking = false;
+      continue;
+    }
+    if (taking && /^[ \t]+\S/.test(line)) {
+      out.push(line.trim());
+      continue;
+    }
+    taking = section === 'options.entry_points' && /^[ \t]*pytest11[ \t]*[=:]/.test(line);
+    if (taking) out.push(line.trim());
+  }
+  return out;
+}
+
+// From each `pytest11` of a setup.py to where the brackets opened after it close, or to the end of its line.
+function pythonPlugins(text) {
+  const out = [];
+  for (const found of text.matchAll(/pytest11/g)) {
+    let depth = 0;
+    let end = found.index;
+    for (; end < text.length; end += 1) {
+      const c = text[end];
+      if ('([{'.includes(c)) depth += 1;
+      else if (')]}'.includes(c)) {
+        depth -= 1;
+        if (depth <= 0) {
+          end += depth === 0 ? 1 : 0;
+          break;
+        }
+      } else if ((c === ',' || c === '\n') && depth === 0) break;
+    }
+    out.push(text.slice(found.index, end).replace(/\s+/g, ' ').trim());
+  }
+  return out;
+}
+
+const PYTEST_TOML = (section) => section === 'tool.pytest' || section.startsWith('tool.pytest.');
+const PYTEST_INI = (section) => ['pytest', 'tool:pytest', '[pytest]', '[tool:pytest]'].includes(section);
+
+// The pytest11 entries a judged file holds, as lines, empty where it holds none or is not read for them.
+export function pluginPart(path, text, sections) {
+  if (text === null || sections === null) return '';
+  if (SETUP_PY.test(path)) return sections.includes(PYTEST_PLUGINS) ? pythonPlugins(text).join('\n') : '';
+  const kind = kindOf(path);
+  if (kind === 'toml' && sections.some(PYTEST_TOML)) return tomlPlugins(text).join('\n');
+  if (kind === 'ini' && sections.some(PYTEST_INI)) return iniPlugins(text).join('\n');
+  return '';
+}
+
 const isHooks = (sections) => sections.length === 1 && sections[0] === PYTEST_HOOKS;
 const isNox = (sections) => sections.length === 1 && sections[0] === NOX_SESSIONS;
 
-// The part of a file that the judge reads, as text. An absent file is the empty text.
-export function judgedPart(path, text, sections) {
+// The part of a file that the judge reads, as text. An absent file is the empty text. NB-200: with
+// `plugins`, the pytest11 entries follow it, where the file holds some.
+export function judgedPart(path, text, sections, { plugins = true } = {}) {
   if (isHooks(sections) && CONFTEST_FILE.test(path)) return text === null ? '' : conftestPart(text);
   if (isNox(sections) && NOXFILE.test(path)) return text === null ? '' : noxPart(text);
+  if (SETUP_PY.test(path) && sections.length === 1 && sections[0] === PYTEST_PLUGINS) return pluginPart(path, text, sections);
+  const part = sectionsPart(path, text, sections);
+  const found = plugins ? pluginPart(path, text, sections) : '';
+  return found === '' ? part : `${part}\n${found}`;
+}
+
+function sectionsPart(path, text, sections) {
   const kind = kindOf(path);
   if (kind === null) fail(`judge: sections are read only from ${SECTION_FILES_TEXT}, and ${path} is none`);
   if (text === null) return '';
   if (kind === 'toml') return tomlPart(text, sections);
   if (kind === 'ini') return iniPart(text, sections);
   if (kind === 'npmrc') return npmrcPart(text, sections);
-  if (kind === 'yaml') return yamlPart(text, sections);
+  if (kind === 'yaml') return yamlPart(path, text, sections);
   if (kind === 'make') return makePart(text, sections);
-  return jsonPart(text, sections);
+  return jsonPart(path, text, sections);
 }

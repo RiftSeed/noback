@@ -7,6 +7,7 @@
 // `yarn workspaces foreach`, `lerna run`, `turbo run` and `nx run`, with the scripts those run in turn.
 // A script rewritten is read by the rules of NB-110; a script added passes, one removed is a loosening.
 import { posix } from 'node:path';
+import { overridesChange, TOOL_OVERRIDES } from './overrides.mjs';
 import { rewriteChange } from './rewrite.mjs';
 import { workspaceList } from './stricter.mjs';
 import { escapes, taskCalls, testCommand, testSteps } from './workflow.mjs';
@@ -74,6 +75,13 @@ export function scriptsChange(path, before, after, context) {
   for (const key of [...new Set([...was.keys(), ...now.keys()])].sort()) {
     const [old, fresh] = [was.get(key) ?? null, now.get(key) ?? null];
     if (JSON.stringify(old) === JSON.stringify(fresh)) continue;
+    // NB-208: the overrides of the test tools.
+    if (key === TOOL_OVERRIDES) {
+      const change = overridesChange(old, fresh);
+      out.loosened.push(...change.loosened);
+      out.stricter.push(...change.stricter);
+      continue;
+    }
     // NB-119: the packages of the workspace, a list (or `{ packages }`) that may only grow.
     if (key === 'workspaces') {
       const packages = (value) => (value !== null && typeof value === 'object' && !Array.isArray(value) ? value.packages : value);

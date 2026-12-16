@@ -12,7 +12,8 @@ import { mapList, mapTable, NO_RENAMES } from './renames.mjs';
 import { isEnvSection, toxSections } from './tox.mjs';
 import { scriptTokens } from './comments.mjs';
 import { golangciNotes } from './golangci.mjs';
-import { judgedPart } from './sections.mjs';
+import { overridesChange as toolOverridesChange, TOOL_OVERRIDES } from './overrides.mjs';
+import { judgedPart, pluginPart } from './sections.mjs';
 import { readYaml } from './yaml.mjs';
 import { runsNoback, WORKFLOW_PATH as WORKFLOW } from './setup.mjs';
 import { includedBy, reachNote } from './tsreach.mjs';
@@ -637,16 +638,120 @@ const severityOf = (token) => {
   return Object.hasOwn(FLAT_SEVERITY, text) ? FLAT_SEVERITY[text] : null;
 };
 function flatEslint(was, now) {
-  if (was === null || now === null || was.length !== now.length) return null;
+  if (was === null || now === null) return null;
+  const hunks = tokenHunks(was, now);
+  if (hunks === null) return null;
   const notes = [];
-  for (let at = 0; at < was.length; at += 1) {
-    if (was[at].text === now[at].text) continue;
-    const key = was[at - 1]?.text === ':' ? at - 2 : was[at - 1]?.text === '[' && was[at - 2]?.text === ':' ? at - 3 : -1;
-    const [from, to] = [severityOf(was[at]), severityOf(now[at])];
-    if (key < 0 || from === null || to === null || to <= from || was[key].kind !== 'string') return null;
-    notes.push(`${was[key].text} ${was[at].text} → ${now[at].text}`);
+  for (const { from, removed, added } of hunks) {
+    const found = removed === added.length ? raisedSeverities(was, now, from, added) : removed === 0 ? addedRules(was, from, added) : null;
+    if (found === null) return null;
+    notes.push(...found);
   }
   return notes;
+}
+
+// A severity raised in place: each token that moved is the severity of a rule named by a string.
+function raisedSeverities(was, now, from, added) {
+  const notes = [];
+  for (let offset = 0; offset < added.length; offset += 1) {
+    const at = from + offset;
+    if (was[at].text === added[offset].text) continue;
+    const key = was[at - 1]?.text === ':' ? at - 2 : was[at - 1]?.text === '[' && was[at - 2]?.text === ':' ? at - 3 : -1;
+    const [before, after] = [severityOf(was[at]), severityOf(added[offset])];
+    if (key < 0 || before === null || after === null || after <= before || was[key].kind !== 'string') return null;
+    notes.push(`${was[key].text} ${was[at].text} → ${added[offset].text}`);
+  }
+  return notes;
+}
+
+// NB-209: Round 14, track P. 16 Dec 2026, two evaluators: `eqeqeq: 'error'` added to eslint.config.js
+// needed a record, since a JavaScript configuration is judged whole. Tokens inserted inside the object
+// that is the value of a `rules` key, which read as whole entries `name: 'error'` (or `2`, or `['error']`)
+// and nothing else, add rules at the strictest level: no option, no `warn` (a preset may hold the rule at
+// error), no spread, no expression. Returns the notes, or null.
+function addedRules(was, at, tokens) {
+  let list = tokens;
+  if (list[0]?.text === ',') list = list.slice(1);
+  else if (list.at(-1)?.text === ',') list = list.slice(0, -1);
+  let open = -1;
+  for (let i = at - 1, depth = 0; i >= 0; i -= 1) {
+    if (CLOSERS.has(was[i].text)) depth += 1;
+    else if (OPENERS.has(was[i].text)) {
+      if (depth === 0) {
+        open = i;
+        break;
+      }
+      depth -= 1;
+    }
+  }
+  if (open < 2 || was[open].text !== '{' || was[open - 1].text !== ':' || ruleKey(was[open - 2]) !== 'rules') return null;
+  const notes = [];
+  for (let i = 0; i < list.length;) {
+    const name = ruleKey(list[i]);
+    if (name === null || list[i + 1]?.text !== ':') return null;
+    const plain = severityOf(list[i + 2]);
+    const boxed = list[i + 2]?.text === '[' && list[i + 4]?.text === ']' ? severityOf(list[i + 3]) : null;
+    const severity = plain ?? boxed;
+    if (severity !== 2) return null;
+    const end = plain !== null ? i + 3 : i + 5;
+    notes.push(`${list[i].text} added at ${plain !== null ? list[i + 2].text : list[i + 3].text}`);
+    if (end < list.length && list[end].text !== ',') return null;
+    i = end + 1;
+  }
+  return notes.length > 0 ? notes : null;
+}
+
+const OPENERS = new Set(['{', '[', '(']);
+const CLOSERS = new Set(['}', ']', ')']);
+const ruleKey = (token) => (token === undefined ? null : token.kind === 'string' && !token.text.startsWith('`') ? token.text.slice(1, -1) : token.kind === 'word' ? token.text : null);
+
+// The hunks of a token diff, as { from: index in `was`, removed: count, added: tokens }, or null when the
+// part that differs is too long to compare.
+const MAX_CELLS = 4_000_000;
+function tokenHunks(was, now) {
+  let start = 0;
+  while (start < was.length && start < now.length && was[start].text === now[start].text) start += 1;
+  let endWas = was.length;
+  let endNow = now.length;
+  while (endWas > start && endNow > start && was[endWas - 1].text === now[endNow - 1].text) {
+    endWas -= 1;
+    endNow -= 1;
+  }
+  const [a, b] = [was.slice(start, endWas), now.slice(start, endNow)];
+  if (a.length === 0 && b.length === 0) return [];
+  if ((a.length + 1) * (b.length + 1) > MAX_CELLS) return null;
+  // Longest common subsequence, from the end, then walked from the start.
+  const width = b.length + 1;
+  const table = new Uint32Array((a.length + 1) * width);
+  for (let i = a.length - 1; i >= 0; i -= 1) {
+    for (let j = b.length - 1; j >= 0; j -= 1) {
+      table[i * width + j] = a[i].text === b[j].text ? table[(i + 1) * width + j + 1] + 1 : Math.max(table[(i + 1) * width + j], table[i * width + j + 1]);
+    }
+  }
+  const hunks = [];
+  let current = null;
+  const flush = () => {
+    if (current !== null) hunks.push(current);
+    current = null;
+  };
+  let [i, j] = [0, 0];
+  while (i < a.length || j < b.length) {
+    if (i < a.length && j < b.length && a[i].text === b[j].text) {
+      flush();
+      i += 1;
+      j += 1;
+    } else if (j < b.length && (i === a.length || table[i * width + j + 1] >= table[(i + 1) * width + j])) {
+      current ??= { from: start + i, removed: 0, added: [] };
+      current.added.push(b[j]);
+      j += 1;
+    } else {
+      current ??= { from: start + i, removed: 0, added: [] };
+      current.removed += 1;
+      i += 1;
+    }
+  }
+  flush();
+  return hunks;
 }
 
 // NB-119: the packages of a workspace. A pattern added passes; one removed, or an exclusion (`!`)
@@ -663,6 +768,13 @@ function workspacePairs(before, after) {
   const [was, now] = [new Map(before), new Map(after)];
   const notes = [];
   for (const key of new Set([...was.keys(), ...now.keys()])) {
+    // NB-208: the overrides and catalogs of the test tools.
+    if (key === TOOL_OVERRIDES) {
+      const change = toolOverridesChange(was.get(key) ?? null, now.get(key) ?? null);
+      if (change.loosened.length > 0) return null;
+      notes.push(...change.stricter);
+      continue;
+    }
     const added = workspaceList(was.get(key) ?? null, now.get(key) ?? null);
     if (added === null) return null;
     if (added.length > 0) notes.push(`${key}: ${added.join(', ')} added`);
@@ -731,9 +843,14 @@ export function floorOf(text) {
 export function stricterNotes(path, before, after, sections = null, context = {}) {
   if (before === null || after === null) return null;
   if (WORKFLOW.test(path)) return actionBumps(before, after);
+  // NB-200: a pytest plugin registered, removed or pointed elsewhere is never stricter.
+  if (pluginPart(path, before, sections) !== pluginPart(path, after, sections)) {
+    context?.why?.push('a pytest plugin registered by the entry point group pytest11 changed: pytest loads it into every run');
+    return null;
+  }
   const reader = readerOf(path);
   if (reader === null) return null;
-  const part = (text) => (sections === null ? text : judgedPart(path, text, sections));
+  const part = (text) => (sections === null ? text : judgedPart(path, text, sections, { plugins: false }));
   // NB-165: a file that states no floor of its own (tox.ini, .flake8, mypy.ini) is read against the floor
   // of the project, from pyproject.toml or setup.cfg at the root.
   const own = { before: floorOf(before), after: floorOf(after) };

@@ -7,7 +7,7 @@
 import { readFileSync } from 'node:fs';
 import { extname, join } from 'node:path';
 import { compileGlob, matchesAny } from './glob.mjs';
-import { NOX_SESSIONS, NOXFILE, PYTEST_HOOKS } from './sections.mjs';
+import { NOX_SESSIONS, NOXFILE, PYTEST_HOOKS, PYTEST_PLUGINS } from './sections.mjs';
 import { readYaml } from './yaml.mjs';
 import { runsNoback, WORKFLOW_PATH } from './setup.mjs';
 import { sortedUnique } from './util.mjs';
@@ -204,6 +204,8 @@ const DEPENDENCY_TOOLS = {
 const PYTHON_RUN = ['coverage.py', 'mypy', 'ruff', 'pyright', 'flake8'];
 // NB-123: Round 10, track J: every conftest.py by its pytest hooks, so that a fixture added passes.
 const CONFTEST = { '**/conftest.py': [PYTEST_HOOKS] };
+// NB-200: every setup.py by the pytest plugins it registers.
+const SETUP_PY = { '**/setup.py': [PYTEST_PLUGINS] };
 const PYTHON_SHARED = ['pyproject.toml', 'setup.cfg', 'tox.ini'];
 const NOX_NOTE = 'by its sessions that run tests, linters or type checkers: a session added or one that runs something else needs no record';
 const TYPESCRIPT_SOURCE = /\.(?:ts|tsx|mts|cts)$/;
@@ -363,7 +365,7 @@ export function detectJudge(root, tracked) {
   const skipped = [];
   // NB-72: Vitest reads vite.config.* where it has no file of its own, or merges it into its own.
   const extra = dependencies.has('vitest') ? ['**/vite.config.*'] : [];
-  const sectioned = python ? { ...CONFTEST, ...Object.fromEntries(MIXED.filter(({ names }) => PYTHON_SHARED.includes(names[0])).map(({ names, judged }) => [`**/${names[0]}`, sortedUnique(judged)])) } : {};
+  const sectioned = python ? { ...CONFTEST, ...SETUP_PY, ...Object.fromEntries(MIXED.filter(({ names }) => PYTHON_SHARED.includes(names[0])).map(({ names, judged }) => [`**/${names[0]}`, sortedUnique(judged)])) } : {};
   const names = (tool) => (TOOLS[tool]?.names ?? []).map((name) => `**/${name}`);
   for (const glob of [...[...tools].flatMap(names), ...extra, ...Object.keys(sectioned)]) {
     const matcher = compileGlob(glob);

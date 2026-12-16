@@ -2,7 +2,7 @@ import { posix } from 'node:path';
 import { fail } from './errors.mjs';
 import { FORMATS } from './formats.mjs';
 import { isPlainObject, parseJson, sortedUnique } from './util.mjs';
-import { CONFTEST_FILE, HEADER_FILE, HEADER_NAME, NOX_SESSIONS, NOXFILE, PYTEST_HOOKS, SECTION_FILE, SECTION_FILES_TEXT, SECTION_NAME, TEST_STEPS, YAML_FILE } from './sections.mjs';
+import { CONFTEST_FILE, HEADER_FILE, HEADER_NAME, NOX_SESSIONS, NOXFILE, PYTEST_HOOKS, PYTEST_PLUGINS, SECTION_FILE, SETUP_PY, SECTION_FILES_TEXT, SECTION_NAME, TEST_STEPS, YAML_FILE } from './sections.mjs';
 
 export const CONFIG_FILE = 'noback.json';
 export const LOCK_FILE = 'noback.lock.json';
@@ -40,15 +40,17 @@ function stringList(value, where) {
 
 function validateMatch(raw, where) {
   requireObject(raw, where);
-  onlyKeys(raw, ['pattern', 'narrow', 'in', 'rows'], where);
+  onlyKeys(raw, ['pattern', 'narrow', 'in', 'rows', 'runner_include'], where);
   if (raw.rows !== undefined && typeof raw.rows !== 'boolean') fail(`${where}: "rows" must be true or false`);
+  // NB-207: count only the test files that the include of their runner reaches, where it is read as data.
+  if (raw.runner_include !== undefined && typeof raw.runner_include !== 'boolean') fail(`${where}: "runner_include" must be true or false`);
   validPattern(raw.pattern, `${where}: "pattern"`);
   // NB-74: the findings of `pattern` that name their rule or code on one line.
   if (raw.narrow !== undefined) validPattern(raw.narrow, `${where}: "narrow"`);
   const globs = stringList(raw.in, `${where}.in`);
   if (globs.some((glob) => glob === '!')) fail(`${where}: "in" has a glob that is only "!"`);
   if (!globs.some((glob) => !glob.startsWith('!'))) fail(`${where}: "in" needs at least one glob that does not start with "!"`);
-  return { pattern: raw.pattern, ...(raw.narrow === undefined ? {} : { narrow: raw.narrow }), in: globs, ...(raw.rows === undefined ? {} : { rows: raw.rows }) };
+  return { pattern: raw.pattern, ...(raw.narrow === undefined ? {} : { narrow: raw.narrow }), in: globs, ...(raw.rows === undefined ? {} : { rows: raw.rows }), ...(raw.runner_include === undefined ? {} : { runner_include: raw.runner_include }) };
 }
 
 function validPattern(pattern, where) {
@@ -167,6 +169,11 @@ function judgeSections(entry, glob) {
   // NB-163: the sessions of a noxfile.py.
   if (sections.includes(NOX_SESSIONS)) {
     if (sections.length > 1 || !NOXFILE.test(glob)) fail(`judge: "${NOX_SESSIONS}" stands alone, on a glob that names noxfile.py files, and "${glob}" does not`);
+    return sections;
+  }
+  // NB-200: the pytest plugins a setup.py registers.
+  if (sections.includes(PYTEST_PLUGINS)) {
+    if (sections.length > 1 || !SETUP_PY.test(glob)) fail(`judge: "${PYTEST_PLUGINS}" stands alone, on a glob that names setup.py files, and "${glob}" does not`);
     return sections;
   }
   if (!SECTION_FILE.test(glob)) fail(`judge: sections are read only from ${SECTION_FILES_TEXT}, and "${glob}" names none`);
