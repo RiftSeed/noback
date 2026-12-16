@@ -37,6 +37,19 @@ test('NB-166 init: a build constraint that names only Go versions, systems, arch
   assert.deepEqual(lock.ratchets['focused-tests'], { 'e_test.go': 1, 'f_test.go': 1, 'g_test.go': 1 });
 });
 
+// Round 13, track N. 16 Dec 2026, replay of round 12: `!tinygo` added to a test file's `go1.22`
+// constraint was counted, though the standard toolchain of the CI still builds and runs it.
+test('NB-176 init: a compiler tag that keeps the file in the build of the standard compiler (gc, !tinygo, !gccgo) is not counted; tinygo, gccgo and !gc are', () => {
+  const repo = makeRepo({
+    ...PROJECT,
+    'a_test.go': goTest('A', '//go:build go1.22 && !tinygo'), 'b_test.go': goTest('B', '// +build go1.22,!tinygo'), 'c_test.go': goTest('C', '//go:build gc && !gccgo'),
+    'd_test.go': goTest('D', '//go:build tinygo'), 'e_test.go': goTest('E', '//go:build gccgo'), 'f_test.go': goTest('F', '//go:build !gc'), 'g_test.go': goTest('G', '//go:build !(tinygo)'),
+  });
+  assert.equal(cli(repo, ['init', '--record']).status, 0);
+  const lock = JSON.parse(read(repo, 'noback.lock.json'));
+  assert.deepEqual(lock.ratchets['focused-tests'], { 'd_test.go': 1, 'e_test.go': 1, 'f_test.go': 1, 'g_test.go': 1 });
+});
+
 function adopted() {
   const repo = makeRepo(PROJECT);
   assert.equal(cli(repo, ['init', '--approver', 'owner', '--github']).status, 0);
