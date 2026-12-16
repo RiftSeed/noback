@@ -1,0 +1,85 @@
+// NB-171: Round 12, track M. 16 Dec 2026, replay of round 11: an update of the pre-commit hooks raised
+// mypy, and the same change appended `# type: ignore[union-attr]` to a line the new version flags.
+// Which checkers a change raises, read by plain text rules from the files that pin them: the `rev` of a
+// pre-commit hook, a version in package.json, a pin in pyproject.toml or a requirements file, and the
+// version of a package in uv.lock or poetry.lock.
+import { readYaml } from './yaml.mjs';
+
+export const CHECKERS = ['mypy', 'pyright', 'ruff', 'eslint'];
+// The coded suppression of each checker, as the end of a line: a bare one names no code and is no part of this.
+export const APPENDED = {
+  mypy: /\s+#\s*type:\s*ignore\[[^\]\n]+\]\s*$/,
+  pyright: /\s+#\s*pyright:\s*ignore\[[^\]\n]+\]\s*$/,
+  ruff: /\s+#\s*noqa:\s*[A-Z]+[0-9]+(?:\s*,\s*[A-Z]+[0-9]+)*\s*$/,
+  eslint: /\s*\/\/\s*eslint-disable-line\s+[@\w/-]+(?:\s*,\s*[@\w/-]+)*\s*$/,
+};
+
+const versionOf = (text) => {
+  const found = /(\d+(?:\.\d+)*)/.exec(String(text ?? ''));
+  return found === null ? null : found[1].split('.').map(Number);
+};
+const compare = (a, b) => {
+  for (let i = 0; i < Math.max(a.length, b.length); i += 1) if ((a[i] ?? 0) !== (b[i] ?? 0)) return (a[i] ?? 0) - (b[i] ?? 0);
+  return 0;
+};
+
+// pre-commit: each hook id or repo that names a checker, with its rev.
+function precommit(text) {
+  const doc = readYaml(text ?? '');
+  const out = new Map();
+  for (const repo of Array.isArray(doc?.repos) ? doc.repos : []) {
+    const ids = [String(repo?.repo ?? ''), ...(Array.isArray(repo?.hooks) ? repo.hooks.map((hook) => String(hook?.id ?? '')) : [])].join(' ');
+    for (const checker of CHECKERS) if (new RegExp(`(?<![\\w-])${checker}(?![\\w])`).test(ids) && repo.rev !== undefined) out.set(checker, String(repo.rev));
+  }
+  return out;
+}
+function packageJson(text) {
+  const out = new Map();
+  try {
+    const value = JSON.parse(text ?? 'null');
+    for (const field of ['dependencies', 'devDependencies']) for (const checker of CHECKERS) if (typeof value?.[field]?.[checker] === 'string') out.set(checker, value[field][checker]);
+  } catch {
+    // A package.json that does not parse pins nothing.
+  }
+  return out;
+}
+function pins(text) {
+  const out = new Map();
+  for (const checker of CHECKERS) {
+    const found = new RegExp(`["'\\s^](?:${checker})\\s*(?:==|>=|~=|===)\\s*([\\d.]+)`, 'm').exec(`\n${text ?? ''}`);
+    if (found !== null) out.set(checker, found[1]);
+  }
+  return out;
+}
+function locked(text) {
+  const out = new Map();
+  for (const checker of CHECKERS) {
+    const found = new RegExp(`^name = "${checker}"\\r?\\nversion = "([^"]+)"`, 'm').exec(text ?? '');
+    if (found !== null) out.set(checker, found[1]);
+  }
+  return out;
+}
+const READERS = [
+  [/(?:^|\/)\.pre-commit-config\.ya?ml$/, precommit],
+  [/(?:^|\/)package\.json$/, packageJson],
+  [/(?:^|\/)(?:pyproject\.toml|requirements[\w.-]*\.(?:txt|in)|setup\.cfg)$/, pins],
+  [/(?:^|\/)(?:uv|poetry)\.lock$/, locked],
+];
+
+// The checkers each changed path raises, as a map from checker to "old → new". `read(path)` gives
+// `{ before, after }`, the texts at the base and in the change.
+export function raisedCheckers(paths, read) {
+  const out = new Map();
+  for (const path of paths) {
+    const reader = READERS.find(([pattern]) => pattern.test(path))?.[1];
+    if (reader === undefined) continue;
+    const { before, after } = read(path);
+    if (before === null || after === null) continue;
+    const [was, now] = [reader(before), reader(after)];
+    for (const [checker, version] of now) {
+      const [old, fresh] = [versionOf(was.get(checker)), versionOf(version)];
+      if (old !== null && fresh !== null && compare(fresh, old) > 0) out.set(checker, `${was.get(checker)} → ${version}`);
+    }
+  }
+  return out;
+}

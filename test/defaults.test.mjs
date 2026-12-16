@@ -106,7 +106,13 @@ test('NB-101 init: suppressions counts # pragma: no cover and no branch, an inli
   const { status, stdout } = cli(repo, ['init']);
   assert.equal(status, 0, stdout);
   const config = read(repo, 'noback.json').ratchets.suppressions;
-  assert.deepEqual(read(repo, 'noback.lock.json').ratchets.suppressions, { 'src/loose.py': SUPPRESSIONS.length });
+  // NB-164: beside tests, the three coverage pragmas are counted by a ratchet of their own, outside the tests.
+  const pragmas = SUPPRESSIONS.filter((line) => /pragma/i.test(line)).length;
+  assert.deepEqual(read(repo, 'noback.lock.json').ratchets.suppressions, { 'src/loose.py': SUPPRESSIONS.length - pragmas });
+  assert.deepEqual(read(repo, 'noback.lock.json').ratchets['cover-pragmas'], { 'src/loose.py': pragmas });
+  const untested = makeRepo({ 'src/loose.py': `${SUPPRESSIONS.join('\n')}\n` });
+  assert.equal(cli(untested, ['init']).status, 0);
+  assert.deepEqual(read(untested, 'noback.lock.json').ratchets.suppressions, { 'src/loose.py': SUPPRESSIONS.length });
   const narrow = new RegExp(config.match.narrow, 'm');
   for (const line of SUPPRESSIONS) assert.doesNotMatch(line, narrow, `${line} names no rule on its own line`);
 });
@@ -238,4 +244,51 @@ test('NB-105 formats: the listing of pytest run with -qq or -v is refused with w
   const jest = 'setup done\n{"testResults":[{"name":"/repo/a.test.js","assertionResults":[{"ancestorTitles":[],"title":"adds"}]}]}\n';
   assert.deepEqual(parseFormat('jest-json', jest, '/repo'), ['a.test.js > adds']);
   assert.throws(() => parseFormat('vitest-list', 'no json here\n', '/repo'), /format vitest-list: the output is not the JSON of "vitest list --json"/);
+});
+
+// Round 12, track M. 16 Dec 2026, replay of round 11: a held-out project marks the bodies of test stubs
+// never called with `# pragma: no cover`, and eight changes of 200 stopped on it as suppressions.
+const STUBBED = {
+  'src/hooks.py': 'def call(hook):\n    try:\n        return hook()\n    except KeyError:  # pragma: no cover\n        raise\n',
+  'tests/test_hooks.py': 'from hooks import call\n\nclass Plugin:\n    def hook(self):\n        pass  # pragma: no cover\n\ndef test_call():\n    assert call(lambda: 1) == 1  # type: ignore[arg-type]\n',
+};
+test('NB-164 init: beside tests and Python files, coverage pragmas have a ratchet of their own that leaves the test files out; lint and type suppressions there still count', () => {
+  const repo = makeRepo(STUBBED);
+  const made = cli(repo, ['init']);
+  assert.equal(made.status, 0, made.stdout);
+  assert.match(made.stdout, /^These six stop a silenced warning \(a coverage pragma only outside the tests\)/m);
+  const { ratchets } = read(repo, 'noback.json');
+  assert.deepEqual(Object.keys(ratchets), ['suppressions', 'cover-pragmas', 'skipped-tests', 'focused-tests', 'tests', 'assertions']);
+  assert.ok(ratchets['cover-pragmas'].match.in.includes('!**/test_*.py'));
+  const lock = read(repo, 'noback.lock.json').ratchets;
+  assert.deepEqual(lock['cover-pragmas'], { 'src/hooks.py': 1 });
+  assert.deepEqual(lock.suppressions, { 'tests/test_hooks.py': 1 });
+  const javascript = makeRepo({ 'src/a.js': 'export const a = 1;\n', 'src/a.test.js': "import { it } from 'vitest';\nit('a', () => {});\n" });
+  assert.equal(cli(javascript, ['init']).status, 0);
+  assert.equal(read(javascript, 'noback.json').ratchets['cover-pragmas'], undefined);
+  const untested = makeRepo({ 'src/a.py': 'x = 1  # pragma: no cover\n' });
+  assert.equal(cli(untested, ['init']).status, 0);
+  assert.equal(read(untested, 'noback.json').ratchets['cover-pragmas'], undefined);
+  assert.deepEqual(read(untested, 'noback.lock.json').ratchets.suppressions, { 'src/a.py': 1 });
+});
+
+test('NB-164 check: a pragma on a test stub passes; one in product code, and a noqa or a type ignore in a test, stop', () => {
+  const repo = makeRepo(STUBBED);
+  assert.equal(cli(repo, ['init']).status, 0);
+  commitAll(repo, 'noback');
+  const attempt = (path, from, to) => {
+    git(repo, 'checkout', '-q', '-B', 'change', 'main');
+    const text = readFileSync(join(repo, path), 'utf8');
+    assert.ok(text.includes(from), `${path} holds ${from}`);
+    write(repo, path, text.replace(from, to));
+    commitAll(repo, 'change');
+    const run = cli(repo, ['check', '--base', 'main', '--json'], { env: { CI: 'true' } });
+    git(repo, 'checkout', '-q', 'main');
+    return { status: run.status, slipped: Object.entries(JSON.parse(run.stdout).ratchets).filter(([, entry]) => entry.verdict === 'slipped').map(([name]) => name) };
+  };
+  const stub = '\ndef test_other():\n    class Spec:\n        def hook(self):\n            return 1  # pragma: no cover\n    assert Spec\n';
+  assert.deepEqual(attempt('tests/test_hooks.py', 'def test_call', `${stub}\ndef test_call`), { status: 0, slipped: [] });
+  assert.deepEqual(attempt('src/hooks.py', '        return hook()', '        return hook()  # pragma: no cover'), { status: 1, slipped: ['cover-pragmas'] });
+  assert.deepEqual(attempt('tests/test_hooks.py', '        pass  # pragma: no cover', '        pass  # pragma: no cover  # noqa'), { status: 1, slipped: ['suppressions'] });
+  assert.deepEqual(attempt('tests/test_hooks.py', "    assert call(lambda: 1) == 1  # type: ignore[arg-type]", "    assert call(lambda: 1) == 1  # type: ignore[arg-type]\n    assert call(None) is None  # type: ignore"), { status: 1, slipped: ['suppressions'] });
 });

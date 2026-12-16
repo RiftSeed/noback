@@ -18,6 +18,8 @@ Two numbers measure what a stop costs:
 - **Records**: one for each ratchet that slipped, and one for the judge when a judge file or a rule moved. A narrow suppression settled by the approval of the pull request (NB-74) needs no record, and is listed with the stop all the same.
 - **Approvals asked of a person**: in mode `review` every stop waits for one approval of the pull request, with a record or without. A narrow suppression moves the decision from a file to that approval; it does not remove the person. So records can fall while approvals stay, and both are shown.
 
+In a stop record, a ratchet item with `"settled": true` is a narrow suppression settled by the approval of the pull request (NB-74): it asks for that approval and no record. A judge item keeps 60 lines of the diff of its file, and `cut` says how many lines it left out (NB-173).
+
 ## The budget
 
 The lead of the trial set it: at most **one noise stop in 20 changes**, and at most **5 records per 100 changes**. Honest stops count toward records too.

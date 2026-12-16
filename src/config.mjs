@@ -2,7 +2,7 @@ import { posix } from 'node:path';
 import { fail } from './errors.mjs';
 import { FORMATS } from './formats.mjs';
 import { isPlainObject, parseJson, sortedUnique } from './util.mjs';
-import { CONFTEST_FILE, HEADER_FILE, HEADER_NAME, PYTEST_HOOKS, SECTION_FILE, SECTION_FILES_TEXT, SECTION_NAME, TEST_STEPS, YAML_FILE } from './sections.mjs';
+import { CONFTEST_FILE, HEADER_FILE, HEADER_NAME, NOX_SESSIONS, NOXFILE, PYTEST_HOOKS, SECTION_FILE, SECTION_FILES_TEXT, SECTION_NAME, TEST_STEPS, YAML_FILE } from './sections.mjs';
 
 export const CONFIG_FILE = 'noback.json';
 export const LOCK_FILE = 'noback.lock.json';
@@ -162,6 +162,11 @@ function judgeSections(entry, glob) {
   // NB-123: the hooks of a conftest.py.
   if (sections.includes(PYTEST_HOOKS)) {
     if (sections.length > 1 || !CONFTEST_FILE.test(glob)) fail(`judge: "${PYTEST_HOOKS}" stands alone, on a glob that names conftest.py files, and "${glob}" does not`);
+    return sections;
+  }
+  // NB-163: the sessions of a noxfile.py.
+  if (sections.includes(NOX_SESSIONS)) {
+    if (sections.length > 1 || !NOXFILE.test(glob)) fail(`judge: "${NOX_SESSIONS}" stands alone, on a glob that names noxfile.py files, and "${glob}" does not`);
     return sections;
   }
   if (!SECTION_FILE.test(glob)) fail(`judge: sections are read only from ${SECTION_FILES_TEXT}, and "${glob}" names none`);

@@ -383,3 +383,23 @@ test('NB-154 check: a workflow with a pull_request trigger stays judged by its t
   assert.match(dropped.loosened.join(), /on: pull_request removed, so the steps this workflow ran on pull requests no longer run there/);
   assert.deepEqual(testStepsChange(steps(BUILD), { on: steps(BUILD).on, jobs: {}, judged: [] }).loosened, []);
 });
+
+// Round 12, track M. 16 Dec 2026, replay of round 11: `push` with `branches` and `tags` runs for a push
+// that matches either. A tags filter dropped beside branches was read as wider, while it stops tag pushes
+// from running the workflow; the same reading let `branches` go beside `tags`, which stops every push to
+// main from running the tests.
+const PUSHED = ['name: ci', 'on:', '  push:', '    branches: [main]', '    tags: ["v*"]', '  pull_request:', 'jobs:', '  test:', '    runs-on: ubuntu-latest', '    steps:', '      - run: npm test', ''].join('\n');
+test('NB-160 workflow: a branches or tags filter of push dropped while the other kind stays is a loosening; both dropped, the event unfiltered, is wider', () => {
+  const change = (text, from, to) => testStepsChange(steps(text), steps(text.replace(from, to)));
+  assert.match(change(PUSHED, '    branches: [main]\n', '').loosened.join(), /on: push changed \(branches\)/);
+  assert.match(change(PUSHED, '    tags: ["v*"]\n', '').loosened.join(), /on: push changed \(tags\)/);
+  const both = change(PUSHED, '    branches: [main]\n    tags: ["v*"]\n', '');
+  assert.deepEqual(both.loosened, []);
+  assert.match(both.stricter.join(), /on: push widened \(branches, tags\)/);
+  const ignores = PUSHED.replace('    branches: [main]\n    tags: ["v*"]\n', '    branches-ignore: [wip]\n    tags-ignore: ["v0*"]\n');
+  assert.match(change(ignores, '    branches-ignore: [wip]\n', '').loosened.join(), /on: push changed \(branches-ignore\)/);
+  assert.match(change(ignores, '    tags-ignore: ["v0*"]\n', '').loosened.join(), /on: push changed \(tags-ignore\)/);
+  const mixed = PUSHED.replace('    tags: ["v*"]\n', '    tags-ignore: ["v0*"]\n');
+  assert.match(change(mixed, '    branches: [main]\n', '').loosened.join(), /on: push changed \(branches\)/);
+  assert.deepEqual(change(PUSHED.replace('    tags: ["v*"]\n', ''), '    branches: [main]\n', '').loosened, []);
+});

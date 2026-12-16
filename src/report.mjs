@@ -15,6 +15,7 @@ const ratchetEntry = (ratchet) => ({
   ...(movedAmount(ratchet.moved) > 0 ? { moved: ratchet.moved } : {}),
   // NB-50: present only where a line moved between files that stay.
   ...(ratchet.moves.length > 0 ? { moves: ratchet.moves } : {}),
+  ...((ratchet.excused ?? []).length > 0 ? { excused: ratchet.excused } : {}),
   expired: ratchet.expired,
   not_searched: ratchet.not_searched,
   idle_globs: ratchet.idle_globs,

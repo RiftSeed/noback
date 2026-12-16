@@ -3,16 +3,23 @@
 // merge is not a slip, and the total still cannot get worse.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { listTrackedEntries, showAt } from './git.mjs';
+import { gitOrNull, listTrackedEntries, showAt } from './git.mjs';
+import { customTags, testedTags } from './gotags.mjs';
+import { APPENDED, raisedCheckers } from './checkers.mjs';
 import { liveSpans } from './live.mjs';
 import { identitiesIn } from './match.mjs';
 import { sortedUnique } from './util.mjs';
+import { worsening } from './values.mjs';
 
 const NONE = new Set();
 const trackedByRoot = new Map();
 
 // The listing is kept for one run. Each command starts by forgetting it.
-export const forgetTracked = () => trackedByRoot.clear();
+export const forgetTracked = () => {
+  trackedByRoot.clear();
+  copiesByRoot.clear();
+  raisedByRoot.clear();
+};
 
 export const hasFileKeys = (def) => Boolean(def.match) && def.type === 'counts';
 
@@ -128,7 +135,160 @@ function liveIdentities(key, better, text, was, placed, before) {
   return alive;
 }
 
-export function lineMoves(root, name, def, commit, value, lock) {
+// NB-50, NB-64, NB-166: what a rise is excused by: the lines that moved, and on a ratchet that may only
+// fall, the build constraints a .go file gained whose tags a test step passes to `go test -tags`.
+// An excuse of what a file is (NB-166, NB-169 to NB-171) is read only for the rises that the moves and
+// the deleted files leave: a rise those already pay for needs none, and asks no lock to follow it.
+export function lineMoves(root, name, def, commit, whole, lock) {
+  const moved = movedLines(root, name, def, commit, whole, lock);
+  if (!hasFileKeys(def) || !commit || def.better !== 'lower') return moved;
+  const left = worsening(def.type, def.better, whole, lock, goneKeys(true, lock, root), moved?.excuse ?? null).map((entry) => entry.key);
+  if (left.length === 0) return moved;
+  const value = Object.fromEntries(left.filter((key) => Object.hasOwn(whole, key)).map((key) => [key, whole[key]]));
+  const generated = generatedFiles(root, def, commit, value, lock);
+  const others = (list) => list.filter(({ file }) => !generated.some((item) => item.file === file));
+  const copied = others(copiedFiles(root, name, def, commit, value, lock));
+  const tagged = others(taggedLines(root, name, def, commit, value, lock)).filter(({ file }) => !copied.some((item) => item.file === file));
+  const appended = others(checkerLines(root, name, def, commit, value, lock)).filter(({ file }) => ![...copied, ...tagged].some((item) => item.file === file));
+  const excused = [...generated, ...copied, ...tagged, ...appended];
+  if (excused.length === 0) return moved;
+  const excuse = { ...(moved?.excuse ?? {}) };
+  for (const { file, count } of excused) excuse[file] = Math.min(own(excuse, file) + count, own(value, file) - own(lock, file));
+  return { excuse, moves: moved?.moves ?? [], excused };
+}
+
+// NB-166: Round 12, track M. 16 Dec 2026, replay of round 11: a test file added with a build constraint
+// on a tag the CI matrix passes to `go test -tags` was counted as a test taken out of the run. On a
+// `counts` ratchet that may only fall, a rise of a .go file is excused by the build constraints it
+// gained whose every tag that does not only pick the platform is passed to `go test -tags` (or `go
+// vet -tags`) by a test step of a workflow in the working tree. The lock must follow, as for a move.
+const WORKFLOW_FILE = /^\.github\/workflows\/[^/]+\.ya?ml$/;
+function taggedLines(root, name, def, commit, value, lock) {
+  if (!hasFileKeys(def) || !commit || def.better !== 'lower') return [];
+  const rising = Object.keys(value).filter((key) => key.endsWith('.go') && own(value, key) > own(lock, key));
+  if (rising.length === 0) return [];
+  const pairs = rising.map((key) => [readNow(root, key) ?? EMPTY, showAt(root, commit, key) ?? EMPTY]);
+  const gained = gainedLines(name, def, root, pairs).map((lines) => lines.map(({ text }) => customTags(text)).filter((tags) => tags !== null));
+  if (!gained.some((list) => list.length > 0)) return [];
+  const workflows = [...trackedPaths(root)].filter((path) => WORKFLOW_FILE.test(path)).map((path) => readNow(root, path)).filter((text) => text !== null).map((text) => text.toString('utf8'));
+  const tested = testedTags(workflows);
+  return rising.map((file, index) => {
+    const passed = gained[index].filter((tags) => tags.every((tag) => tested.has(tag)));
+    const count = Math.min(passed.length, own(value, file) - own(lock, file));
+    return { file, count, reason: `a build constraint on tags a test step passes to go test -tags (${sortedUnique(passed.flat()).join(', ')})` };
+  }).filter(({ count }) => count > 0);
+}
+
+// NB-169: Round 12, track M. 16 Dec 2026, replay of round 11: a generated client committed as a test
+// fixture brought the suppressions its generator writes. On a `counts` ratchet that may only fall, the
+// rise of a generated file is excused: one whose name holds `.gen.` or ends in `_generated.<ext>`, or
+// whose first five lines say `@generated`, `DO NOT EDIT` or `auto-generated`. A file the base held as
+// written by hand (with no such name or header) stays counted, so a header added to it excuses nothing.
+const GENERATED_NAME = /(?:^|\/)[^/]*(?:\.gen\.[^/]+|_generated\.[^/.]+)$/;
+const GENERATED_HEAD = /@generated\b|\bDO NOT EDIT\b|\bauto-?generated\b/i;
+const HEAD_LINES = 5;
+function generatedWhy(path, bytes) {
+  if (GENERATED_NAME.test(path)) return 'by its name';
+  const head = bytes.toString('utf8', 0, Math.min(bytes.length, 4096)).split('\n').slice(0, HEAD_LINES).join('\n');
+  const found = GENERATED_HEAD.exec(head.replace(/do not edit/gi, (text) => (text === 'DO NOT EDIT' ? text : '')));
+  return found === null ? null : `its header says ${found[0]}`;
+}
+function generatedFiles(root, def, commit, value, lock) {
+  if (!hasFileKeys(def) || !commit || def.better !== 'lower') return [];
+  return Object.keys(value).filter((key) => own(value, key) > own(lock, key)).flatMap((file) => {
+    const now = readNow(root, file);
+    const why = now === null ? null : generatedWhy(file, now);
+    if (why === null) return [];
+    const before = showAt(root, commit, file);
+    if (before !== null && generatedWhy(file, before) === null) return [];
+    return [{ file, count: own(value, file) - own(lock, file), reason: `a generated file (${why}), not counted` }];
+  });
+}
+
+// NB-170: Round 12, track M. 16 Dec 2026, replay of round 11: new adapter packages copied source files
+// whose originals stay, with the same suppressions and a skipped test. On a `counts` ratchet that may
+// only fall, a file the change adds that git finds copied from a file of the base (`--find-copies-harder`)
+// is excused the findings it repeats from that file, by their lines; a finding on a line the source
+// does not hold counts. The source is read as it stands after the change (lines it gave up moved, they
+// were not copied), and a copy shares at least COPY_LINES lines with it: a short file copied with its
+// suppression is a new suppression (NB-50).
+const COPY_LINES = 20;
+function sharedLines(now, was) {
+  const left = new Map();
+  for (const line of was.toString('utf8').split('\n')) if (line.trim() !== '') left.set(line, (left.get(line) ?? 0) + 1);
+  let shared = 0;
+  for (const line of now.toString('utf8').split('\n')) {
+    if ((left.get(line) ?? 0) === 0) continue;
+    left.set(line, left.get(line) - 1);
+    shared += 1;
+  }
+  return shared;
+}
+const copiesByRoot = new Map();
+function copySources(root, commit) {
+  const key = `${root}\0${commit}`;
+  if (!copiesByRoot.has(key)) copiesByRoot.set(key, readCopies(root, commit));
+  return copiesByRoot.get(key);
+}
+function readCopies(root, commit) {
+  const text = gitOrNull(root, ['diff', '--name-status', '-z', '--find-copies-harder', '--diff-filter=C', commit, '--']) ?? '';
+  const fields = text.split('\0');
+  const sources = new Map();
+  for (let at = 0; at + 2 < fields.length; at += 3) if (fields[at].startsWith('C')) sources.set(fields[at + 2], fields[at + 1]);
+  return sources;
+}
+function copiedFiles(root, name, def, commit, value, lock) {
+  if (!hasFileKeys(def) || !commit || def.better !== 'lower') return [];
+  const added = Object.keys(value).filter((key) => own(value, key) > own(lock, key) && own(lock, key) === 0 && showAt(root, commit, key) === null);
+  if (added.length === 0) return [];
+  const sources = copySources(root, commit);
+  const copies = added.filter((key) => sources.has(key)).map((key) => ({ file: key, from: sources.get(key), now: readNow(root, key), was: readNow(root, sources.get(key)) }))
+    .filter(({ now, was }) => now !== null && was !== null && sharedLines(now, was) >= COPY_LINES);
+  if (copies.length === 0) return [];
+  const gained = gainedLines(name, def, root, copies.map(({ now, was }) => [now, was]));
+  return copies.map(({ file, from }, index) => {
+    const count = Math.min(own(value, file) - gained[index].length, own(value, file) - own(lock, file));
+    return { file, count, reason: `copied from ${from}, ${count} found there too, not counted` };
+  }).filter(({ count }) => count > 0);
+}
+
+// NB-171: Round 12, track M. 16 Dec 2026, replay of round 11: an update of the pre-commit hooks raised
+// mypy, and the same change appended `# type: ignore[union-attr]` to a line the new version flags. On a
+// `counts` ratchet that may only fall, a finding is excused when its line is a line of the base with,
+// appended and nothing else changed, a coded suppression of a checker whose version the change raises
+// (checkers.mjs). A bare suppression, one on a line whose code changed, and one of another checker count.
+const raisedByRoot = new Map();
+function raisedSince(root, commit) {
+  const key = `${root}\0${commit}`;
+  if (!raisedByRoot.has(key)) {
+    const paths = (gitOrNull(root, ['diff', '--name-only', '-z', commit, '--']) ?? '').split('\0').filter(Boolean);
+    const text = (bytes) => (bytes === null ? null : bytes.toString('utf8'));
+    raisedByRoot.set(key, raisedCheckers(paths, (path) => ({ before: text(showAt(root, commit, path)), after: text(readNow(root, path)) })));
+  }
+  return raisedByRoot.get(key);
+}
+function checkerLines(root, name, def, commit, value, lock) {
+  if (!hasFileKeys(def) || !commit || def.better !== 'lower') return [];
+  const rising = Object.keys(value).filter((key) => own(value, key) > own(lock, key));
+  if (rising.length === 0) return [];
+  const raised = raisedSince(root, commit);
+  if (raised.size === 0) return [];
+  const files = rising.map((file) => ({ file, now: readNow(root, file), was: showAt(root, commit, file) })).filter(({ now, was }) => now !== null && was !== null);
+  if (files.length === 0) return [];
+  const gained = gainedLines(name, def, root, files.map(({ now, was }) => [now, was]));
+  return files.map(({ file, was }, index) => {
+    const lines = new Set(was.toString('utf8').split('\n').map((line) => line.trim()));
+    const by = gained[index].map(({ text }) => [...raised.keys()].find((checker) => {
+      const prefix = text.replace(APPENDED[checker], '').trim();
+      return APPENDED[checker].test(text) && prefix !== '' && prefix !== text.trim() && lines.has(prefix);
+    })).filter((checker) => checker !== undefined);
+    const count = Math.min(by.length, own(value, file) - own(lock, file));
+    const named = sortedUnique(by);
+    return { file, count, reason: `${count} coded suppression${count === 1 ? '' : 's'} of ${named.join(', ')} appended where the change raises ${named.map((checker) => `${checker} (${raised.get(checker)})`).join(', ')}` };
+  }).filter(({ count }) => count > 0);
+}
+
+function movedLines(root, name, def, commit, value, lock) {
   if (!hasFileKeys(def) || !commit || !holds(def.better, value, lock)) return null;
   const paths = trackedPaths(root);
   const keys = sortedUnique([...Object.keys(value), ...Object.keys(lock)]);

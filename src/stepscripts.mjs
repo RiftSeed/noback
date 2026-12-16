@@ -9,7 +9,7 @@
 import { posix } from 'node:path';
 import { rewriteChange } from './rewrite.mjs';
 import { workspaceList } from './stricter.mjs';
-import { escapes, testCommand, testSteps } from './workflow.mjs';
+import { escapes, taskCalls, testCommand, testSteps } from './workflow.mjs';
 
 const RECURSIVE = /(?:^|\s)(?:-r|--recursive|--filter|-F|--workspaces|-ws)(?=[\s=]|$)|\bworkspaces\s+foreach\b|\b(?:lerna|turbo|nx)\s+run\b/;
 const CALLS = /\b(?:npm\s+(?:run(?:-script)?\s+([\w:.-]+)|(test|t)\b)|(?:pnpm|yarn|bun)(?:\s+(?:-r|--recursive|--parallel|--stream|--no-bail|-w|--workspace-root|workspaces\s+foreach(?:\s+-\S+)*|(?:--filter|-F)(?:=|\s+)\S+))*\s+(?:run\s+)?([A-Za-z][\w:.-]*)|(?:lerna|turbo|nx)\s+run\s+([\w:.-]+))/g;
@@ -22,6 +22,8 @@ function calls(text, judged = null) {
   for (const segment of String(text).split(/&&|\|\||[;|\n]/)) {
     if (judged !== null && testCommand(segment, judged) === null) continue;
     for (const found of segment.matchAll(CALLS)) out.push({ name: found[1] ?? (found[2] === undefined ? found[3] ?? found[4] : 'test'), every: RECURSIVE.test(found[0]) });
+    // NB-161: `turbo <task>`, `nx run-many -t <task>`, `lerna run <task>` run the script in every package.
+    for (const { kind, tasks } of taskCalls(segment)) if (kind !== 'make' && kind !== 'just') for (const name of tasks) out.push({ name, every: true });
     for (const found of segment.matchAll(RUN_ALL)) {
       for (const name of found[1].trim().split(/\s+/).filter((word) => word !== '' && !word.startsWith('-') && !word.includes('*'))) out.push({ name, every: false });
     }

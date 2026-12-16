@@ -194,6 +194,8 @@ const fileIgnores = (value) => {
 const FLAKE8_RULES = {
   select: grows(null), 'extend-select': grows(), ignore: shrinks(null), 'extend-ignore': shrinks(),
   'max-line-length': lower(79), 'max-complexity': lower(Infinity),
+  // NB-165: the oldest Python the flake8-typing-imports plugin checks for, raised up to the floor.
+  'min-python-version': TARGET, min_python_version: TARGET,
   'per-file-ignores': {
     kind: 'custom',
     check: (before, after) => {
@@ -736,7 +738,10 @@ export function stricterNotes(path, before, after, sections = null, context = {}
   const reader = readerOf(path);
   if (reader === null) return null;
   const part = (text) => (sections === null ? text : judgedPart(path, text, sections));
-  const floor = { before: floorOf(before), after: floorOf(after) };
+  // NB-165: a file that states no floor of its own (tox.ini, .flake8, mypy.ini) is read against the floor
+  // of the project, from pyproject.toml or setup.cfg at the root.
+  const own = { before: floorOf(before), after: floorOf(after) };
+  const floor = own.after === null && typeof context?.projectFloor === 'function' ? context.projectFloor() ?? own : own;
   try {
     const notes = reader.compare(reader.read(part(before)), reader.read(part(after)), { ...(context ?? {}), renames: context?.renames ?? NO_RENAMES, floor }, path);
     return notes === null || notes.length === 0 ? null : notes;

@@ -52,6 +52,103 @@ function sorted(value) {
 // A script as one text: each line trimmed, the empty lines dropped.
 const scriptText = (run) => String(run).split('\n').map((line) => line.trim()).filter(Boolean).join('\n');
 
+// NB-161: Round 12, track M. 16 Dec 2026, replay of round 11: the end-to-end jobs of a monorepo ran
+// `pnpm turbo --filter <dir> test-dev`, and a Go project runs `make test`; neither was read as a test
+// step. A task runner (turbo, nx, lerna, make, just), alone or through npx, pnpm, yarn or bun, run on a
+// task named like a test, a lint or a type check, or on one that `scripts` names (a package script that
+// runs a test runner, or `make <target>` whose recipe runs one), is a test step. The command is the
+// runner with its flags and every task it runs, so a task taken out runs something else.
+export const TASK_NAME = /^(?:[\w.]+[-:])?(?:tests?|e2e|check|lint|typecheck|type-check|verify)(?:[-:][\w:.-]*)?$/;
+const TASK_RUNNER = /(?<![\w./-])(?:(?:npx|pnpx|bunx|npm[ \t]+exec|pnpm(?:[ \t]+exec)?|yarn(?:[ \t]+exec)?|bun[ \t]+x)[ \t]+)?(turbo|nx|lerna|g?make|just)(?![\w./-])/g;
+const RUNNER_VALUED = {
+  turbo: ['--filter', '-F', '--concurrency', '--cache-dir', '--env-mode', '--log-order', '--output-logs', '--cache', '--scope', '--since', '--ignore', '--graph', '--summarize', '--log-prefix'],
+  lerna: ['--scope', '--ignore', '--since', '--concurrency'],
+  nx: ['-c', '--configuration', '-p', '--projects', '--exclude', '--base', '--head', '--parallel', '--output-style'],
+  make: ['-C', '-f', '--file', '--directory', '-I', '-o', '-W'],
+  just: ['-f', '--justfile', '-d', '--working-directory', '--set'],
+};
+const NX_TARGETS = ['-t', '--target', '--targets'];
+// The words of the rest of a line up to a shell operator, each with where it ends; `${{ ... }}` is one word.
+function wordsWithEnds(rest) {
+  const masked = rest.replace(/\$\{\{[^}]*\}\}/g, (found) => found.replace(/\s/g, '_'));
+  const stop = masked.search(/\s#|[|&;<>`()]/);
+  const words = [];
+  for (const found of (stop < 0 ? masked : masked.slice(0, stop)).matchAll(/'[^']*'|"[^"]*"|\S+/g)) words.push({ word: found[0].replace(/^['"]|['"]$/g, ''), end: found.index + found[0].length });
+  return words;
+}
+// The tasks a runner is given, each with where the last one ends.
+function tasksOf(runner, words) {
+  const kind = runner.endsWith('make') ? 'make' : runner;
+  const valued = RUNNER_VALUED[kind] ?? [];
+  const tasks = [];
+  let end = 0;
+  let at = 0;
+  if ((kind === 'turbo' || kind === 'lerna') && words[0]?.word === 'run') at = 1;
+  if (kind === 'lerna' && at === 0) return { tasks, end };
+  let mode = kind === 'nx' ? 'first' : 'tasks';
+  for (; at < words.length; at += 1) {
+    const { word } = words[at];
+    if (word === '--') break;
+    if (word.startsWith('-')) {
+      const [name, value] = word.includes('=') ? [word.slice(0, word.indexOf('=')), word.slice(word.indexOf('=') + 1)] : [word, null];
+      if (kind === 'nx' && NX_TARGETS.includes(name)) {
+        if (value !== null) {
+          tasks.push(...value.split(','));
+          end = words[at].end;
+        } else mode = 'targets';
+        continue;
+      }
+      if (mode === 'targets') mode = 'done';
+      if (value === null && (valued.includes(name) || (kind === 'make' && name === '-j' && /^\d+$/.test(words[at + 1]?.word ?? '')))) at += 1;
+      continue;
+    }
+    if (kind === 'make' && word.includes('=')) continue;
+    if (mode === 'first') {
+      if (word === 'run' && words[at + 1] !== undefined) {
+        const target = words[at + 1].word.split(':')[1];
+        if (target !== undefined) tasks.push(target);
+        end = words[at + 1].end;
+        break;
+      }
+      if (['run-many', 'affected'].includes(word)) {
+        mode = 'flags';
+        continue;
+      }
+      tasks.push(word);
+      end = words[at].end;
+      break;
+    }
+    if (mode === 'flags' || mode === 'done') continue;
+    tasks.push(...word.split(',').filter(Boolean));
+    end = words[at].end;
+    if (kind === 'just') break;
+  }
+  return { tasks, end };
+}
+const isTestTask = (kind, task, scripts) => TASK_NAME.test(task) || scripts.includes(kind === 'make' ? `make ${task}` : task);
+function taskCommand(text, scripts) {
+  for (const line of text.split('\n')) {
+    for (const found of line.matchAll(TASK_RUNNER)) {
+      const start = found.index + found[0].length;
+      const { tasks, end } = tasksOf(found[1], wordsWithEnds(line.slice(start)));
+      const kind = found[1].endsWith('make') ? 'make' : found[1];
+      if (tasks.some((task) => isTestTask(kind, task, scripts))) return line.slice(found.index, start + end).replace(/\s+/g, ' ');
+    }
+  }
+  return null;
+}
+// NB-161: the tasks each runner in a text is given, for the scripts and targets they run in turn.
+export function taskCalls(text) {
+  const out = [];
+  for (const line of String(text).split('\n')) {
+    for (const found of line.matchAll(TASK_RUNNER)) {
+      const kind = found[1].endsWith('make') ? 'make' : found[1];
+      out.push({ kind, tasks: tasksOf(found[1], wordsWithEnds(line.slice(found.index + found[0].length))).tasks });
+    }
+  }
+  return out;
+}
+
 // The command a step runs that the judge reads, or null. `scripts` are the judged scripts of package.json.
 export function testCommand(run, scripts) {
   if (typeof run !== 'string') return null;
@@ -61,7 +158,7 @@ export function testCommand(run, scripts) {
     if (found !== null) return found[0].replace(/\s+/g, ' ');
   }
   for (const found of text.matchAll(RUNS_SCRIPT)) if (scripts.includes(found[1])) return found[0].replace(/\s+/g, ' ');
-  return null;
+  return taskCommand(text, scripts);
 }
 
 export const escapes = (run) => ESCAPES.some((pattern) => pattern.test(scriptText(run)));
@@ -168,14 +265,18 @@ function matrixRows(strategy) {
 // node 20 bumped to 22 in a matrix was a loosening, and so was an old row dropped beside a newer one.
 // NB-145: Round 11, track K. A free-threaded Python (`3.14t`) and PyPy (`pypy-3.11`, `pypy3.11`) are
 // versions too, each of its own flavour: a value only stands in for another of the same flavour.
-const VERSION = /^(pypy-?)?v?(\d+(?:\.\d+)*)(?:\.x)?(t)?$/;
+// NB-165: a name of tox without a dot (`py312`, `pypy310`) is the version it spells: the first digit is
+// the major one.
+const VERSION = /^(pypy-?|py(?=\d))?v?(\d+(?:\.\d+)*)(?:\.x)?(t)?$/;
 const versionOf = (value) => {
   const found = VERSION.exec(String(value));
-  return found === null ? null : found[2].split('.').map(Number);
+  if (found === null) return null;
+  if (found[1] !== undefined && !found[1].endsWith('-') && !found[2].includes('.')) return found[2].length === 1 ? [Number(found[2])] : [Number(found[2][0]), Number(found[2].slice(1))];
+  return found[2].split('.').map(Number);
 };
 const flavourOf = (value) => {
   const found = VERSION.exec(String(value));
-  return found === null ? null : found[1] ? 'pypy' : found[3] ? 'free-threaded' : 'plain';
+  return found === null ? null : found[1]?.startsWith('pypy') ? 'pypy' : found[3] ? 'free-threaded' : 'plain';
 };
 const compareVersions = (a, b) => {
   for (let at = 0; at < Math.max(a.length, b.length); at += 1) if ((a[at] ?? 0) !== (b[at] ?? 0)) return (a[at] ?? 0) - (b[at] ?? 0);
@@ -184,9 +285,31 @@ const compareVersions = (a, b) => {
 const newestOf = (versions) => [...versions].sort(compareVersions).at(-1) ?? null;
 // A version written inside a longer value (`Stress 3.14t`, `stress-py3.14t`).
 const EMBEDDED = /(?<![\d.])(\d+)\.(\d+)(t?)(?![\d.])/g;
+// NB-165: Round 12, track M. 16 Dec 2026, replay of round 11: rows named by a Python version without a dot
+// (`windows-py38`, `py313-pytestmain`, `pypy310`), as tox names its environments. `py` or `pypy` after
+// no letter or digit, then the major digit and the minor ones: `py312` is 3.12, `pypy3` is PyPy 3.
+const NAMED_VERSION = /(?<![A-Za-z0-9])(pypy|py)(\d)(\d{1,2})?(t?)(?![0-9])/g;
+// A string with its versions taken out, and the newest plain or free-threaded version it names (a PyPy
+// version is of a flavour of its own, so it only keeps the shape).
+function stringShape(value, versions) {
+  const dotted = value.replace(EMBEDDED, (_, major, minor, free) => {
+    versions.push([Number(major), Number(minor)]);
+    return `version${free}`;
+  });
+  return dotted.replace(NAMED_VERSION, (_, kind, major, minor, free) => {
+    if (kind === 'py') versions.push(minor === undefined ? [Number(major)] : [Number(major), Number(minor)]);
+    return `${kind}version${free}`;
+  });
+}
+const embedsVersion = (value) => typeof value === 'string' && versionOf(value) === null && stringShape(value, []) !== value;
 // A row of `include`, or a value of an axis that is a map, without its versions: the runtime it stands
 // for, and the newest version it names.
 function shapeOf(entry) {
+  if (embedsVersion(entry)) {
+    const versions = [];
+    const shape = stringShape(entry, versions);
+    return { shape: canon(shape), newest: newestOf(versions) };
+  }
   if (!isMap(entry)) return { shape: canon(entry), newest: versionOf(entry) };
   const versions = [];
   const shape = Object.fromEntries(Object.entries(entry).map(([key, value]) => {
@@ -195,10 +318,7 @@ function shapeOf(entry) {
       return [key, `version ${flavourOf(value)}`];
     }
     if (typeof value !== 'string') return [key, value];
-    return [key, value.replace(EMBEDDED, (_, major, minor, free) => {
-      versions.push([Number(major), Number(minor)]);
-      return `version${free}`;
-    })];
+    return [key, stringShape(value, versions)];
   }));
   return { shape: canon(shape), newest: newestOf(versions) };
 }
@@ -237,12 +357,19 @@ function movedInto(before, after) {
     && before.include.every((entry) => after.axes[axis].some((value) => canon(value) === canon(entry)))) ?? null;
 }
 
-function mayGo(row, before, after, floor) {
+function mayGo(row, before, after, floor, rename = null) {
   const axis = /^axis (\S+) (.*)$/.exec(row);
   if (axis !== null) {
     const [was, now] = [before.axes[axis[1]] ?? [], after.axes[axis[1]] ?? []];
     const value = JSON.parse(axis[2]);
-    if (isMap(value)) return rowMayGo(value, now, floor);
+    if (typeof value === 'string' && rename?.tags != null && rename.axes.has(axis[1])) {
+      const to = tagRename(value, was, now, rename.tags, rename.done.map(([, item]) => item));
+      if (to !== null) {
+        rename.done.push([value, to]);
+        return true;
+      }
+    }
+    if (isMap(value) || embedsVersion(value)) return rowMayGo(value, now, floor);
     return versionMayGo(value, was, now, floor);
   }
   if (row.startsWith('include ')) {
@@ -254,19 +381,21 @@ function mayGo(row, before, after, floor) {
   return false;
 }
 
-function matrixChange(was, now, where, out, floor = null) {
+function matrixChange(was, now, where, out, floor = null, tags = null) {
   const [before, after] = [matrixRows(was), matrixRows(now)];
+  const rename = tags === null ? null : { ...tags, done: [] };
   if (before.rows === null || after.rows === null) {
     if (canon(was) !== canon(now)) out.loosened.push(`${where}: the strategy changed`);
     return null;
   }
   const gone = before.rows.filter((row) => !row.startsWith('exclude ') && !after.rows.includes(row));
-  const lost = gone.filter((row) => !mayGo(row, before, after, floor));
+  const lost = gone.filter((row) => !mayGo(row, before, after, floor, rename));
   const excluded = after.rows.filter((row) => row.startsWith('exclude ') && !before.rows.includes(row));
   const into = movedInto(before, after);
   if (lost.length > 0 || excluded.length > 0) out.loosened.push(`${where}: matrix entries removed (${[...lost, ...excluded].map((row) => row.replace(/^axis /, '')).join('; ')})`);
   else if (into !== null) out.stricter.push(`${where}: the include rows moved into the axis ${into}, every one of them kept`);
-  else if (gone.length > 0) out.stricter.push(`${where}: matrix rows replaced by newer versions of the same runtime, or below the support floor the change raises`);
+  else if (gone.length > (rename?.done.length ?? 0)) out.stricter.push(`${where}: matrix rows replaced by newer versions of the same runtime, or below the support floor the change raises`);
+  if (lost.length === 0 && excluded.length === 0 && rename !== null && rename.done.length > 0) out.stricter.push(`${where}: a build tag renamed in the matrix as in the build constraints (${rename.done.map(([from, to]) => `${from} → ${to}`).join(', ')})`);
   const added = after.rows.filter((row) => !row.startsWith('exclude ') && !before.rows.includes(row));
   if (added.length > 0) out.stricter.push(`${where}: matrix entries added`);
   return { into, before: before.axes, after: after.axes };
@@ -438,8 +567,17 @@ function listMove(key, was, now) {
   const grows = positiveWas.every((item) => positiveNow.includes(item)) && negativeNow.every((item) => negativeWas.includes(item));
   return grows ? 'widened' : 'narrowed';
 }
+// NB-160: Round 12, track M. 16 Dec 2026, replay of round 11: `push` with `branches` and `tags` runs on a
+// push that matches either; with only one of them written, pushes of the other kind do not run it at
+// all. A `branches` (or `branches-ignore`) filter dropped while a `tags` (or `tags-ignore`) filter stays
+// stops the pushes to every branch from running the workflow, and the same the other way round: only a
+// filter dropped that leaves the event with no filter of either kind runs it in more cases.
+const BRANCH_FILTERS = ['branches', 'branches-ignore'];
+const TAG_FILTERS = ['tags', 'tags-ignore'];
+const otherKind = (key) => (BRANCH_FILTERS.includes(key) ? TAG_FILTERS : TAG_FILTERS.includes(key) ? BRANCH_FILTERS : []);
+const droppedBeside = (key, was, now) => was[key] !== null && now[key] === null && otherKind(key).some((other) => now[other] !== null);
 function filtersChange(was, now) {
-  const moves = FILTERS.map((key) => [key, listMove(key, was[key], now[key])]);
+  const moves = FILTERS.map((key) => [key, droppedBeside(key, was, now) ? 'narrowed' : listMove(key, was[key], now[key])]);
   return { narrowed: moves.filter(([, move]) => move === 'narrowed').map(([key]) => key), widened: moves.filter(([, move]) => move === 'widened').map(([key]) => key) };
 }
 
@@ -483,7 +621,9 @@ export function testStepsChange(before, after, context = null) {
       continue;
     }
     const where = `job ${id}`;
-    const matrix = matrixChange(was.strategy, now.strategy, where, out, context?.floor?.() ?? null);
+    const goTags = context?.goTags?.() ?? null;
+    const axes = goTags === null ? null : [...tagAxes(was)].filter((axis) => tagAxes(now).has(axis));
+    const matrix = matrixChange(was.strategy, now.strategy, where, out, context?.floor?.() ?? null, axes === null || axes.length === 0 ? null : { tags: goTags, axes: new Set(axes) });
     if (matrix?.into) {
       const others = Object.keys(matrix.after).filter((axis) => axis !== matrix.into && !Object.hasOwn(matrix.before, axis));
       if (readsAxes(now, others)) out.loosened.push(`${where}: a test step reads an axis the split added (${others.join(', ')})`);
@@ -497,6 +637,41 @@ export function testStepsChange(before, after, context = null) {
   }
   if (after.judged.some((id) => !taken.has(id) && before.jobs[id] === undefined)) out.stricter.push('jobs with test steps added');
   return out;
+}
+
+// NB-166, NB-167: Round 12, track M. 16 Dec 2026, replay of round 11: a build tag renamed in the
+// source and in the matrix that feeds `go test -tags` in one change was read as a row taken out.
+const GO_TEST = /(?<![\w./-])go[ \t]+(?:test|vet)(?![\w.-])/;
+const TAGS_FLAG = /(?:^|\s)--?tags(?:=|[ \t]+)(?:'([^']*)'|"([^"]*)"|([^\s;&|]+))/g;
+const MATRIX_READ = /\$\{\{\s*matrix\.([\w-]+)\s*\}\}/g;
+
+// The `-tags` values of the `go test` and `go vet` lines of a run script, each with the matrix axes it reads.
+export function tagsFlags(run) {
+  const out = [];
+  for (const line of String(run).split(/\n|&&|\|\||;/).filter((candidate) => GO_TEST.test(candidate))) {
+    for (const found of line.matchAll(TAGS_FLAG)) {
+      const value = found[1] ?? found[2] ?? found[3];
+      out.push({ value, axes: [...value.matchAll(MATRIX_READ)].map((read) => read[1]) });
+    }
+  }
+  return out;
+}
+
+const tagAxes = (job) => new Set((job.steps ?? []).filter((step) => typeof step.run === 'string' && step.command !== null).flatMap((step) => tagsFlags(step.run).flatMap(({ axes }) => axes)));
+const tagWords = (value) => value.split(/[,\s]+/).filter(Boolean);
+
+// NB-167: the value that takes the place of `value` in an axis that `go test -tags` reads, when the
+// tags it drops are named by the build constraints of the base and by none of the change, and the
+// tags it adds by those of the change and by none of the base; null otherwise.
+function tagRename(value, was, now, tags, taken) {
+  const old = tagWords(value);
+  for (const candidate of now.filter((item) => typeof item === 'string' && !was.includes(item) && !taken.includes(item))) {
+    const fresh = tagWords(candidate);
+    const [dropped, added] = [old.filter((tag) => !fresh.includes(tag)), fresh.filter((tag) => !old.includes(tag))];
+    if (dropped.length === 0 || dropped.length !== added.length) continue;
+    if (dropped.every((tag) => tags.before.has(tag) && !tags.after.has(tag)) && added.every((tag) => tags.after.has(tag) && !tags.before.has(tag))) return candidate;
+  }
+  return null;
 }
 
 // NB-83: a workflow that posts a commit status could post one named like a required check.

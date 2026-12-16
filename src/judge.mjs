@@ -7,9 +7,12 @@ import { judgedPart, TEST_STEPS } from './sections.mjs';
 import { actionBumps, addedNotes, floorOf, stricterNotes } from './stricter.mjs';
 import { NO_RENAMES, renamesSince } from './renames.mjs';
 import { toxEnvs } from './tox.mjs';
-import { isTestConfig, isViteConfig, NO_TEST_PART, testPart } from './testblock.mjs';
+import { isTestConfig, isViteConfig, isVitestConfig, NO_TEST_PART, testPart } from './testblock.mjs';
+import { projectMove } from './projects.mjs';
 import { postsStatus, runsTests, testSteps, testStepsChange } from './workflow.mjs';
 import { scriptsChange, stepScripts } from './stepscripts.mjs';
+import { madeTargets, MAKEFILE, makeChange, makeScriptNames } from './makefile.mjs';
+import { constraintTags } from './gotags.mjs';
 import { freshNotes } from './fresh.mjs';
 import { goneWithDirectory, isLiteralGlob } from './gonedir.mjs';
 import { inlinedFrom, inlinedNotes } from './inlined.mjs';
@@ -383,6 +386,11 @@ function stricterOf(root, base, { path, bytes }, baseRead, sections, renames = (
   if (isPlainOnBothSides(root, base, path, bytes) && onlyCommentsChanged(path, part(before), part(after))) return { stricter: [], added: false, comments: true };
   // NB-112: the scripts of a package.json read by the rules of a rewrite.
   if (sections !== null && PACKAGE.test(path)) return packageOf(path, before, after, sections, configContext(root, base, baseRead));
+  // NB-162: the targets of a Makefile a test step makes, read by the same rules.
+  if (sections !== null && MAKEFILE.test(path)) {
+    const change = makeChange(before, after, sections, configContext(root, base, baseRead), posix.dirname(path) === '.' ? '' : posix.dirname(path));
+    return change.loosened.length > 0 ? { stricter: null, added: false, why: change.loosened } : { stricter: change.stricter, added: false };
+  }
   if (sections === null && isTestConfig(path) && isPlainOnBothSides(root, base, path, bytes)) {
     const was = testPart(before);
     if (was !== null && was === testPart(after)) return { stricter: [], added: false, tests: true };
@@ -390,8 +398,13 @@ function stricterOf(root, base, { path, bytes }, baseRead, sections, renames = (
     const moved = inlinedNotes(path, before, after, baseText(root, base), workingText(root));
     if (moved !== null) return { stricter: moved, added: false, inlined: true };
   }
+  // NB-168: a test file moved between two projects that one judged command runs.
+  if (sections === null && (isVitestConfig(path) || isTestConfig(path))) {
+    const moved = projectMove(before, after, stepRuns(root, base));
+    if (moved !== null) return { stricter: [moved], added: false };
+  }
   const why = [];
-  const stricter = stricterNotes(path, before, after, sections, { ...baseRead(), renames: renames(), why });
+  const stricter = stricterNotes(path, before, after, sections, { ...baseRead(), renames: renames(), why, projectFloor: () => projectFloor(root, base) });
   return { stricter, added: false, ...(stricter === null && why.length > 0 ? { why } : {}) };
 }
 
@@ -445,9 +458,8 @@ function packageOf(path, before, after, sections, context) {
   return { stricter: change.stricter, added: false };
 }
 
-// NB-114: where a configuration named by a test step stands: judged at the base, there and not
-// judged, added by the change (and whether it includes nothing), or missing.
-function configContext(root, base, baseRead) {
+// NB-145, NB-165: the support floor of the project at the base and in the change, from the files at the root.
+function projectFloor(root, base) {
   const readText = (path) => {
     try {
       return readFileSync(join(root, path), 'utf8');
@@ -455,15 +467,33 @@ function configContext(root, base, baseRead) {
       return null;
     }
   };
-  // NB-145: the support floor of the project at the base and in the change, from the files at the root.
   const floorAt = (read) => floorOf(read('pyproject.toml')) ?? floorOf(read('setup.cfg'));
+  return { before: floorAt((path) => textOrNull(showAt(root, base.commit, path))), after: floorAt(readText) };
+}
+
+// NB-114: where a configuration named by a test step stands: judged at the base, there and not
+// judged, added by the change (and whether it includes nothing), or missing.
+function configContext(root, base, baseRead) {
+  let tags = null;
+  const readText = (path) => {
+    try {
+      return readFileSync(join(root, path), 'utf8');
+    } catch {
+      return null;
+    }
+  };
   return {
     // NB-140: the environments a tox.ini beside the step defines, read in the change.
     tox: (dir) => {
       const text = readText(posix.join(dir ?? '.', 'tox.ini'));
       return text === null ? null : toxEnvs(text);
     },
-    floor: () => ({ before: floorAt((path) => textOrNull(showAt(root, base.commit, path))), after: floorAt(readText) }),
+    floor: () => projectFloor(root, base),
+    // NB-167: the tags the build constraints of the .go files name, at the base and in the change.
+    goTags: () => {
+      tags ??= { before: constraintTags(root, base.commit), after: constraintTags(root) };
+      return tags;
+    },
     config: (path) => {
       const read = baseRead();
       if (showAt(root, base.commit, path) !== null) return { path, state: read.judgedAtBase(path) ? 'judged' : 'base', empty: false };
@@ -507,16 +537,34 @@ function stepScriptNames(root, base) {
   if (found.names === undefined) {
     found.manifests = baseManifests(root, base, found.paths);
     const running = [...found.manifests.values()].flatMap((scripts) => Object.entries(scripts).filter(([, text]) => runsTests(text)).map(([name]) => name));
-    found.names = sortedUnique([...judgedScripts(base.config), ...running]);
+    // NB-162: `make <target>` for a target of a Makefile of the base whose recipe runs a test runner.
+    const makefiles = found.paths.filter((path) => MAKEFILE.test(path)).map((path) => [path, textOrNull(showAt(root, base.commit, path))]).filter(([, text]) => text !== null);
+    found.names = sortedUnique([...judgedScripts(base.config), ...running, ...makeScriptNames(makefiles)]);
   }
   return found;
 }
 
+// NB-112, NB-162: the sections each file is judged by because a judged test step runs them: the
+// scripts of a package.json (`scripts.<name>`) and the targets of a Makefile.
 function derivedScripts(root, base) {
   const workflows = baseScripts(root, base).paths.filter((path) => stepsJudged(base.config, path)).map((path) => textOrNull(showAt(root, base.commit, path))).filter((text) => text !== null);
   if (workflows.length === 0) return new Map();
   const { manifests, names } = stepScriptNames(root, base);
-  return stepScripts(manifests, workflows, names);
+  const scripts = [...stepScripts(manifests, workflows, names)].map(([path, found]) => [path, found.map((name) => `scripts.${name}`)]);
+  const targets = madeTargets(workflows, (path) => textOrNull(showAt(root, base.commit, path)), names);
+  return new Map([...scripts, ...targets]);
+}
+
+// NB-168: the commands of the judged test steps of the base, and of the scripts of package.json they run.
+function stepRuns(root, base) {
+  const workflows = baseScripts(root, base).paths.filter((path) => stepsJudged(base.config, path)).map((path) => textOrNull(showAt(root, base.commit, path))).filter((text) => text !== null);
+  const { manifests, names } = stepScriptNames(root, base);
+  const runs = workflows.flatMap((text) => {
+    const steps = testSteps(text, names);
+    return (steps?.judged ?? []).flatMap((id) => steps.jobs[id].steps.filter((step) => typeof step.run === 'string' && step.command !== null).map((step) => step.run));
+  });
+  const scripts = [...stepScripts(manifests, workflows, names)].flatMap(([path, found]) => found.map((name) => manifests.get(path)[name]));
+  return [...runs, ...scripts];
 }
 
 // NB-82: a workflow judged by its test steps.
@@ -571,7 +619,7 @@ function changedJudgeFiles(root, base) {
   if (regexes.length === 0) return [];
   const derived = derivedScripts(root, base);
   const sectionsFor = (path) => {
-    const extra = (derived.get(path) ?? []).map((name) => `scripts.${name}`);
+    const extra = derived.get(path) ?? [];
     if (!matchesAny(path, regexes)) return sortedUnique(extra);
     const own = sectionsOfPath(base.config, path);
     return own === null ? null : sortedUnique([...own, ...extra]);
