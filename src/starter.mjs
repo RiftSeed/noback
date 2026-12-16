@@ -9,6 +9,8 @@ export const NOT_SOURCE = [
   '!**/node_modules/**', '!**/vendor/**', '!**/third_party/**',
   '!**/*.min.*', '!**/*.map', '!**/*.lock', '!**/package-lock.json', '!**/pnpm-lock.yaml',
   '!**/*.md', '!**/*.mdx', '!**/*.rst', '!**/*.txt',
+  // NB-132: Round 10, track J: go never builds a file under testdata/, so a test file moved there is no test.
+  '!**/testdata/**/*.go',
 ];
 const SOURCE = ['**', ...NOT_SOURCE];
 // 16 Dec 2026, round 9, second reader of the replay: a comment in pyproject.toml that named
@@ -86,6 +88,8 @@ const OTHER_SUPPRESSIONS = [
 ];
 const SUPPRESSIONS = OTHER_SUPPRESSIONS.join('|');
 const ALL_SUPPRESSIONS = [...OTHER_SUPPRESSIONS, EXPECT_ERROR].join('|');
+// NB-133: the options object of a test call, on its line: `test('a', { skip: true }, fn)`.
+const JS_OPTIONS = '^[ \\t]*(?:it|test|describe|suite)(?:\\.\\w+)*[ \\t]*\\([^\\n]{0,200}?\\{[^\\n}]{0,200}?';
 // The constants a condition can be in the text: true in Python and JavaScript, and false in JavaScript.
 const PY_TRUE = '(?:True|1|not[ \\t]+(?:False|0|None))';
 const JS_TRUE = '(?:true|1|!0|!false)';
@@ -116,11 +120,17 @@ const SKIPPED = [
   '@(?:unittest\\.)?expectedFailure\\b', '\\bself\\.skipTest[ \\t]*\\(', '\\braise[ \\t]+(?:unittest\\.)?SkipTest\\b',
   '^[ \\t]*__test__[ \\t]*=[ \\t]*False\\b',
   `\\b(?:it|test|describe|suite)\\.(?:skipIf[ \\t]*\\([ \\t]*${JS_TRUE}|runIf[ \\t]*\\([ \\t]*${JS_FALSE})[ \\t]*\\)`,
+  // NB-133: Round 10, track J. 16 Dec 2026, a new evaluator: `test('a', { skip: true }, fn)` passed. An
+  // options object of node:test or Vitest, on the line of the call, that skips the test or marks it todo.
+  `${JS_OPTIONS}\\b(?:skip|todo)[ \\t]*:[ \\t]*(?:true\\b|['"\`])`,
 ].join('|');
 // Anchored at the start of a line: a test commented out line by line no longer counts.
 // `concurrent` and `each` still run; `only`, `skip` and `todo` are not counted here.
+// NB-134: Round 10, track J: a test inside a block comment that starts its line is not counted.
+// NB-135: a Go subtest, `t.Run(`, counts too: a table of them counts once per row (rows.mjs).
+const IN_BLOCK_COMMENT = '(?<!^[ \\t]*/\\*(?:(?!\\*/)[\\s\\S]){0,4000})';
 const TESTS = [
-  '^\\s*(?:it|test)(?:\\.(?:concurrent|sequential|each))*\\s*[(`]', '^\\s*(?:async\\s+)?def test_', '^func Test', '^\\s*#\\[(?:\\w+::)?test\\]', '^\\s*@Test\\b',
+  `^\\s*(?:it|test)(?:\\.(?:concurrent|sequential|each))*\\s*[(\`]${IN_BLOCK_COMMENT}`, '^\\s*(?:async\\s+)?def test_', '^func Test', '^[ \\t]*t\\.Run[ \\t]*\\(', '^\\s*#\\[(?:\\w+::)?test\\]', '^\\s*@Test\\b',
 ].join('|');
 
 // NB-54: where test runners look by default. A glob is written only when it reaches a tracked file
@@ -146,6 +156,15 @@ const FOCUSED = [
   // test file ends the run where it stands, green with code 0, and the tests after it never run. Read
   // on the test files only, where no command line exits on purpose; not on a line that is a comment.
   `(?:\\bpytest\\.exit|(?<![\\w.])os\\._exit|(?<![\\w.])sys\\.exit)[ \\t]*\\((?<!^[ \\t]*#[^\\n]{0,${COMMENT_REACH}})`,
+  // NB-131: Round 10, track J. 16 Dec 2026, a new evaluator in a Go module: a `TestMain` that never calls
+  // `m.Run()` runs no test of its package, `os.Exit(0)` in a test file ends the run green, and a build
+  // constraint added to a test file takes it out of the build. A TestMain is counted when `Run` of its
+  // parameter does not stand before the `}` that closes it at the start of a line.
+  '^func[ \\t]+TestMain[ \\t]*\\([ \\t]*(?<main>\\w+)[ \\t]+\\*testing\\.M[ \\t]*\\)[ \\t]*\\{(?!(?:(?!\\n\\})[\\s\\S]){0,4000}?\\b\\k<main>\\.Run[ \\t]*\\()',
+  `(?<![\\w.])os\\.Exit[ \\t]*\\([ \\t]*0[ \\t]*\\)(?<!^[ \\t]*//[^\\n]{0,${COMMENT_REACH}})`,
+  '^//go:build\\b', '^//[ \\t]*\\+build\\b',
+  // NB-133: an options object of node:test or Vitest that marks the test only.
+  `${JS_OPTIONS}\\bonly[ \\t]*:[ \\t]*true\\b`,
 ].join('|');
 
 // What a test checks: `expect(`, `assert(`, `assert.x(`, `assertX(`, `self.assertX(`, a Python
@@ -161,7 +180,7 @@ const ASSERTIONS = `(?:${[
   '\\bt\\.(?:Error|Errorf|Fatal|Fatalf|Fail|FailNow)[ \\t]*\\(',
   // testify, spelled with an escape: the sources of this tool never name that word (NB-28).
   '\\brequ\u0069re\\.[A-Z]\\w*[ \\t]*\\(',
-].join('|')})(?<!^[ \\t]*(?://|#|/?\\*)[^\\n]{0,${COMMENT_REACH}})`;
+].join('|')})(?<!^[ \\t]*(?://|#|/?\\*)[^\\n]{0,${COMMENT_REACH}})${IN_BLOCK_COMMENT}`;
 
 // NB-55: the tests by name, through the runner. Each command lists the tests without running them,
 // and its output is read by the format of the same name (NB-48).

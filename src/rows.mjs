@@ -278,8 +278,64 @@ export function bodyEnd(text, headerEnd, indent) {
   return last;
 }
 
+// NB-135: Round 10, track J. 16 Dec 2026, a new evaluator in a Go module: "turning top-level tests into a
+// table of t.Run rows is a fall". A loop `for ... range <table> {` whose body calls `t.Run(` runs that body
+// once per element of the table: a composite literal written in the loop, or the last one assigned to
+// that name before it (`tests := []struct{...}{...}`). The braces of a struct type are not the table.
+const GO_LOOP = /^[ \t]*for[ \t]+[^\n{]*?\brange[ \t]+/gm;
+const GO_LITERAL = /^(?:\[\]|map\[)/;
+
+// The brace that opens the composite literal whose type starts at `at`, or -1.
+function literalOpen(text, at) {
+  for (let from = at; ;) {
+    const brace = text.indexOf('{', from);
+    if (brace === -1) return -1;
+    if (!/\b(?:struct|interface)[ \t]*$/.test(text.slice(at, brace))) return brace;
+    const close = closeOf(text, brace, skipJs);
+    if (close === -1) return -1;
+    from = close + 1;
+  }
+}
+
+function goRowsOf(text, name, before) {
+  const assigned = new RegExp(`\\b${name}[ \\t]*:?=[ \\t]*(?=\\[\\]|map\\[)`, 'g');
+  const last = [...text.slice(0, before).matchAll(assigned)].at(-1);
+  if (last === undefined) return null;
+  const open = literalOpen(text, last.index + last[0].length);
+  if (open === -1 || open > before) return null;
+  return elementsOf(text, open, skipJs)?.rows ?? null;
+}
+
+function goTable(text, match) {
+  const at = match.index + match[0].length;
+  let rows;
+  let body;
+  if (GO_LITERAL.test(text.slice(at, at + 4))) {
+    const open = literalOpen(text, at);
+    const table = open === -1 ? null : elementsOf(text, open, skipJs);
+    if (table === null) return null;
+    rows = table.rows;
+    body = skipBlank(text, table.close + 1, skipJs);
+  } else {
+    const name = /^(\w+)[ \t]*\{/.exec(text.slice(at));
+    if (name === null) return null;
+    rows = goRowsOf(text, name[1], match.index);
+    body = at + name[0].length - 1;
+  }
+  if (rows === null || text[body] !== '{') return null;
+  const end = closeOf(text, body, skipJs);
+  if (end === -1 || !/\bt\.Run[ \t]*\(/.test(text.slice(body, end))) return null;
+  return { start: lineStart(text, match.index), end, rows };
+}
+
 export function tableSpans(text) {
   const spans = [];
+  if (text.includes('range') && text.includes('.Run')) {
+    for (const match of text.matchAll(GO_LOOP)) {
+      const span = goTable(text, match);
+      if (span !== null) spans.push(span);
+    }
+  }
   if (text.includes('.each')) {
     for (const match of text.matchAll(JS_OPENER)) {
       const span = jsTable(text, match);
