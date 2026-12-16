@@ -136,7 +136,13 @@ export function searchAll(root, picks) {
     const at = [...new Set(globs.filter((glob) => glob.reach(entry.path)).map((glob) => glob.at))].sort((a, b) => a - b);
     if (at.length === 0) continue;
     const abs = underRoot(root, entry.bytes);
-    const stat = lstatSync(abs, { throwIfNoEntry: false });
+    // A path that cannot be looked at here is left to the measure of the ratchet, which says why.
+    let stat;
+    try {
+      stat = lstatSync(abs, { throwIfNoEntry: false });
+    } catch {
+      continue;
+    }
     if (!stat?.isFile()) continue;
     bytes += stat.size;
     list.push({ entry, abs, at, size: stat.size });
