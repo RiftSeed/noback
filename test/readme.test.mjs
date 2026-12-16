@@ -8,7 +8,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { attackTable, corpusCounts, CORPORA, fieldFigures, replayFigures } from './figures.mjs';
+import { attackTable, corpusCounts, CORPORA, fieldFigures, heldOutFigures, replayFigures } from './figures.mjs';
 import { ROOT } from './helpers.mjs';
 
 const README = readFileSync(join(ROOT, 'README.md'), 'utf8');
@@ -17,6 +17,13 @@ test('NB-107 readme: the figures of the replay are those of its latest table, an
   const figures = replayFigures();
   assert.ok(README.includes(figures), `the README should hold, as built from docs/replay/README.md:\n${figures}`);
   assert.doesNotMatch(README, /track D:|0\.62 noise|12 stopped, all 5/, 'no figure of an earlier run');
+});
+
+// Round 13. 16 Dec 2026, the lead: the figure on repositories no rule had seen is the honest one for
+// unseen code, and the README quotes it beside the latest run, by every reader of each round.
+test('NB-107 readme: the figures held out in each round are those of the table "Held out, round by round"', () => {
+  const figures = heldOutFigures();
+  assert.ok(README.includes(figures), `the README should hold, as built from docs/replay/README.md:\n${figures}`);
 });
 
 test('NB-107 readme: the figures of the field trial are those of its headline table', () => {

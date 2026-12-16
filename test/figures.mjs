@@ -39,8 +39,10 @@ export function replayFigures(text = read('docs/replay/README.md')) {
     if (at === undefined) throw new Error(`the latest replay table has no column "${name}"`);
     return row[at];
   };
-  const all = rows.find((row) => row[0] === 'All five');
-  if (all === undefined) throw new Error('the latest replay table has no row "All five"');
+  // Round 13: the row of every repository is named for their count ("All five", "All thirteen").
+  const all = rows.find((row) => /^All /.test(row[0]));
+  if (all === undefined) throw new Error('the latest replay table has no row "All ..."');
+  const over = all[0].replace(/^All/, 'all');
   const repositories = rows.filter((row) => row[0].startsWith('['));
   const met = (row, part) => ['both', `${part} only`].includes(column(row, 'Budget met'));
   const metIn = (part) => repositories.filter((row) => met(row, part)).length;
@@ -50,9 +52,29 @@ export function replayFigures(text = read('docs/replay/README.md')) {
     `In the latest run, ${last[1]}: ${column(all, 'Stops')} stops in ${commits} changes, ${column(all, 'Shortcut')} of them shortcuts a project made and the check caught;`,
     `${column(all, 'Records per 100')} records and ${column(all, 'Approvals per 100')} approvals asked of a person per 100 changes;`,
     `${column(all, 'Noise stops per 20')} noise stops per 20 (${round((Number(column(all, 'Noise, unsure as noise', 'Noise incl. unsure')) / commits) * 20)} with the unsure verdicts counted as noise).`,
-    `The budget of one noise stop in 20 is ${said('noise')} over all five, and met in ${metIn('noise')} of ${repositories.length} repositories;`,
-    `the budget of 5 records per 100 changes is ${said('records')} over all five, and met in ${metIn('records')} of ${repositories.length}.`,
+    `The budget of one noise stop in 20 is ${said('noise')} over ${over}, and met in ${metIn('noise')} of ${repositories.length} repositories;`,
+    `the budget of 5 records per 100 changes is ${said('records')} over ${over}, and met in ${metIn('records')} of ${repositories.length}.`,
   ].join(' ');
+}
+
+// Round 13. 16 Dec 2026, the lead: each round's figure on repositories no rule had seen is the honest
+// number for unseen code. The README quotes it as the table "Held out, round by round" holds it, with
+// every reader the round had.
+export function heldOutFigures(text = read('docs/replay/README.md')) {
+  const start = text.indexOf('\n## Held out, round by round\n');
+  if (start < 0) throw new Error('docs/replay/README.md has no "## Held out, round by round" section');
+  const { header, rows } = firstTable(text, start);
+  const at = (name) => {
+    const index = header.indexOf(name);
+    if (index < 0) throw new Error(`the held-out table has no column "${name}"`);
+    return index;
+  };
+  const parts = rows.map((row) => {
+    const readers = [['first reader', row[at('Noise stops per 20, first reader')]], ['second reader', row[at('Second reader')]], ['adjudicated', row[at('Adjudicated')]]].filter(([, value]) => value !== '');
+    const noise = readers.length === 1 ? `${readers[0][1]} noise stops per 20 (${readers[0][0]} only)` : `${readers.map(([who, value]) => `${value} (${who})`).join(', ')} noise stops per 20`;
+    return `round ${row[at('Round')]}, ${noise} and ${row[at('Records per 100')]} records per 100 changes`;
+  });
+  return `Measured in the round that held them out, on repositories no rule had seen: ${parts.join('; ')}.`;
 }
 
 // The field trial: the first number of each row of its summary table.

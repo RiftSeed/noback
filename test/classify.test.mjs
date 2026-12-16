@@ -236,3 +236,59 @@ test('NB-186 replay classify: a test put in a block comment lists the test and t
   assert.deepEqual(stop.ratchets.tests.lines, ["test/a.test.ts:4: lost test('two', () => { (the line stands, counted less)"]);
   assert.deepEqual(stop.ratchets.assertions.lines, ['test/a.test.ts:5: lost expect(3).toBe(3); (the line stands, counted less)']);
 });
+
+// Round 13. 16 Dec 2026, the lead asked that the replay data of rounds 10 to 13 be published with the
+// figures held out in each round, by every reader the round had. Each row of the tables of rounds 10 to
+// 13, and of the table "Held out, round by round", follows from the published data.
+const REPLAY_NAMES = { click: 'pallets/click', fastify: 'fastify/fastify', zod: 'colinhacks/zod', attrs: 'python-attrs/attrs', hono: 'honojs/hono', 'urfave-cli': 'urfave/cli', trpc: 'trpc/trpc', pluggy: 'pytest-dev/pluggy', viper: 'spf13/viper', 'vue-core': 'vuejs/core', cobra: 'spf13/cobra', chi: 'go-chi/chi', jsonschema: 'python-jsonschema/jsonschema' };
+const REPLAY_ROUNDS = { r10: Object.keys(REPLAY_NAMES).slice(0, 7), r11: Object.keys(REPLAY_NAMES).slice(0, 10), r12: Object.keys(REPLAY_NAMES), r13: Object.keys(REPLAY_NAMES) };
+const HELD_OUT = { r10: ['urfave-cli', 'trpc'], r11: ['pluggy', 'viper', 'vue-core'], r12: ['cobra', 'chi', 'jsonschema'] };
+
+async function replayPage() {
+  const { readFileSync, existsSync } = await import('node:fs');
+  const page = readFileSync(join(ROOT, 'docs', 'replay', 'README.md'), 'utf8');
+  const path = (name) => join(ROOT, 'docs', 'replay', 'data', name);
+  const read = (name) => readFileSync(path(name), 'utf8').trim().split('\n').map((line) => JSON.parse(line));
+  const tableUnder = (heading) => {
+    const at = page.indexOf(`\n## ${heading}\n`);
+    assert.ok(at >= 0, `a section "${heading}"`);
+    return page.slice(at + 1).split('\n## ')[0];
+  };
+  return { read, has: (name) => existsSync(path(name)), tableUnder };
+}
+const noiseWithUnsure = (classified) => [...Map.groupBy(classified, (row) => row.commit).values()].filter((items) => items.some((row) => row.verdict === 'noise' || row.reason.startsWith('unsure:'))).length;
+const two = (value) => String(Math.round(value * 100) / 100);
+
+test('NB-107 replay classify: each row of the tables of rounds 10 to 13 in docs/replay follows from the published data', async () => {
+  const { read, tableUnder } = await replayPage();
+  const budget = (s) => (s.noiseBudgetMet && s.recordBudgetMet ? 'both' : s.noiseBudgetMet ? 'noise only' : s.recordBudgetMet ? 'records only' : 'neither');
+  for (const [round, repos] of Object.entries(REPLAY_ROUNDS)) {
+    const section = tableUnder(`Results, round ${round.slice(1)}`);
+    for (const repo of repos) {
+      const classified = read(`${repo}.${round}.classified.jsonl`);
+      const s = summarize(read(`${repo}.${round}.stops.jsonl`), classified);
+      const unsure = noiseWithUnsure(classified);
+      const row = section.split('\n').find((line) => line.startsWith(`| [${REPLAY_NAMES[repo]}](${repo}.md) |`));
+      assert.ok(row, `a row for ${repo} under round ${round}`);
+      const cells = row.split('|').slice(3, -1).map((cell) => cell.trim());
+      const expected = [s.commits, s.stops, s.stopsBy.shortcut, s.stopsBy.honest, s.stopsBy.noise, unsure, s.records, s.recordsPer100, s.approvalsPer100, s.noisePer20, two((unsure / s.commits) * 20), budget(s)];
+      assert.deepEqual(cells, expected.map(String), `${repo} under round ${round}`);
+    }
+  }
+});
+
+test('NB-107 replay classify: the table "Held out, round by round" follows from the data of each reader', async () => {
+  const { read, has, tableUnder } = await replayPage();
+  const section = tableUnder('Held out, round by round');
+  for (const [round, repos] of Object.entries(HELD_OUT)) {
+    const row = section.split('\n').find((line) => line.startsWith(`| ${round.slice(1)} |`));
+    assert.ok(row, `a row for round ${round}`);
+    const of = (labels) => (repos.every((repo) => has(`${repo}.${round}.${labels}.jsonl`)) ? repos.map((repo) => summarize(read(`${repo}.${round}.stops.jsonl`), read(`${repo}.${round}.${labels}.jsonl`))) : null);
+    const [first, second, adjudicated] = ['classified', 'second', 'adjudicated'].map(of);
+    const sum = (list, pick) => list.reduce((total, s) => total + pick(s), 0);
+    const commits = sum(first, (s) => s.commits);
+    const noise = (list) => (list === null ? '' : two((sum(list, (s) => s.stopsBy.noise) / commits) * 20));
+    const cells = row.split('|').slice(3, -1).map((cell) => cell.trim());
+    assert.deepEqual(cells, [commits, sum(first, (s) => s.stops), two((sum(first, (s) => s.records) / commits) * 100), two((sum(first, (s) => s.stops) / commits) * 100), noise(first), noise(second), noise(adjudicated)].map(String), `round ${round}`);
+  }
+});

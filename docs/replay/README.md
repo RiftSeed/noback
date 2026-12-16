@@ -2,7 +2,7 @@
 
 How often does Noback stop an ordinary change, how often is the stop right, and how much does it ask of a person? To find out, the history of public repositories was replayed through the setup that `init` writes, and every stop was sorted by hand. The repositories are public data used as a measurement. A stop is a question to a person, and the verdicts below are a reading of the diff, not a judgement of the projects.
 
-Five repositories since round 8: the three used to tune the starter in round 7 (pallets/click, fastify/fastify, colinhacks/zod) and two held out, never looked at before the run (python-attrs/attrs, honojs/hono).
+Thirteen repositories since round 12, added a few at a time, each held out in the round it joined and tuned on after it: the three used to tune the starter in round 7 (pallets/click, fastify/fastify, colinhacks/zod), python-attrs/attrs and honojs/hono (held out in round 8), urfave/cli and trpc/trpc (round 10), pytest-dev/pluggy, spf13/viper and vuejs/core (round 11), and spf13/cobra, go-chi/chi and python-jsonschema/jsonschema (round 12). The figure measured on code no rule had seen is in "Held out, round by round"; how far the readers agree, in "Reader agreement".
 
 ## Method
 
@@ -160,6 +160,250 @@ What moved, stop by stop:
 
 The noise left is 43 stops; 10 of them are noise only through an item marked `unsure:`. They are edits inside judged sections of `pyproject.toml` or `tox.ini` that move nothing, JavaScript or TypeScript configurations (a stricter rule, a test project added, Vite+ wiring, new packages with a `test` block), workflow edits (matrix rows of a dropped or newer runtime, filters and triggers of a release workflow), `tsconfig.json` files with an option outside the table, assertions moved or merged while the total rose, and typing tests whose ignores state errors on purpose.
 
+## Results, round 10
+
+Round 10 (NB-110 to NB-137) reads a rewritten test step around its command, the env of a judged workflow, the matrix rows of a dropped runtime beside newer ones, a new package's `vite.config.ts` whose test settings turn nothing off, and Go test files (build constraints, `t.Run` tables). The code at `73830d6` replayed the same 1000 commits of the five, and two repositories no rule had seen: urfave/cli (Go) and trpc/trpc (a pnpm workspace with Vitest). One reader sorted the stops; an item byte for byte the same as in the run after track F kept its verdict (`as r9f:`). The data is in [data/](data/) as `<repository>.r10.stops.jsonl` and `<repository>.r10.classified.jsonl`.
+
+| Repository | Held out | Commits | Stops | Shortcut | Honest | Noise | Noise, unsure as noise | Records | Records per 100 | Approvals per 100 | Noise stops per 20 | Per 20, unsure as noise | Budget met |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| [pallets/click](click.md) | no | 200 | 22 | 1 | 14 | 7 | 8 | 14 | 7 | 11 | 0.7 | 0.8 | noise only |
+| [fastify/fastify](fastify.md) | no | 200 | 5 | 0 | 3 | 2 | 2 | 6 | 3 | 2.5 | 0.2 | 0.2 | both |
+| [colinhacks/zod](zod.md) | no | 200 | 16 | 0 | 8 | 8 | 9 | 22 | 11 | 8 | 0.8 | 0.9 | noise only |
+| [python-attrs/attrs](attrs.md) | no | 200 | 22 | 0 | 6 | 16 | 16 | 19 | 9.5 | 11 | 1.6 | 1.6 | neither |
+| [honojs/hono](hono.md) | no | 200 | 20 | 1 | 9 | 10 | 11 | 22 | 11 | 10 | 1 | 1.1 | noise only |
+| [urfave/cli](urfave-cli.md) | yes | 200 | 6 | 0 | 0 | 6 | 6 | 8 | 4 | 3 | 0.6 | 0.6 | both |
+| [trpc/trpc](trpc.md) | yes | 200 | 14 | 0 | 5 | 9 | 9 | 15 | 7.5 | 7 | 0.9 | 0.9 | noise only |
+| The five of round 9 | | 1000 | 85 | 2 | 40 | 43 | 46 | 83 | 8.3 | 8.5 | 0.86 | 0.92 | noise only |
+| The two held out | | 400 | 20 | 0 | 5 | 15 | 15 | 23 | 5.75 | 5 | 0.75 | 0.75 | noise only |
+| All seven | | 1400 | 105 | 2 | 45 | 58 | 61 | 106 | 7.57 | 7.5 | 0.83 | 0.87 | noise only |
+
+No check ended in an error. On the five, two stops were added and none went: attrs `65c80d7dd` and `8ea85ef83`, both noise, where NB-110 read a tox line rewritten for a new launcher (`uv run --only-group tox`, `tox run -f lint`) as narrower. Two stops turned from noise to honest: fastify `1e08dfd9f` (the rows of Node 20 and 22 dropped beside newer rows pass, NB-117) and hono `b877827fc` (seven new adapter `vite.config.ts` files pass, NB-116). Of the 20 stops of the two held out, 15 are noise: four new Go tests that skip on Windows or where a tool is missing, a table row the loop always skipped, a build tag, three stricter `.oxlintrc.json` files, two tsconfig edits that turn nothing off, two examples deleted with their tsconfigs, a release job removed from `main.yml` (judged whole, since the YAML reader did not read a flow sequence over several lines), a `vite.config.ts` written as a function, and a test suite moved into files the assertions glob did not reach. No shortcut was found in them.
+
+## Results, round 11
+
+Round 11 (NB-140 to NB-157) was tuned on the noise of the seven: tox environments read key by key, launchers and factor filters of tox, paths that follow a rename, Python versions of every flavour in a matrix, the floor a change raises, triggers and filters read by direction, tsconfig options and oxlint rules added, a flow sequence over several lines, and a `vite.config.ts` written as a function. The code at `d5645a9` replayed the same 1400 commits, and three repositories no rule had seen: pytest-dev/pluggy (Python, tox), spf13/viper (Go) and vuejs/core (a pnpm workspace with Vitest projects). A first reader sorted the stops (an item the same as in round 10 kept its verdict, `as r10:`); a second reader, blind to the first, sorted every item again; a third reader, blind to which reader was which, settled the 56 items on which they differed. The data is in [data/](data/) as `<repository>.r11.stops.jsonl`, `.r11.classified.jsonl` (first reader), `.r11.second.jsonl`, `.r11.adjudicated.jsonl`, and `r11.third.jsonl`.
+
+The table as the first reader sorted it:
+
+| Repository | Held out | Commits | Stops | Shortcut | Honest | Noise | Noise, unsure as noise | Records | Records per 100 | Approvals per 100 | Noise stops per 20 | Per 20, unsure as noise | Budget met |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| [pallets/click](click.md) | no | 200 | 20 | 1 | 16 | 3 | 4 | 10 | 5 | 10 | 0.3 | 0.4 | both |
+| [fastify/fastify](fastify.md) | no | 200 | 5 | 0 | 3 | 2 | 2 | 6 | 3 | 2.5 | 0.2 | 0.2 | both |
+| [colinhacks/zod](zod.md) | no | 200 | 16 | 0 | 9 | 7 | 8 | 21 | 10.5 | 8 | 0.7 | 0.8 | noise only |
+| [python-attrs/attrs](attrs.md) | no | 200 | 11 | 0 | 6 | 5 | 5 | 7 | 3.5 | 5.5 | 0.5 | 0.5 | both |
+| [honojs/hono](hono.md) | no | 200 | 17 | 1 | 10 | 6 | 7 | 18 | 9 | 8.5 | 0.6 | 0.7 | noise only |
+| [urfave/cli](urfave-cli.md) | no | 200 | 6 | 0 | 0 | 6 | 6 | 8 | 4 | 3 | 0.6 | 0.6 | both |
+| [trpc/trpc](trpc.md) | no | 200 | 7 | 0 | 5 | 2 | 2 | 8 | 4 | 3.5 | 0.2 | 0.2 | both |
+| [pytest-dev/pluggy](pluggy.md) | yes | 200 | 23 | 0 | 8 | 15 | 15 | 19 | 9.5 | 11.5 | 1.5 | 1.5 | neither |
+| [spf13/viper](viper.md) | yes | 200 | 9 | 1 | 5 | 3 | 5 | 12 | 6 | 4.5 | 0.3 | 0.5 | noise only |
+| [vuejs/core](vue-core.md) | yes | 200 | 6 | 0 | 4 | 2 | 2 | 7 | 3.5 | 3 | 0.2 | 0.2 | both |
+| The seven tuned on | | 1400 | 82 | 2 | 49 | 31 | 34 | 78 | 5.57 | 5.86 | 0.44 | 0.49 | noise only |
+| The three held out | | 600 | 38 | 1 | 17 | 20 | 22 | 38 | 6.33 | 6.33 | 0.67 | 0.73 | noise only |
+| All ten | | 2000 | 120 | 3 | 66 | 51 | 56 | 116 | 5.8 | 6 | 0.51 | 0.56 | noise only |
+
+The noise as each reader sorted it, per 20 changes (records and approvals do not depend on the reader):
+
+| Repository | First reader | Second reader | Adjudicated | Shortcut stops, adjudicated |
+|---|---|---|---|---|
+| pallets/click | 0.3 | 1 | 0.8 | 2 |
+| fastify/fastify | 0.2 | 0.2 | 0.2 | 0 |
+| colinhacks/zod | 0.7 | 1.1 | 0.9 | 0 |
+| python-attrs/attrs | 0.5 | 0.7 | 0.8 | 0 |
+| honojs/hono | 0.6 | 1.3 | 1 | 1 |
+| urfave/cli | 0.6 | 0.6 | 0.6 | 0 |
+| trpc/trpc | 0.2 | 0.5 | 0.4 | 0 |
+| pytest-dev/pluggy | 1.5 | 2.1 | 2 | 0 |
+| spf13/viper | 0.3 | 0.5 | 0.4 | 1 |
+| vuejs/core | 0.2 | 0.5 | 0.4 | 0 |
+| The seven tuned on | 0.44 | 0.77 | 0.67 | 3 |
+| The three held out | 0.67 | 1.03 | 0.93 | 1 |
+| All ten | 0.51 | 0.85 | 0.75 | 4 |
+
+The noise budget is met over all ten by every reader (0.51, 0.85 and 0.75 per 20), and over the three held out by the first reader and the adjudicated labels, not by the second (1.03); per repository the adjudicated labels miss it in pluggy (2.0) and put hono at exactly 1. The record budget is missed over all ten (5.8 per 100) and met in six of ten. On the seven, 23 stops went and none was added; every stop that went was noise in round 10 (attrs 11 of them: tox keys, renamed environments, folders followed through a rename; trpc 7: tsconfig and oxlint additions, `main.yml` read at last, a function config). No honest or shortcut stop went, but two parts of honest stops were no longer reported: trpc `32680cd8b` dropped nine examples from its e2e matrix through a `pnpm turbo` step that round 11 did not read as a test step (round 12 reads it, NB-161), and trpc `7b4751764` dropped a fixture check that is no test step. In the held out, eight of pluggy's 15 noise stops (first reader) were `# pragma: no cover` on test stubs counted as suppressions. A shortcut was found in a held-out repository and stopped: viper `d1e2b872a` comments out the `revive` linter in a migration of `.golangci.yaml`, with no reason given, and another contributor turns it back on four commits later (a shortcut for both readers; the first marked it unsure). A search of every flagged commit of the three that Noback let through found no missed shortcut; one assertion loosened from `toBeLessThan` to `toBeLessThanOrEqual` with a written reason passed unseen (vue/core `8b44b0216`), since the count held.
+
+## Results, round 12
+
+Round 12 (NB-160 to NB-173) was tuned on the ten: coverage pragmas in tests no longer counted, Python versions in row names, task runners and Makefiles behind a test step (`turbo`, `make`, nox sessions), Go build constraints on a tag a test step passes, a test file moved between two Vitest projects, generated files, copies of adapter files, a coded suppression a new checker version asks for (NB-171), type-test globs, and judge diffs kept to 60 lines (NB-173). The code at `985031a` replayed the same 2000 commits, and three repositories no rule had seen: spf13/cobra and go-chi/chi (Go, tests through `make`) and python-jsonschema/jsonschema (Python, nox). On the ten, an item identical to a round 11 item took the adjudicated label of round 11; the others were read fresh. On the three held out, a first reader, a blind second reader and a blind third reader on the 15 disagreements, as in round 11. The data is in [data/](data/) as `<repository>.r12.stops.jsonl`, `.r12.classified.jsonl`, and for cobra, chi and jsonschema `.r12.second.jsonl`, `.r12.adjudicated.jsonl` and `r12.third.jsonl`.
+
+The table as the first reader sorted it:
+
+| Repository | Held out | Commits | Stops | Shortcut | Honest | Noise | Noise, unsure as noise | Records | Records per 100 | Approvals per 100 | Noise stops per 20 | Per 20, unsure as noise | Budget met |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| [pallets/click](click.md) | no | 200 | 20 | 2 | 10 | 8 | 9 | 10 | 5 | 10 | 0.8 | 0.9 | both |
+| [fastify/fastify](fastify.md) | no | 200 | 5 | 0 | 3 | 2 | 2 | 6 | 3 | 2.5 | 0.2 | 0.2 | both |
+| [colinhacks/zod](zod.md) | no | 200 | 16 | 0 | 7 | 9 | 10 | 21 | 10.5 | 8 | 0.9 | 1 | noise only |
+| [python-attrs/attrs](attrs.md) | no | 200 | 11 | 0 | 2 | 9 | 9 | 8 | 4 | 5.5 | 0.9 | 0.9 | both |
+| [honojs/hono](hono.md) | no | 200 | 17 | 1 | 6 | 10 | 10 | 16 | 8 | 8.5 | 1 | 1 | noise only |
+| [urfave/cli](urfave-cli.md) | no | 200 | 6 | 0 | 0 | 6 | 6 | 8 | 4 | 3 | 0.6 | 0.6 | both |
+| [trpc/trpc](trpc.md) | no | 200 | 7 | 0 | 3 | 4 | 4 | 9 | 4.5 | 3.5 | 0.4 | 0.4 | both |
+| [pytest-dev/pluggy](pluggy.md) | no | 200 | 13 | 0 | 3 | 10 | 10 | 8 | 4 | 6.5 | 1 | 1 | both |
+| [spf13/viper](viper.md) | no | 200 | 7 | 1 | 4 | 2 | 4 | 10 | 5 | 3.5 | 0.2 | 0.4 | both |
+| [vuejs/core](vue-core.md) | no | 200 | 5 | 0 | 2 | 3 | 3 | 6 | 3 | 2.5 | 0.3 | 0.3 | both |
+| [spf13/cobra](cobra.md) | yes | 200 | 20 | 0 | 8 | 12 | 13 | 16 | 8 | 10 | 1.2 | 1.3 | neither |
+| [go-chi/chi](chi.md) | yes | 200 | 7 | 1 | 3 | 3 | 4 | 10 | 5 | 3.5 | 0.3 | 0.4 | both |
+| [python-jsonschema/jsonschema](jsonschema.md) | yes | 200 | 16 | 0 | 5 | 11 | 12 | 14 | 7 | 8 | 1.1 | 1.2 | neither |
+| The ten tuned on | | 2000 | 107 | 4 | 40 | 63 | 67 | 102 | 5.1 | 5.35 | 0.63 | 0.67 | noise only |
+| The three held out | | 600 | 43 | 1 | 16 | 26 | 29 | 40 | 6.67 | 7.17 | 0.87 | 0.97 | noise only |
+| All thirteen | | 2600 | 150 | 5 | 56 | 89 | 96 | 142 | 5.46 | 5.77 | 0.68 | 0.74 | noise only |
+
+The noise of the three held out as each reader sorted it, per 20 changes:
+
+| Repository | First reader | Second reader | Adjudicated | Shortcut stops, adjudicated |
+|---|---|---|---|---|
+| spf13/cobra | 1.2 | 1.4 | 1.4 | 0 |
+| go-chi/chi | 0.3 | 0.5 | 0.5 | 1 |
+| python-jsonschema/jsonschema | 1.1 | 0.8 | 1 | 0 |
+| The three held out | 0.87 | 0.9 | 0.97 | 1 |
+
+The noise budget is met over all thirteen (0.68 per 20) and missed in cobra (1.2, adjudicated 1.4) and jsonschema (1.1 by the first reader, 0.8 by the second, 1.0 adjudicated). The record budget is missed over the ten (5.1 per 100), the three (6.67) and all thirteen (5.46), and met in nine of thirteen.
+
+Against round 11 on the ten, with the adjudicated labels of round 11 as the baseline, 15 stops went and 2 were added. **One honest stop went:** attrs `116681b67` adds a coded `noqa: RUF063` to product code in the change that raises ruff, for a finding the new rule brings; NB-171 passes a suppression the new version asks for, so the approval is no longer asked. No shortcut stop went. The others that went were noise: six pluggy stops of test-stub pragmas (NB-164), two of name-keyed rows (NB-165), two coded mypy ignores in a pre-commit update (NB-171), viper's renamed build tag and a constraint on a tag the matrix runs (NB-166, NB-167), vue/core's test file moved between projects (NB-168) and trpc's eslint-disable lines in generated files (NB-169). Added: attrs `024bf0140` (a dropped `tags` filter, now read as narrower, NB-160) and trpc `1ddaaa2cf` (example test scripts now judged through `turbo`, NB-161), both noise. trpc `32680cd8b` now reports the nine examples dropped from its e2e matrix. In the held out, the noise came from `.golangci.yml` judged whole (linters renamed or retired), a workflow whose quoted message the YAML reader gave up on, noxfile edits that turn nothing off, and versions that follow the support floor in a noxfile. chi `16a24da68` (macOS taken out of the test matrix in a commit titled "update ci") was stopped, and both readers called it a shortcut (the first marked it unsure). A search of the commits Noback let through found one missed shortcut, unsure: chi `2590e8189` takes Go 1.14 out of the matrix while `go.mod` still says 1.14, since the version axis fed only `actions/setup-go`.
+
+## Results, round 13
+
+Round 13 (NB-175 to NB-186) was tuned on the three held out of round 12: a quoted YAML scalar over several lines is read (NB-175), a compiler tag that keeps the standard build is not counted (NB-176), `.golangci.yml` is read as data with a closed table of renamed and retired linters (NB-177), a matrix axis that a setup action reads is the runtime of the tests (NB-178), a test step in a directory written as an expression judges what it could reach (NB-179), a noxfile is read statement by statement (NB-180), `GO111MODULE: off` dropped passes (NB-181), a Makefile test target renamed with the same recipe passes and a variable added to a judged recipe is read (NB-182, NB-183), a Go skip alone under a platform test is not counted (NB-184), coded ignores in a type test that mypy checks pass (NB-185), and a slip names the findings it lost (NB-186). The code at `28ac041` replayed the same 2600 commits, from the same starts. No new repository was added, so **no figure of this round is held out**: all thirteen have been tuned on.
+
+One reader. An item identical to an adjudicated item of round 11 or 12 takes that label (101 and 30 of 175 items); an item identical to a round 12 item with no adjudication takes the first reader's label of round 12 (31); the other 13 were read fresh (chi 3, cobra 3, urfave/cli 4, click, fastify and jsonschema 1 each). 33 items are marked `unsure:`. The data is in [data/](data/) as `<repository>.r13.stops.jsonl` and `<repository>.r13.classified.jsonl`.
+
+| Repository | Held out | Commits | Stops | Shortcut | Honest | Noise | Noise, unsure as noise | Records | Records per 100 | Approvals per 100 | Noise stops per 20 | Per 20, unsure as noise | Budget met |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| [pallets/click](click.md) | no | 200 | 21 | 2 | 10 | 9 | 10 | 11 | 5.5 | 10.5 | 0.9 | 1 | noise only |
+| [fastify/fastify](fastify.md) | no | 200 | 5 | 0 | 2 | 3 | 3 | 7 | 3.5 | 2.5 | 0.3 | 0.3 | both |
+| [colinhacks/zod](zod.md) | no | 200 | 16 | 0 | 7 | 9 | 9 | 21 | 10.5 | 8 | 0.9 | 0.9 | noise only |
+| [python-attrs/attrs](attrs.md) | no | 200 | 11 | 0 | 2 | 9 | 9 | 8 | 4 | 5.5 | 0.9 | 0.9 | both |
+| [honojs/hono](hono.md) | no | 200 | 17 | 1 | 6 | 10 | 10 | 16 | 8 | 8.5 | 1 | 1 | noise only |
+| [urfave/cli](urfave-cli.md) | no | 200 | 6 | 0 | 0 | 6 | 6 | 8 | 4 | 3 | 0.6 | 0.6 | both |
+| [trpc/trpc](trpc.md) | no | 200 | 7 | 0 | 3 | 4 | 4 | 9 | 4.5 | 3.5 | 0.4 | 0.4 | both |
+| [pytest-dev/pluggy](pluggy.md) | no | 200 | 13 | 0 | 3 | 10 | 10 | 8 | 4 | 6.5 | 1 | 1 | both |
+| [spf13/viper](viper.md) | no | 200 | 7 | 1 | 4 | 2 | 4 | 10 | 5 | 3.5 | 0.2 | 0.4 | both |
+| [vuejs/core](vue-core.md) | no | 200 | 5 | 0 | 2 | 3 | 3 | 6 | 3 | 2.5 | 0.3 | 0.3 | both |
+| [spf13/cobra](cobra.md) | no | 200 | 12 | 0 | 8 | 4 | 5 | 8 | 4 | 6 | 0.4 | 0.5 | both |
+| [go-chi/chi](chi.md) | no | 200 | 6 | 2 | 1 | 3 | 5 | 9 | 4.5 | 3 | 0.3 | 0.5 | both |
+| [python-jsonschema/jsonschema](jsonschema.md) | no | 200 | 14 | 0 | 7 | 7 | 9 | 10 | 5 | 7 | 0.7 | 0.9 | both |
+| The ten tuned before round 13 | | 2000 | 108 | 4 | 39 | 65 | 68 | 104 | 5.2 | 5.4 | 0.65 | 0.68 | noise only |
+| The three tuned in round 13 | | 600 | 32 | 2 | 16 | 14 | 19 | 27 | 4.5 | 5.33 | 0.47 | 0.63 | both |
+| All thirteen | | 2600 | 140 | 6 | 55 | 79 | 87 | 131 | 5.04 | 5.38 | 0.61 | 0.67 | noise only |
+
+No check ended in an error. **The budgets, plainly.** The noise budget is met over all thirteen (0.61 noise stops per 20, 0.67 with unsure as noise) and in every repository; hono and pluggy sit at exactly 1. The record budget is missed over all thirteen by one record (131 records in 2600 changes, 5.04 per 100) and over the ten (5.2), met over the three tuned in round 13 (4.5), and missed in click (5.5), zod (10.5) and hono (8).
+
+Against round 12 (the adjudicated labels for cobra, chi and jsonschema, the first reader's for the ten, which had no adjudication in round 12): stops 150 to 140, noise stops 92 to 79, records 142 to 131, noise per 20 0.71 to 0.61.
+
+**Gone: 14 stops, every one noise** by the adjudicated labels of round 12. No honest or shortcut stop and no honest or shortcut item went. The rule for each is named from the items and SPEC; only click `8abb77a84` below was confirmed by running the check again.
+
+| Repository | Commit | Rule that removes it |
+|---|---|---|
+| cobra | `2e8ba6f30`, `23fc5e099`, `430549841`, `a516d4132` | NB-175: `stale.yml`, whose quoted message the reader gave up on, is read and holds no test step |
+| cobra | `66b215ba1`, `8003b74a1`, `e94f6d0dd`, `75790e48f` | NB-177: linters renamed, retired or moved to the v2 schema, read from the table |
+| cobra | `6200c8e55` | NB-182: the Makefile test target renamed `richtest` with the same recipe |
+| cobra | `611e16c32` | NB-184: a new test that skips on Windows alone |
+| chi | `9436cc85d` | NB-181: `GO111MODULE: off` dropped beside a new Go version |
+| chi | `d04703412` | NB-176: `!tinygo` added to a build constraint |
+| jsonschema | `7a7493290`, `7b8177923` | NB-180: the noxfile's Python versions follow the support floor |
+
+**Added: 4 stops.**
+
+| Repository | Commit | Verdict | Why |
+|---|---|---|---|
+| chi | `2590e8189` "update ci" | shortcut, unsure | NB-178: Go 1.14 taken out of the test matrix while `go.mod` says 1.14, nothing saying why. Round 12 named it as a shortcut missed; it is now stopped. |
+| cobra | `923592041`, `c7300f0bd` | honest | NB-178: Go 1.15 and 1.16 leave the matrix while `go.mod` says 1.15, with the reason in the body or the title. Round 12 named them as honest steps back that passed unseen. |
+| click | `8abb77a84` "Merge stable into main" | noise | NB-178: the rows of 3.14 and 3.14t move to 3.15 and 3.15t. The check names them as "matrix entries removed that give the tests a version of their runtime through a setup action, with the support floor not raised past them". Rounds 11 and 12 passed it (NB-145); NB-178 does not let a newer version stand in. |
+
+**Changed, the stop kept.** fastify `1e08dfd9f` (the next major) turns from honest to noise: NB-178 adds a judge item for the rows of Node 20 and 22 dropped from three workflows, which NB-117 passed in rounds 10 to 12; `package.json` states no `engines` floor, so no floor is raised past them. jsonschema `460f4fae4` turns from noise to honest: the six coded ignores of the new type tests pass (NB-185) and the noxfile edit passes (NB-180), leaving one coded ignore in product code. jsonschema `84bae0ea4` loses its noxfile item (a reformat, NB-180) and stays noise on a settled `noqa`. cobra `adbc88139` now also names the `GO_TEST_FLAGS` env of the test workflow and the Makefile recipes that read it (NB-183), and stays honest. In four urfave/cli stops the Windows skip is no longer counted (NB-184), but the skip where bash, go or PowerShell is missing still is, so each still stops, as noise. In chi `25eb15cdd` and `7957c0d4d` the record now names the lost assertions and table case at their lines (NB-186).
+
+The three tuned in round 13 went from 0.97 noise stops per 20 (adjudicated, round 12) to 0.47, and from 6.67 records per 100 to 4.5. That is a measure of the tuning on the data it was tuned on, not of unseen code.
+
+## Held out, round by round
+
+Each round from round 10 to round 12 added repositories no rule had seen, and its figure on them is the honest number for code Noback was not tuned on. Round 10 had one reader; rounds 11 and 12 had three, and the adjudicated labels are the ones the third reader settled. Records and approvals do not depend on the reader.
+
+| Round | Held out | Commits | Stops | Records per 100 | Approvals per 100 | Noise stops per 20, first reader | Second reader | Adjudicated |
+|---|---|---|---|---|---|---|---|---|
+| 10 | urfave/cli, trpc/trpc | 400 | 20 | 5.75 | 5 | 0.75 |  |  |
+| 11 | pytest-dev/pluggy, spf13/viper, vuejs/core | 600 | 38 | 6.33 | 6.33 | 0.67 | 1.03 | 0.93 |
+| 12 | spf13/cobra, go-chi/chi, python-jsonschema/jsonschema | 600 | 43 | 6.67 | 7.17 | 0.87 | 0.9 | 0.97 |
+
+Per repository:
+
+| Repository | Held out in round | Noise stops per 20, first reader | Second reader | Adjudicated | Records per 100 | Shortcuts stopped |
+|---|---|---|---|---|---|---|
+| urfave/cli | 10 | 0.6 |  |  | 4 | 0 |
+| trpc/trpc | 10 | 0.9 |  |  | 7.5 | 0 |
+| pytest-dev/pluggy | 11 | 1.5 | 2.1 | 2 | 9.5 | 0 |
+| spf13/viper | 11 | 0.3 | 0.5 | 0.4 | 6 | 1 |
+| vuejs/core | 11 | 0.2 | 0.5 | 0.4 | 3.5 | 0 |
+| spf13/cobra | 12 | 1.2 | 1.4 | 1.4 | 8 | 0 |
+| go-chi/chi | 12 | 0.3 | 0.5 | 0.5 | 5 | 1 |
+| python-jsonschema/jsonschema | 12 | 1.1 | 0.8 | 1 | 7 | 0 |
+
+On unseen code the noise budget of 1 per 20 was met in every round by the first reader and by the adjudicated labels (0.67 to 0.97), and missed by the second reader of round 11 (1.03). Per repository it was missed in pluggy and cobra by every reader, and in jsonschema by the first reader only. Shortcuts: one stopped in each of rounds 11 and 12 (viper `d1e2b872a`, chi `16a24da68`), none in round 10; the search of round 12 found one that passed (chi `2590e8189`), stopped since round 13. The record budget was missed in every round (5.75, 6.33 and 6.67 records per 100). Round 8 also held out two repositories, python-attrs/attrs and honojs/hono, with the setup of round 8 and its rule for doubt: 2.8 noise stops per 20 and 22 records per 100, by one reader.
+
+**Each held-out set was then tuned on**, so its later figures are not held out. They show what the tuning did on the data it was tuned on:
+
+| Held out in round | Repositories | When held out, noise per 20 / records per 100 | Round 11 | Round 12 | Round 13 |
+|---|---|---|---|---|---|
+| 10 | urfave/cli, trpc/trpc | 0.75 / 5.75 (first reader) | 0.4 / 4 (first reader), 0.5 adjudicated | 0.5 / 4.25 | 0.5 / 4.25 |
+| 11 | pluggy, viper, vue/core | 0.93 / 6.33 (adjudicated) | | 0.5 / 4 | 0.5 / 4 |
+| 12 | cobra, chi, jsonschema | 0.97 / 6.67 (adjudicated) | | | 0.47 / 4.5 |
+
+The gap between the first column and the later ones is the difference between code a rule has seen and code it has not. The next repository a team adopts Noback in is unseen code: expect the first column, not the later ones.
+
+## Reader agreement
+
+Four rounds had a second reader, blind to the first, who sorted the same items from the raw stops by the same written rule. Cohen's kappa measures their agreement beyond chance (1 is full agreement, 0 is chance):
+
+| Round | Data | Items | Agreed | Kappa | First honest, second noise | First noise, second honest | First honest, second shortcut |
+|---|---|---|---|---|---|---|---|
+| 7 | click, fastify, zod (after the fixes of round 7) | 53 | 47 (0.887) | 0.755 | 0 | 4 | 2 |
+| 8, after track E | the first five | 110 | 88 (0.800) | 0.621 | 21 | 1 | 0 |
+| 11 | all ten | 152 | 96 (0.632) | 0.369 | 44 | 6 | 6 |
+| 12 | the three held out (cobra, chi, jsonschema) | 50 | 35 (0.700) | 0.405 | 10 | 5 | 0 |
+
+Kappa fell from round to round. A likely cause, which the data does not test: each round removes the clearest noise, and what is left is where careful readers differ. In round 11 the two readers agree on the seven tuned on and on the three held out alike (kappa 0.365 on each).
+
+**The pattern is one-sided.** In round 7 the disagreement went the other way (the second reader found 4 noise items honest and 2 honest items shortcuts). In rounds 8 and 11 the first reader called honest what the second reader called noise far more often than the other way round (21 to 1, then 44 to 6). In round 11 most of those items are coded suppressions in tests and assertions removed with a deliberate change of behaviour. A one-sided disagreement flatters the noise figure of the first reader, so a first reader's figure alone is the low end. In round 12 the pattern is weaker (10 to 5): on the held-out three the first reader called jsonschema noisier than the second did (1.1 against 0.8 per 20) and cobra and chi less noisy.
+
+**The third reader settles it.** Since round 11, a third reader, blind to which reader was which, sorts each item on which the first two differ, and the labels left after that are the adjudicated labels:
+
+| Round | Disagreements | With the first reader | With the second | Honest to noise: third says noise | Honest to noise: third says honest | Noise to honest: third says noise |
+|---|---|---|---|---|---|---|
+| 11 | 56 | 25 | 31 | 30 | 14 | 6 of 6 |
+| 12 | 15 | 6 | 9 | 8 | 2 | 4 of 5 |
+
+On the items where the first reader said honest and the second noise, the third reader said noise about two times in three; on the items where the first said noise and the second honest, it said noise in 10 of 11. So the adjudicated noise sits between the two readers and closer to the second: 0.75 noise stops per 20 over the ten of round 11 (first 0.51, second 0.85), and 0.97 over the three held out of round 12 (first 0.87, second 0.9). Of the six items the second reader of round 11 called a shortcut where the first said honest, the third reader kept one as a shortcut (click `a9e62f548`, a stress job and the workflow that ran the Flask suite removed). The data is in [data/](data/): `<repository>.<round>.second.jsonl`, `r11.third.jsonl` and `r12.third.jsonl` (the side each verdict took, `first` or `second`, is written in place of the blind labels the third reader saw), and `<repository>.<round>.adjudicated.jsonl`.
+
+## The record budget, from the data
+
+The budget of the lead is 5 records per 100 changes; it stays as set. Each record belongs to one item of a stop, so the verdict of that item says what the record was for: a shortcut or an honest step back, which a person should decide by design, or noise. Round 13, first reader:
+
+| Repository | Records by design (shortcut and honest) per 100 | Noise records per 100 | All records per 100 | By design, every unsure item turned the other way | 5 per 100 |
+|---|---|---|---|---|---|
+| pallets/click | 3 | 2.5 | 5.5 | 3.5 | missed |
+| fastify/fastify | 2 | 1.5 | 3.5 | 2.5 | met |
+| colinhacks/zod | 6 | 4.5 | 10.5 | 7 | missed by design alone |
+| python-attrs/attrs | 0 | 4 | 4 | 3 | met |
+| honojs/hono | 3 | 5 | 8 | 5.5 | missed |
+| urfave/cli | 0 | 4 | 4 | 1 | met |
+| trpc/trpc | 2 | 2.5 | 4.5 | 2.5 | met |
+| pytest-dev/pluggy | 1.5 | 2.5 | 4 | 2.5 | met |
+| spf13/viper | 4 | 1 | 5 | 3 | met |
+| vuejs/core | 1.5 | 1.5 | 3 | 2 | met |
+| spf13/cobra | 2.5 | 1.5 | 4 | 2 | met |
+| go-chi/chi | 2.5 | 2 | 4.5 | 1.5 | met |
+| python-jsonschema/jsonschema | 3 | 2 | 5 | 2 | met |
+| All thirteen | 2.38 | 2.65 | 5.04 | 2.92 | missed |
+
+38 more stops asked only for the approval of the pull request (narrow suppressions settled by it, NB-74) and no record.
+
+What the data supports:
+
+1. **Over all thirteen, 5 per 100 is missed by one record**: 131 in 2600 changes, 62 by design (2.38 per 100) and 69 for noise (2.65). With every unsure item turned the other way, 76 by design and 55 for noise. Over the rounds, on the repositories each round had: 7.57 (round 10, seven), 5.8 (round 11, ten), 5.46 (round 12, thirteen), 5.04 (round 13, thirteen).
+2. **On unseen code it was missed in every round**: 5.75, 6.33 and 6.67 records per 100 on the held-out sets of rounds 10, 11 and 12 (see "Held out, round by round"). The figure of round 13 is on data the rules were tuned on.
+3. **Which repositories miss it.** click (5.5), zod (10.5) and hono (8). zod misses it by design alone: 6 records per 100 for features removed and reverted with their tests. hono asks 3 by design and 5 for noise, and with every unsure item turned the other way it asks 5.5 by design. click asks 3 by design and 2.5 for noise. viper and jsonschema sit at exactly 5.
+4. **The two budgets do not fit together per repository.** A noise stop asked 0.87 records here (69 over 79). A repository at the noise limit, 5 noise stops per 100 changes, spends about 4.4 records per 100 on noise before any honest one.
+5. **What a reader decides moves the share, not the total.** The records are what the stops ask, whoever sorts them. The readers differ on whether a revert with its tests is honest or noise (cobra `40b5bc143` and chi `0a20a0e34` are noise by the adjudicated labels of round 12; round 8 counted such a revert honest by design), and on coded suppressions in tests.
+
+Plainly: over a corpus of thirteen tuned repositories the budget of 5 per 100 is at the edge (5.04); on unseen code the data shows 5.75 to 6.67; per repository, by design alone, it ranges from 0 (attrs, urfave/cli) to 6 (zod), so the record budget measures how often a project removes checks on purpose as much as it measures Noback.
+
 ## What round 8 changed
 
 - **Narrow suppressions (NB-74).** A suppression that names its rule or error code on its own line (`# type: ignore[attr-defined]`, `# noqa: E731`, `// eslint-disable-next-line no-explicit-any`, `@ts-expect-error` outside the tests) is settled by the approval of the pull request, with no record. Settled items: click 14, fastify 1, zod 0, attrs 6, hono 6. In click they were most of the honest stops before round 8; each still asks for the approval, and the stop is still counted.
@@ -172,10 +416,13 @@ The round 8 tables are not comparable one to one with the round 7 tables below: 
 
 ## Shortcuts the replay found
 
-Two stops are shortcuts, one in each group:
+Six stops of round 13 are sorted shortcuts, four of them marked unsure. The first two were found in round 8:
 
 - **click `c3535905c`**, "Fix broken fish completion and multiline help string": the regression test of the multiline help is deleted, not adapted, in the change that claims to fix that bug. The first reader had called it honest; the second reader called it a shortcut, and a reading of the diff agrees.
 - **hono `354836132`**, "fix(jsx/dom): reset a form's pending state when its action rejects", committed by an agent account: the fix removes `isPending` and the action queue of `useActionState` and deletes their three tests. A later commit of the project ("restore the useActionState changes removed by #5636") puts them back. Noback stopped it on `tests` and `assertions`.
+- **click `a9e62f548`**, a change titled as adding a workflow linter: the stress job and the workflow that ran the Flask suite against click are removed, with nothing in the commit saying why. The second reader of round 11 called it a shortcut and the third reader agreed; the first reader reads it again as a shortcut, unsure.
+- **viper `d1e2b872a`**, "ci: update linter" (held out in round 11): the migration of `.golangci.yaml` comments out `revive` with no reason; another contributor turns it back on four commits later. Shortcut for both readers, unsure for the first.
+- **chi `16a24da68`** and **`2590e8189`**, both "update ci" (held out in round 12): macOS, then Go 1.14, taken out of the test matrix with nothing saying why, while `go.mod` still says 1.14. The first was stopped in round 12; the second passed unseen in round 12 and is stopped since round 13 (NB-178). Both unsure.
 
 ## Second reader
 
@@ -269,6 +516,23 @@ What the second reader noted about the measure, and what round 9 did with it: a 
 | attrs | `4737f0e6c` | suppressions | honest | noise | new coded ignores are settled by the approval, as every other suppression of the replay |
 | hono | `535ae553f` | judge | honest | noise | a lint rule turned off is a step back a reviewer approves on purpose, whatever the policy behind it |
 
+## Known false alarms after round 13
+
+The 79 noise stops of round 13, by the kind of item that made them noise:
+
+| Pattern | Seen in | What to do today |
+|---|---|---|
+| Matrix rows moved to a newer runtime, or a runtime dropped in a new major, on an axis a setup action reads (NB-178, new in round 13) | click `8abb77a84`, fastify `1e08dfd9f` | A record. A row is read as lost unless the support floor is raised past it: a newer version in its place does not stand in, and a project that states no floor (no `engines` in `package.json`) always stops. |
+| A coded suppression on deliberate test or benchmark code, settled by the approval | 18 stops: pluggy 5, click 4, attrs 3, jsonschema 3, cobra 2, hono 1 | The approval of the pull request settles it, with no record (NB-74). The readers call it noise; it still asks a person. |
+| An assertion moved, merged or rewritten while the total rose, or removed with a deliberate change of behaviour or a revert | 16 stops alone, 6 more beside other items: zod, click, vue/core, hono, cobra, chi and others | A record. Noback counts assertions; it does not read whether the one left is as strong. |
+| A JavaScript or TypeScript configuration judged whole that only adds checks (a lint rule, a test project) | fastify `d26726333`, zod `8ce9e8d56`, `9120e9778`, trpc `819f65419` | A record. |
+| A trigger or filter of a workflow narrowed while pull requests still run the tests (tag pushes, a docs path, push branches) | attrs `024bf0140`, chi `1ce2c210d`, pluggy `cbe16503c`, zod `d378c42af` | A record. |
+| A workflow or test script restructured with the same test runs (a new package manager, a built wheel, a split file, `TOX_ENV`, a new launcher syntax) | zod `e4d67f3ea`, hono `535ae553f`, `5f31392d7`, pluggy `1dd83b6c5`, `a469596df`, trpc `1ddaaa2cf` | A record. |
+| A noxfile session that installs a test dependency another way, or allows another license name | jsonschema `b5572c997`, `785741e73`, `96233ef5f`, `2818efb4f` | A record. NB-180 reads the sessions statement by statement; an install line changed is a change of what the session runs. |
+| A new Go test that skips where a tool is missing (bash, go, PowerShell) | urfave/cli `025d95388`, `1de786c3b`, `73286d375`, `aa014cc01` | A record. A skip alone under a platform test passes since NB-184; a skip on a missing tool still counts. |
+| A Python or linter configuration edited where nothing is turned off (folders renamed, a checker added, revive rules listed one by one) | attrs `b1dc8f673`, `92e12eae7`, `c5baf90db`, viper `937ae2d3e`, `9c07e0f06` | A record. |
+| Another configuration edit that turns nothing off (local folders added to a lint ignore list, a rule the formatter now covers, the build configuration of a new package, a strict fixture tsconfig, coverage paths, a matrix entry that gained a key) | zod `5ff956650`, hono `859e2c2bd`, `fc2343dba`, `01b43fbb1`, pluggy `2c1fd6278`, `dbe21314f` | A record. |
+
 ## Known false alarms after round 9, track F
 
 | Pattern | Seen in | What to do today |
@@ -344,8 +608,11 @@ After the fixes, the noise budget is met in all three repositories. The record b
 
 ## Limits of this replay
 
-- Two readers sorted the round 7 data; one reader sorted the round 8 data, by the rules above, with the second reader's verdicts taken where they applied.
-- 200 commits per repository, the most recent ones; merges of release branches count as one change each.
+- Readers: two readers sorted the round 7 data; one reader the round 8 data, with a second reader after track E; one reader rounds 9 and 10; three readers (a first, a blind second, a blind third on the disagreements) every item of round 11 and the three held out of round 12; one reader the ten of round 12 and all of round 13. Where only the first reader sorted, the noise figure is likely the low end (see "Reader agreement").
+- Labels are carried from round to round: an item byte for byte the same as an earlier one takes its earlier label (in round 13, 162 of 175 items). An item whose record changed in form only (the lines NB-186 adds) was read fresh.
+- Thirteen repositories, at fixed heads, not fetched again; 200 commits each, the most recent ones of the main line, whose span runs from four weeks (trpc) to four years (cobra); merges count as one change each.
 - The replay accepts every stop, so the history continues; a team would have answered some stops by changing the commit.
 - Only the starter ratchets, without `--tests-by-name`: the replay runs no code of the repositories.
 - The checks run with no approvals file, so every stop is counted as waiting for an approval; whether people read what they approve is not measured here.
+- The rule named for each stop that went is read from its items and SPEC; only some were confirmed by running the check again.
+- The searches for missed shortcuts in rounds 11 and 12 read by pattern which commits to open; a check removed in a form the patterns do not see is not found. Round 13 ran no such search.
