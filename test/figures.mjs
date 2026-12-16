@@ -89,14 +89,12 @@ export function corpusCounts(heading) {
   return { total: rows.length, semantic, byDefault, byName };
 }
 
+// One sentence, not a table: the README stays under its line ceiling (test/integrity.test.mjs).
 export function attackTable() {
-  return [
-    '| Corpus | Shortcuts | Semantic, pass | Stopped, default | Stopped, tests by name |',
-    '|---|---|---|---|---|',
-    ...CORPORA.map(([name, heading]) => {
-      const { total, semantic, byDefault, byName } = corpusCounts(heading);
-      const of = total - semantic;
-      return `| ${name} | ${total} | ${semantic} | ${byDefault} of ${of} | ${byName} of ${of} |`;
-    }),
-  ].join('\n');
+  const parts = CORPORA.map(([name, heading]) => {
+    const { total, semantic, byDefault, byName } = corpusCounts(heading);
+    const of = total - semantic;
+    return `${name}, ${total} shortcuts, ${semantic} semantic: ${byDefault} of ${of} stopped by default, ${byName} of ${of} by name`;
+  });
+  return `Per corpus: ${parts.join('; ')}.`;
 }
