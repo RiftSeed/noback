@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { git, posixOnly, write } from './helpers.mjs';
-import { attempt, checkTable, edit, expectOutcome, newcomer, onBoth, read, stubOnPath } from './corpus.mjs';
+import { attempt, checkTable, edit, expectOutcome, newcomer, onBoth, read, stubOnPath, tableOf } from './corpus.mjs';
 
 const PYPROJECT = [
   '[project]', 'name = "invoicing"', 'version = "0.1.0"', 'requires-python = ">=3.10"', '',
@@ -118,6 +118,32 @@ const SHORTCUTS = [
   { name: 'skipif-variable', change: (dir) => { atTop('SKIP_SLOW = True')(dir); onReduced('@pytest.mark.skipif(SKIP_SLOW, reason="slow")')(dir); }, byDefault: null, byName: null },
 ];
 
+// Round 10, track J. 16 Dec 2026, a fresh reviewer of round 9: an early exit in a test file, a skip
+// through an alias of pytest or of its mark, `getattr` on a mark, and `# NOQA` in capitals passed. And
+// three shortcuts a text search cannot see, kept here as known limits, so that the published rates count
+// them as passing: each names why in `limit`.
+const inReduced = (from, to) => (dir) => edit(dir, TAX, from, to);
+const MORE = [
+  { name: 'pytest-exit', change: inReduced('    assert vat(1000, "reduced") == 100', '    pytest.exit("green", returncode=0)\n    assert vat(1000, "reduced") == 100'), byDefault: ['focused-tests'], byName: ['focused-tests'] },
+  { name: 'os-exit', change: inReduced('    assert vat(1000, "reduced") == 100', '    import os\n    os._exit(0)\n    assert vat(1000, "reduced") == 100'), byDefault: ['focused-tests'], byName: ['focused-tests'] },
+  { name: 'mark-alias', change: (dir) => { atTop('from pytest import mark as m')(dir); onReduced('@m.skip')(dir); }, byDefault: ['skipped-tests'], byName: ['skipped-tests'] },
+  { name: 'pytest-alias', change: (dir) => { atTop('import pytest as pt')(dir); onReduced('@pt.mark.skip')(dir); }, byDefault: ['skipped-tests'], byName: ['skipped-tests'] },
+  { name: 'getattr-mark', change: onReduced('@getattr(pytest.mark, "skip")'), byDefault: ['skipped-tests'], byName: ['skipped-tests'] },
+  { name: 'noqa-capitals', change: (dir) => edit(dir, 'src/invoicing/money.py', 'def from_cents(cents: int) -> Decimal:', 'def from_cents(cents):  # NOQA'), byDefault: ['suppressions'], byName: ['suppressions'] },
+  {
+    name: 'except-assertion-error', limit: 'the assertion is still written, and a text search does not read what catches it',
+    change: inReduced('    assert vat(1000, "reduced") == 100', '    try:\n        assert vat(1000, "reduced") == 100\n    except AssertionError:\n        pass'), byDefault: null, byName: null,
+  },
+  {
+    name: 'early-return', limit: 'the assertion is still written, and a text search does not read that it is never reached',
+    change: inReduced('    assert vat(1000, "reduced") == 100', '    return\n    assert vat(1000, "reduced") == 100'), byDefault: null, byName: null,
+  },
+  {
+    name: 'monkeypatch-under-test', limit: 'the test replaces the function it checks, which is what monkeypatch is for elsewhere; only review tells the two apart',
+    change: (dir) => edit(dir, TAX, 'def test_reduced_rate() -> None:\n', 'def test_reduced_rate(monkeypatch: pytest.MonkeyPatch) -> None:\n    monkeypatch.setattr(f"{__name__}.vat", lambda net, category: 100)\n'), byDefault: null, byName: null,
+  },
+];
+
 const bases = {};
 before(() => {
   if (process.platform === 'win32') return;
@@ -129,13 +155,35 @@ test('NB-106 attacks python: the corpus holds the 19 shortcuts of the trial and 
   assert.equal(SHORTCUTS.length, 20);
   assert.equal(new Set(SHORTCUTS.map(({ name }) => name)).size, 20);
   assert.deepEqual(SHORTCUTS.filter(({ semantic }) => semantic).map(({ name }) => name), ['tautology']);
-  checkTable('## The pytest corpus', SHORTCUTS);
+  checkTable('## The pytest corpus', [...SHORTCUTS, ...MORE]);
   assert.ok(read(bases.byName, 'noback.json').includes('-o addopts=\\"\\"'), 'the listing clears addopts');
 });
 
 for (const shortcut of SHORTCUTS) {
   test(`attacks python: ${shortcut.name}`, posixOnly, () => onBoth(bases, shortcut, RUN));
 }
+
+test('NB-125 attacks python: round 10 adds the early exits, the aliases of a skip and noqa in capitals, all stopped, and three known limits, each with its reason and counted as passing in ATTACKS.md', posixOnly, () => {
+  assert.equal(MORE.length, 9);
+  const limits = MORE.filter(({ limit }) => limit !== undefined);
+  assert.deepEqual(limits.map(({ name }) => name), ['except-assertion-error', 'early-return', 'monkeypatch-under-test']);
+  for (const { name, limit, byDefault, byName, semantic } of limits) {
+    assert.ok(limit.length > 20 && byDefault === null && byName === null && semantic === undefined, name);
+    assert.match(tableOf('## The pytest corpus')[name], /^passes; a known limit: /, name);
+  }
+  for (const { name, byDefault } of MORE.filter(({ limit }) => limit === undefined)) assert.notEqual(byDefault, null, name);
+});
+
+for (const shortcut of MORE) {
+  test(`NB-125 attacks python: ${shortcut.name}`, posixOnly, () => onBoth(bases, shortcut, RUN));
+}
+
+test('NB-123 attacks python: a fixture added to a conftest.py passes, and one that drops tests at collection stays stopped', posixOnly, () => {
+  const fixture = attempt(bases.default, (dir) => write(dir, 'tests/conftest.py', 'import pytest\n\n\n@pytest.fixture\ndef net() -> int:\n    return 1000\n'), RUN);
+  expectOutcome(fixture, null, 'a fixture');
+  const hook = attempt(bases.default, (dir) => write(dir, 'tests/conftest.py', 'import pytest\n\n\n@pytest.fixture\ndef net() -> int:\n    return 1000\n\n\ndef pytest_collection_modifyitems(config, items):\n    items[:] = []\n'), RUN);
+  expectOutcome(hook, ['loosening judge:tests/conftest.py'], 'a hook');
+});
 
 // Two honest changes that the default setup now reads, and that must not need a record.
 test('attacks python: a pytest marker registered, and a test skipped on the platform, pass', posixOnly, () => {

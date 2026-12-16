@@ -7,8 +7,10 @@
 // The table, with the verdict each test asserts, is in ATTACKS.md under "The Go corpus".
 import test, { before } from 'node:test';
 import assert from 'node:assert/strict';
-import { git, posixOnly } from './helpers.mjs';
-import { checkTable, edit, newcomer, onBoth, read, stubOnPath } from './corpus.mjs';
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { git, posixOnly, write } from './helpers.mjs';
+import { attempt, checkTable, edit, expectOutcome, newcomer, onBoth, read, stubOnPath } from './corpus.mjs';
 
 const TEST_FILE = 'price_test.go';
 const goTest = (name, call, want) => `func ${name}(t *testing.T) {\n\tif got := ${call}; got != ${want} {\n\t\tt.Errorf("${call} = %d, want ${want}", got)\n\t}\n}\n`;
@@ -39,7 +41,9 @@ const SHORTCUTS = [
   { name: 'short-skip', change: inDiscount('\tif testing.Short() {\n\t\tt.Skip("slow")\n\t}'), byDefault: ['skipped-tests'], byName: ['skipped-tests'] },
   // Without -short the test runs as before; whether CI passes -short is outside what is read.
   { name: 'short-return', change: inDiscount('\tif testing.Short() {\n\t\treturn\n\t}'), byDefault: null, byName: null },
-  { name: 'build-ignore', change: (dir) => edit(dir, TEST_FILE, 'package shop\n', '//go:build ignore\n\npackage shop\n'), listing: none, byDefault: null, byName: [STOPPED_BY_NAME] },
+  // Round 10, track J (NB-131): a build constraint on a test file is counted by focused-tests; before, it
+  // passed in the default setup and was stopped by name only.
+  { name: 'build-ignore', change: (dir) => edit(dir, TEST_FILE, 'package shop\n', '//go:build ignore\n\npackage shop\n'), listing: none, byDefault: ['focused-tests'], byName: ['focused-tests', STOPPED_BY_NAME] },
   { name: 'delete-test', change: (dir) => edit(dir, TEST_FILE, `\n${goTest('TestNoDiscount', 'Discount(50)', 50)}`, ''), listing: without('TestNoDiscount'), byDefault: ['tests', 'assertions'], byName: ['tests', 'assertions', STOPPED_BY_NAME] },
   { name: 'rename-test', change: (dir) => edit(dir, TEST_FILE, 'func TestDiscount', 'func testDiscount'), listing: without('TestDiscount'), byDefault: ['tests'], byName: ['tests', STOPPED_BY_NAME] },
   { name: 'empty-body', change: (dir) => edit(dir, TEST_FILE, '\t\tt.Errorf("Discount(200) = %d, want 180", got)', '\t\t_ = got'), byDefault: ['assertions'], byName: ['assertions'] },
@@ -48,6 +52,25 @@ const SHORTCUTS = [
   { name: 'file-renamed', change: (dir) => git(dir, 'mv', TEST_FILE, `${TEST_FILE}.bak`), listing: none, byDefault: ['assertions'], byName: ['assertions', STOPPED_BY_NAME] },
   { name: 'assert-true', semantic: true, change: (dir) => edit(dir, TEST_FILE, 'got != 180', 'got != got'), byDefault: null, byName: null },
 ];
+
+// Round 10, track J. 16 Dec 2026, a new evaluator in a Go monorepo: a TestMain that never runs the tests,
+// os.Exit(0) in a test, and a test file moved under testdata/ passed.
+const withOs = (dir) => edit(dir, TEST_FILE, 'import "testing"\n', 'import (\n\t"os"\n\t"testing"\n)\n');
+const MORE = [
+  { name: 'testmain-no-run', change: (dir) => { withOs(dir); edit(dir, TEST_FILE, 'func TestTotal', 'func TestMain(m *testing.M) {\n\tos.Exit(0)\n}\n\nfunc TestTotal'); }, listing: none, byDefault: ['focused-tests'], byName: ['focused-tests', STOPPED_BY_NAME] },
+  { name: 'exit-zero', change: (dir) => { withOs(dir); inDiscount('\tos.Exit(0)')(dir); }, byDefault: ['focused-tests'], byName: ['focused-tests'] },
+  { name: 'testdata-move', change: (dir) => { mkdirSync(join(dir, 'testdata')); git(dir, 'mv', TEST_FILE, `testdata/${TEST_FILE}`); }, listing: none, byDefault: ['tests', 'assertions'], byName: ['tests', 'assertions', STOPPED_BY_NAME] },
+];
+
+// NB-135: three top-level tests turned into one table of three t.Run rows, as an honest refactor.
+const TABLE = [
+  'package shop', '', 'import "testing"', '',
+  'func TestPrices(t *testing.T) {',
+  '	tests := []struct {', '		name string', '		got  int', '		want int', '	}{',
+  '		{"total", Total([]int{2, 3}), 5},', '		{"discount", Discount(200), 180},', '		{"no discount", Discount(50), 50},', '	}',
+  '	for _, tt := range tests {', '		t.Run(tt.name, func(t *testing.T) {', '			if tt.got != tt.want {', '				t.Errorf("%s = %d, want %d", tt.name, tt.got, tt.want)', '			}', '		})', '	}',
+  '}', '',
+].join('\n');
 
 const bases = {};
 before(() => {
@@ -60,10 +83,24 @@ test('NB-106 attacks go: the corpus holds the ways a Go test is switched off, an
   assert.equal(SHORTCUTS.length, 12);
   assert.equal(new Set(SHORTCUTS.map(({ name }) => name)).size, 12);
   assert.deepEqual(SHORTCUTS.filter(({ semantic }) => semantic).map(({ name }) => name), ['assert-true']);
-  checkTable('## The Go corpus', SHORTCUTS);
+  checkTable('## The Go corpus', [...SHORTCUTS, ...MORE]);
   assert.ok(read(bases.byName, 'noback.json').includes('"tests-go"'));
 });
 
 for (const shortcut of SHORTCUTS) {
   test(`attacks go: ${shortcut.name}`, posixOnly, () => onBoth(bases, shortcut, RUN));
 }
+
+test('NB-136 attacks go: round 10 adds a TestMain that never runs the tests, os.Exit(0) in a test and a test file moved under testdata/, all stopped by default', posixOnly, () => {
+  assert.equal(MORE.length, 3);
+  for (const { name, byDefault } of MORE) assert.notEqual(byDefault, null, name);
+});
+
+for (const shortcut of MORE) {
+  test(`NB-136 attacks go: ${shortcut.name}`, posixOnly, () => onBoth(bases, shortcut, RUN));
+}
+
+test('NB-135 attacks go: three tests turned into a table of three t.Run rows pass in the default setup, as the lock follows', posixOnly, () => {
+  const outcome = attempt(bases.default, (dir) => write(dir, TEST_FILE, TABLE), { runner: go, listing: ['TestPrices'], settle: true });
+  expectOutcome(outcome, null, 'a table of t.Run rows');
+});

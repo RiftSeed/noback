@@ -9,6 +9,8 @@ export const NOT_SOURCE = [
   '!**/node_modules/**', '!**/vendor/**', '!**/third_party/**',
   '!**/*.min.*', '!**/*.map', '!**/*.lock', '!**/package-lock.json', '!**/pnpm-lock.yaml',
   '!**/*.md', '!**/*.mdx', '!**/*.rst', '!**/*.txt',
+  // NB-132: Round 10, track J: go never builds a file under testdata/, so a test file moved there is no test.
+  '!**/testdata/**/*.go',
 ];
 const SOURCE = ['**', ...NOT_SOURCE];
 // 16 Dec 2026, round 9, second reader of the replay: a comment in pyproject.toml that named
@@ -33,6 +35,10 @@ const EXPECT_ERROR = `${TS_MARKER}expect-error`;
 // In mode review a rise made of these only is settled by the approval of the pull request, with no
 // record. A marker that names nothing, or that reaches past its line, is not narrow.
 const CODES = '\\[[ \\t]*[A-Za-z][\\w, \\t-]*\\]';
+// Round 10, track J. 16 Dec 2026, a fresh reviewer: `# NOQA` and `# NoQa: E501` passed. flake8 and ruff
+// read the marker in any case, so it is spelled here in any case.
+const anyCase = (word) => word.replace(/[a-z]/g, (letter) => `[${letter}${letter.toUpperCase()}]`);
+const NOQA = anyCase('noqa');
 const NARROW_TAILS = {
   eslint: '-(?:next-)?line[ \\t]+[@\\w]',
   noqa: '[ \\t]*:[ \\t]*[A-Z]+[0-9]+',
@@ -48,7 +54,7 @@ const BIOME = '(?://|/\\*)[/*]{0,4}[ \\t]*biome-ignore';
 const DENO = '(?://|/\\*)[ \\t]*deno-lint-ignore';
 const NARROW = [
   `${ESLINT}${NARROW_TAILS.eslint}`, `${BIOME}${NARROW_TAILS.biome}`, `${DENO}${NARROW_TAILS.deno}`,
-  `#\\s*noqa${NARROW_TAILS.noqa}`, `#\\s*type:\\s*ignore${CODES}`, `#\\s*pylint:\\s*${NARROW_TAILS.pylint}`, `#\\s*pyright:\\s*ignore${CODES}`,
+  `#\\s*${NOQA}${NARROW_TAILS.noqa}`, `#\\s*type:\\s*ignore${CODES}`, `#\\s*pylint:\\s*${NARROW_TAILS.pylint}`, `#\\s*pyright:\\s*ignore${CODES}`,
   `#\\s*nosec${NARROW_TAILS.nosec}`, `//\\s*nolint${NARROW_TAILS.nolint}`, `//\\s*lint:${NARROW_TAILS.lint}`,
 ].join('|');
 // Round 9, track H. 16 Dec 2026, a fresh evaluator in a Python project: `# pragma: no cover` and an
@@ -69,8 +75,8 @@ const OTHER_SUPPRESSIONS = [
   ESLINT, '/\\*\\s*eslint\\s',
   `${TS_MARKER}(?:ignore|nocheck)`,
   BIOME, DENO,
-  '#\\s*noqa', '#\\s*type:\\s*ignore', '#\\s*pylint:\\s*(?:disable|skip-file)', '#\\s*pyright:\\s*ignore',
-  '#\\s*mypy:\\s*ignore-errors', '#\\s*nosec\\b', '#\\s*(?:flake8|ruff):\\s*noqa', '#\\s*rubocop:(?:disable|todo)',
+  `#\\s*${NOQA}`, '#\\s*type:\\s*ignore', '#\\s*pylint:\\s*(?:disable|skip-file)', '#\\s*pyright:\\s*ignore',
+  '#\\s*mypy:\\s*ignore-errors', '#\\s*nosec\\b', `#\\s*(?:${anyCase('flake8')}|${anyCase('ruff')}):\\s*${NOQA}`, '#\\s*rubocop:(?:disable|todo)',
   '//\\s*nolint', '//\\s*lint:(?:file-)?ignore',
   // An attribute of Rust at the start of a line or after another one; an annotation of Java there,
   // after other annotations, or on a parameter.
@@ -82,6 +88,8 @@ const OTHER_SUPPRESSIONS = [
 ];
 const SUPPRESSIONS = OTHER_SUPPRESSIONS.join('|');
 const ALL_SUPPRESSIONS = [...OTHER_SUPPRESSIONS, EXPECT_ERROR].join('|');
+// NB-133: the options object of a test call, on its line: `test('a', { skip: true }, fn)`.
+const JS_OPTIONS = '^[ \\t]*(?:it|test|describe|suite)(?:\\.\\w+)*[ \\t]*\\([^\\n]{0,200}?\\{[^\\n}]{0,200}?';
 // The constants a condition can be in the text: true in Python and JavaScript, and false in JavaScript.
 const PY_TRUE = '(?:True|1|not[ \\t]+(?:False|0|None))';
 const JS_TRUE = '(?:true|1|!0|!false)';
@@ -100,16 +108,29 @@ const SKIPPED = [
   // how a project runs its tests where they can run, and in the replay of pallets/click it was added by
   // 12 commits of 200, each with its reason. Whether a condition that names a variable holds in CI is
   // not in the text.
-  '\\bpytest\\.mark\\.(?:skip|xfail)\\b', `\\bpytest\\.mark\\.skipif[ \\t]*\\([ \\t]*${PY_TRUE}[ \\t]*[,)]`,
+  // Round 10, track J. 16 Dec 2026, a fresh reviewer: `import pytest as pt` then `@pt.mark.skip`,
+  // `from pytest import mark as m` then `@m.skip`, and `getattr(pytest.mark, "skip")` passed. A mark is
+  // read through any name before it, `getattr` on a mark is read, and since a text search cannot
+  // follow a name bound to the mark itself, the import that binds pytest, its mark or its skips to
+  // another name is counted in place of the skips written through it.
+  '\\bmark\\.(?:skip|xfail)\\b', `\\bmark\\.skipif[ \\t]*\\([ \\t]*${PY_TRUE}[ \\t]*[,)]`,
+  '\\bgetattr[ \\t]*\\([ \\t]*[\\w.]*\\bmark[ \\t]*,[ \\t]*[\'"](?:skip|xfail)',
+  '^[ \\t]*import[ \\t]+pytest[ \\t]+as\\b', '^[ \\t]*from[ \\t]+pytest[ \\t]+import\\b[^\\n]{0,200}?(?:\\bmark[ \\t]+as\\b|\\b(?:skip|xfail|importorskip)\\b)',
   '\\bpytest\\.(?:skip|xfail|importorskip)[ \\t]*\\(',
   '@(?:unittest\\.)?expectedFailure\\b', '\\bself\\.skipTest[ \\t]*\\(', '\\braise[ \\t]+(?:unittest\\.)?SkipTest\\b',
   '^[ \\t]*__test__[ \\t]*=[ \\t]*False\\b',
   `\\b(?:it|test|describe|suite)\\.(?:skipIf[ \\t]*\\([ \\t]*${JS_TRUE}|runIf[ \\t]*\\([ \\t]*${JS_FALSE})[ \\t]*\\)`,
+  // NB-133: Round 10, track J. 16 Dec 2026, a new evaluator: `test('a', { skip: true }, fn)` passed. An
+  // options object of node:test or Vitest, on the line of the call, that skips the test or marks it todo.
+  `${JS_OPTIONS}\\b(?:skip|todo)[ \\t]*:[ \\t]*(?:true\\b|['"\`])`,
 ].join('|');
 // Anchored at the start of a line: a test commented out line by line no longer counts.
 // `concurrent` and `each` still run; `only`, `skip` and `todo` are not counted here.
+// NB-134: Round 10, track J: a test inside a block comment that starts its line is not counted.
+// NB-135: a Go subtest, `t.Run(`, counts too: a table of them counts once per row (rows.mjs).
+const IN_BLOCK_COMMENT = '(?<!^[ \\t]*/\\*(?:(?!\\*/)[\\s\\S]){0,4000})';
 const TESTS = [
-  '^\\s*(?:it|test)(?:\\.(?:concurrent|sequential|each))*\\s*[(`]', '^\\s*(?:async\\s+)?def test_', '^func Test', '^\\s*#\\[(?:\\w+::)?test\\]', '^\\s*@Test\\b',
+  `^\\s*(?:it|test)(?:\\.(?:concurrent|sequential|each))*\\s*[(\`]${IN_BLOCK_COMMENT}`, '^\\s*(?:async\\s+)?def test_', '^func Test', '^[ \\t]*t\\.Run[ \\t]*\\(', '^\\s*#\\[(?:\\w+::)?test\\]', '^\\s*@Test\\b',
 ].join('|');
 
 // NB-54: where test runners look by default. A glob is written only when it reaches a tracked file
@@ -131,6 +152,19 @@ const FOCUSED = [
   '^[ \\t]*(?:it|test|describe|context|suite)(?:\\.\\w+)*\\.only\\b',
   '^[ \\t]*f(?:it|describe|test)[ \\t]*\\([ \\t]*[\'"`]',
   '^[ \\t]*@pytest\\.mark\\.only\\b',
+  // Round 10, track J. 16 Dec 2026, a fresh reviewer: `pytest.exit()`, `os._exit(0)` or `sys.exit()` in a
+  // test file ends the run where it stands, green with code 0, and the tests after it never run. Read
+  // on the test files only, where no command line exits on purpose; not on a line that is a comment.
+  `(?:\\bpytest\\.exit|(?<![\\w.])os\\._exit|(?<![\\w.])sys\\.exit)[ \\t]*\\((?<!^[ \\t]*#[^\\n]{0,${COMMENT_REACH}})`,
+  // NB-131: Round 10, track J. 16 Dec 2026, a new evaluator in a Go module: a `TestMain` that never calls
+  // `m.Run()` runs no test of its package, `os.Exit(0)` in a test file ends the run green, and a build
+  // constraint added to a test file takes it out of the build. A TestMain is counted when `Run` of its
+  // parameter does not stand before the `}` that closes it at the start of a line.
+  '^func[ \\t]+TestMain[ \\t]*\\([ \\t]*(?<main>\\w+)[ \\t]+\\*testing\\.M[ \\t]*\\)[ \\t]*\\{(?!(?:(?!\\n\\})[\\s\\S]){0,4000}?\\b\\k<main>\\.Run[ \\t]*\\()',
+  `(?<![\\w.])os\\.Exit[ \\t]*\\([ \\t]*0[ \\t]*\\)(?<!^[ \\t]*//[^\\n]{0,${COMMENT_REACH}})`,
+  '^//go:build\\b', '^//[ \\t]*\\+build\\b',
+  // NB-133: an options object of node:test or Vitest that marks the test only.
+  `${JS_OPTIONS}\\bonly[ \\t]*:[ \\t]*true\\b`,
 ].join('|');
 
 // What a test checks: `expect(`, `assert(`, `assert.x(`, `assertX(`, `self.assertX(`, a Python
@@ -146,7 +180,7 @@ const ASSERTIONS = `(?:${[
   '\\bt\\.(?:Error|Errorf|Fatal|Fatalf|Fail|FailNow)[ \\t]*\\(',
   // testify, spelled with an escape: the sources of this tool never name that word (NB-28).
   '\\brequ\u0069re\\.[A-Z]\\w*[ \\t]*\\(',
-].join('|')})(?<!^[ \\t]*(?://|#|/?\\*)[^\\n]{0,${COMMENT_REACH}})`;
+].join('|')})(?<!^[ \\t]*(?://|#|/?\\*)[^\\n]{0,${COMMENT_REACH}})${IN_BLOCK_COMMENT}`;
 
 // NB-55: the tests by name, through the runner. Each command lists the tests without running them,
 // and its output is read by the format of the same name (NB-48).
@@ -164,10 +198,20 @@ export const RUNNERS = {
 // Compiling the tests of Go or Rust takes time on a cold cache.
 const BY_NAME_TIMEOUT_S = 900;
 
-export const byNameRatchet = (runner) => ({
+// NB-137: in a monorepo the command lists each folder of the runner in turn: go with -C, the others
+// from inside the folder, then back to the root.
+const inFolder = (runner, dir) => {
+  const { run } = RUNNERS[runner];
+  if (dir === '.') return run;
+  if (runner === 'go') return run.replace(/^go /, `go -C ${dir} `);
+  return `cd ${dir} && ${run} && cd ${dir.split('/').map(() => '..').join('/')}`;
+};
+export const byNameRun = (runner, dirs = ['.']) => dirs.map((dir) => inFolder(runner, dir)).join(' && ');
+
+export const byNameRatchet = (runner, dirs = ['.']) => ({
   type: 'set',
   better: 'higher',
-  run: RUNNERS[runner].run,
+  run: byNameRun(runner, dirs),
   format: RUNNERS[runner].format,
   timeout: BY_NAME_TIMEOUT_S,
   why: 'A test may be added, never removed or renamed without a decision.',
@@ -179,31 +223,56 @@ const ratchet = (type, better, pattern, globs, why, { rows = false, narrow = nul
   type, better, match: { pattern, ...(narrow === null ? {} : { narrow }), in: globs, ...(rows ? { rows } : {}) }, why,
 });
 
+// The tracked paths the starter reads.
+const readPaths = (paths) => {
+  const leftOut = NOT_SOURCE.map((glob) => compileGlob(glob.slice(1)));
+  return paths.filter((path) => !matchesAny(path, leftOut));
+};
+
 // The test globs that reach a tracked file the starter reads.
 export function testGlobs(paths) {
-  const leftOut = NOT_SOURCE.map((glob) => compileGlob(glob.slice(1)));
-  const read = paths.filter((path) => !matchesAny(path, leftOut));
+  const read = readPaths(paths);
   return TEST_GLOBS.filter((glob) => {
     const matcher = compileGlob(glob);
     return read.some((path) => matcher.test(path));
   });
 }
 
+// NB-128: Round 10, track J. 16 Dec 2026, the engineering lead: an expect-error ratchet, empty, was
+// written in a Python project and a Go module. It is written only where a TypeScript file is tracked;
+// elsewhere a @ts-expect-error (a JavaScript file checked with checkJs) stays in suppressions.
+const TYPESCRIPT_FILE = /\.(?:ts|tsx|mts|cts)$/;
+export const hasTypeScript = (paths) => readPaths(paths).some((path) => TYPESCRIPT_FILE.test(path));
+
+// NB-129: what the starter reads in each language found, in one line, for the output of init.
+const LANGUAGES = [
+  ['JavaScript and TypeScript', /\.(?:js|jsx|ts|tsx|mjs|cjs|mts|cts)$/, '`.only`, `.skip`, `xit`, `it.todo`, `// eslint-disable`, `// @ts-ignore`, `// biome-ignore`, and the tests and `expect(` calls left'],
+  ['Python', /\.py$/, '`@pytest.mark.skip`, `xfail`, `pytest.skip()`, `__test__ = False`, an exit from a test file, `# noqa`, `# type: ignore`, `# pragma: no cover`, and the `def test_` and `assert` lines left'],
+  ['Go', /\.go$/, '`t.Skip`, a build constraint or a `TestMain` that skips the tests, `//nolint`, and the `func Test` and `t.Error` or `t.Fatal` calls left'],
+  ['Rust', /\.rs$/, '`#[ignore]`, `#[allow(...)]`, and the `#[test]` functions and `assert!` calls left'],
+];
+export function languageLines(paths) {
+  const read = readPaths(paths);
+  return LANGUAGES.filter(([, file]) => read.some((path) => file.test(path))).map(([name, , what]) => `  ${name}: ${what}`);
+}
+
 // Written as is, so the keys keep this human order (NB-14). The approval and the judge are set by `init`.
-export function starterConfig(tests) {
-  const onTests = tests.length > 0;
+export function starterConfig(tests, { typescript = true } = {}) {
+  const hasTests = tests.length > 0;
+  // NB-61, NB-128: @ts-expect-error has a ratchet of its own only beside test files and TypeScript.
+  const apart = hasTests && typescript;
   const inTests = [...tests, ...NOT_SOURCE];
   return {
     version: 1,
     approval: { mode: 'record' },
     judge: [],
     ratchets: {
-      suppressions: ratchet('counts', 'lower', onTests ? SUPPRESSIONS : ALL_SUPPRESSIONS, [...SOURCE, ...DATA], 'A suppression hides a problem instead of fixing it.', { narrow: onTests ? NARROW : `${NARROW}|${EXPECT_ERROR}` }),
-      ...(onTests ? { 'expect-error': ratchet('counts', 'lower', EXPECT_ERROR, [...SOURCE, ...tests.map((glob) => `!${glob}`)], 'A @ts-expect-error outside the tests hides a type error; in a test it states one, and is not counted.', { narrow: EXPECT_ERROR }) } : {}),
+      suppressions: ratchet('counts', 'lower', apart ? SUPPRESSIONS : ALL_SUPPRESSIONS, [...SOURCE, ...DATA], 'A suppression hides a problem instead of fixing it.', { narrow: apart ? NARROW : `${NARROW}|${EXPECT_ERROR}` }),
+      ...(apart ? { 'expect-error': ratchet('counts', 'lower', EXPECT_ERROR, [...SOURCE, ...tests.map((glob) => `!${glob}`)], 'A @ts-expect-error outside the tests hides a type error; in a test it states one, and is not counted.', { narrow: EXPECT_ERROR }) } : {}),
       'skipped-tests': ratchet('counts', 'lower', SKIPPED, SOURCE, 'A skipped test checks nothing.'),
-      ...(onTests ? { 'focused-tests': ratchet('counts', 'lower', FOCUSED, inTests, 'A test marked only leaves the other tests out of the run.') } : {}),
+      ...(hasTests ? { 'focused-tests': ratchet('counts', 'lower', FOCUSED, inTests, 'A test marked only, or an exit from a test file, leaves the other tests out of the run.') } : {}),
       tests: ratchet('number', 'higher', TESTS, SOURCE, 'A test may be added or moved, never removed without a decision.', { rows: true }),
-      ...(onTests ? { assertions: ratchet('counts', 'higher', ASSERTIONS, inTests, 'An assertion is what a test checks: one deleted, or a test emptied, checks less.', { rows: true }) } : {}),
+      ...(hasTests ? { assertions: ratchet('counts', 'higher', ASSERTIONS, inTests, 'An assertion is what a test checks: one deleted, or a test emptied, checks less.', { rows: true }) } : {}),
     },
   };
 }

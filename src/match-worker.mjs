@@ -94,11 +94,66 @@ function countBytes(bytes) {
 const bare = (line) => line.replace(/\s+/gu, '');
 const SAYS_MORE = /[\p{L}\p{N}]/u;
 
+// NB-127: Round 10, track J. 16 Dec 2026, the engineering lead: "a test moved and re-wrapped by
+// prettier or black no longer counts as moved". A line whose brackets stay open is read with the lines
+// that close them, up to MAX_JOINED lines; quotes are read so that a bracket in a string does not count,
+// each one ending at its line. Then a trailing comma, a final semicolon, the kind of quote and the
+// parentheses black puts around an assertion do not change who a finding is.
+const MAX_JOINED = 12;
+const OPENERS = '([{';
+const CLOSERS = ')]}';
+function statementEnd(text, start) {
+  const firstEnd = text.indexOf('\n', start);
+  let depth = 0;
+  let quote = null;
+  let lines = 1;
+  for (let at = start; at < text.length; at += 1) {
+    const c = text[at];
+    if (c === '\n') {
+      quote = null;
+      if (depth <= 0) return at;
+      lines += 1;
+      if (lines > MAX_JOINED) break;
+    } else if (quote !== null) {
+      if (c === '\\') at += 1;
+      else if (c === quote) quote = null;
+    } else if (c === '"' || c === "'" || c === '`') {
+      quote = c;
+    } else if (OPENERS.includes(c)) {
+      depth += 1;
+    } else if (CLOSERS.includes(c)) {
+      depth -= 1;
+    }
+  }
+  if (depth <= 0) return text.length;
+  return firstEnd === -1 ? text.length : firstEnd;
+}
+
+function closeAt(text, open) {
+  let depth = 0;
+  let quote = null;
+  for (let at = open; at < text.length; at += 1) {
+    const c = text[at];
+    if (quote !== null) {
+      if (c === '\\') at += 1;
+      else if (c === quote) quote = null;
+    } else if (c === '"' || c === '`') quote = c;
+    else if (OPENERS.includes(c)) depth += 1;
+    else if (CLOSERS.includes(c) && (depth -= 1) === 0) return at;
+  }
+  return -1;
+}
+
+function normalised(statement) {
+  const plain = bare(statement).replace(/'/g, '"').replace(/,(?=[)\]}])/g, '').replace(/;+$/, '');
+  if (plain.startsWith('assert(') && closeAt(plain, 'assert'.length) === plain.length - 1) return `assert${plain.slice('assert('.length, -1)}`;
+  return plain;
+}
+
 function nextFilled(text, from) {
   for (let at = from; at < text.length;) {
     const end = text.indexOf('\n', at);
-    const line = bare(text.slice(at, end === -1 ? text.length : end));
-    if (line !== '') return line;
+    if (bare(text.slice(at, end === -1 ? text.length : end)) !== '') return normalised(text.slice(at, statementEnd(text, at)));
     if (end === -1) break;
     at = end + 1;
   }
@@ -128,11 +183,10 @@ function identities(encoded) {
   for (const match of text.matchAll(regex)) {
     if (match[0] === '') noLength();
     const start = text.lastIndexOf('\n', match.index - 1) + 1;
-    const lineEnd = text.indexOf('\n', match.index);
-    const end = lineEnd === -1 ? text.length : lineEnd;
+    const end = Math.max(statementEnd(text, start), Math.min(text.length, match.index + match[0].length));
     const said = SAYS_MORE.test(text.slice(start, match.index)) ? 2 : SAYS_MORE.test(text.slice(Math.min(match.index + match[0].length, end), end)) ? 1 : 0;
     // A match counted once per row is that many findings of the same identity.
-    const identity = `${bare(text.slice(start, end))}\n${lineEnd === -1 ? '' : nextFilled(text, end + 1)}\n${said}`;
+    const identity = `${normalised(text.slice(start, end))}\n${end >= text.length ? '' : nextFilled(text, end + 1)}\n${said}`;
     const item = positions ? [identity, numberOf(match.index)] : identity;
     for (let taken = weight(match.index); taken > 0; taken -= 1) found.push(item);
   }

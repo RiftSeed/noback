@@ -16,9 +16,9 @@ import { brief, optOutLine, renderHuman } from './render.mjs';
 import { assertCleanStart, trackedState } from './tree.mjs';
 import { renderAnnotations, renderSummary } from './summary.mjs';
 import { buildReport } from './report.mjs';
-import { detectJudge, detectRunners, nobackWorkflows, WORKFLOW_GLOBS } from './detect.mjs';
+import { detectJudge, nobackWorkflows, runnerPlaces, WORKFLOW_GLOBS } from './detect.mjs';
 import { TEST_STEPS } from './sections.mjs';
-import { byNameRatchet, RUNNERS, starterConfig, TEST_PLACES, testGlobs } from './starter.mjs';
+import { byNameRatchet, hasTypeScript, languageLines, RUNNERS, starterConfig, TEST_PLACES, testGlobs } from './starter.mjs';
 import { ACTION, APPROVERS_FILE, ATTRIBUTES_FILE, ATTRIBUTES_LINE, attributesText, hasLockMergeRule, approversText, CHECK_NAME, CODEOWNERS_FILE, codeownersText, defaultBranch, GUARD_FILE, missingOwnerLines, WORKFLOW_FILE, workflowText, writeAll } from './setup.mjs';
 import { loadConfig, loadLock, lockEntry, readOptional, writeLock } from './state.mjs';
 import { todayOf } from './today.mjs';
@@ -169,6 +169,8 @@ function untrackedWarnings(root, config) {
 
 const ABOUT_THREE = 'These three stop a silenced warning, a test switched off and a test removed.';
 const ABOUT_SIX = 'These six stop a silenced warning (a @ts-expect-error only outside the tests), a test switched off or marked only, a test removed and an assertion deleted.';
+// NB-128: without TypeScript there is no expect-error.
+const ABOUT_FIVE = 'These five stop a silenced warning, a test switched off or marked only, a test removed and an assertion deleted.';
 const ABOUT_TEXT = 'They are text searches: adjust the patterns and the "in" globs to your project.';
 const NO_TESTS = `no test file found (${TEST_PLACES}): focused-tests and assertions are not written`;
 const JUDGE_HEAD = 'judge: a change to one of these files is a loosening, unless it only makes a configuration that is data stricter';
@@ -217,29 +219,32 @@ function initLogins(options) {
 // NB-53: what init put under the judge, and why a file that holds dependencies is there.
 function judgeLines(found) {
   return [
-    found.paths.length === 0 ? NO_JUDGE : JUDGE_HEAD,
-    ...found.paths.map(({ path, note }) => `  ${esc(path)}${note === null ? '' : `   ${note}`}`),
+    found.paths.length === 0 && found.reached.length === 0 ? NO_JUDGE : JUDGE_HEAD,
+    ...[...found.paths, ...found.reached].map(({ path, note }) => `  ${esc(path)}${note === null ? '' : `   ${note}`}`),
     ...(found.optional.length > 0 ? [`  optional, for one added later: ${found.optional.map(esc).join(', ')}`] : []),
     ...found.sectioned.map(({ glob, sections }) => `  optional, by ${sections[0] === 'test-steps' ? 'its test steps' : `${sections.join(', ')} only`}: ${esc(glob)}`),
     ...found.skipped.map(({ glob, reaches }) => `  not written: ${esc(glob)} (it reaches ${esc(reaches)}, vendored code)`),
   ];
 }
 
-// NB-55: the runners found, as an offer, or with --tests-by-name as a ratchet each, and its cost.
-function byNameRatchets(runners, options) {
-  if (!options['tests-by-name']) return {};
-  if (runners.length === 0) fail('--tests-by-name: no test runner found (vitest, jest, pytest, go, cargo)');
-  return Object.fromEntries(runners.map((runner) => [`tests-${runner}`, byNameRatchet(runner)]));
-}
-
-function byNameLines(runners, options) {
-  if (!options['tests-by-name']) {
-    return runners.map((runner) => `tests by name: ${runner} found; noback init --tests-by-name adds tests-${runner}, which runs code of the change on every check (see the README)`);
-  }
-  return runners.map((runner) => `tests-${runner} runs "${RUNNERS[runner].run}" on every check: that runs code of the change, so CI installs the dependencies before the check (${RUNNERS[runner].install}), and a renamed test needs a record`);
-}
-
 const listOf = (items) => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`);
+
+// NB-55: the runners found, as an offer, or with --tests-by-name as a ratchet each, and its cost.
+function byNameRatchets(places, options) {
+  if (!options['tests-by-name']) return {};
+  if (places.length === 0) fail('--tests-by-name: no test runner found (vitest, jest, pytest, go, cargo)');
+  return Object.fromEntries(places.map(({ runner, dirs }) => [`tests-${runner}`, byNameRatchet(runner, dirs)]));
+}
+
+function byNameLines(places, options) {
+  if (!options['tests-by-name']) {
+    return places.map(({ runner }) => `tests by name: ${runner} found; noback init --tests-by-name adds tests-${runner}, which runs code of the change on every check (see the README)`);
+  }
+  return places.map(({ runner, dirs }) => {
+    const where = dirs.length === 1 && dirs[0] === '.' ? '' : ` in ${listOf(dirs)}`;
+    return `tests-${runner} runs "${RUNNERS[runner].run}"${where} on every check: that runs code of the change, so CI installs the dependencies before the check (${RUNNERS[runner].install}), and a renamed test needs a record`;
+  });
+}
 
 // NB-47: what the existing CODEOWNERS misses, in the words of a person who has to add it.
 function ownerAdvice(found, logins, guard) {
@@ -300,8 +305,9 @@ export function runInit(io, options = {}) {
   ];
   const guard = tracked.includes(GUARD_FILE);
   const branch = options.github ? defaultBranch(root) : null;
-  const runners = detectRunners(root, tracked);
-  const base = starterConfig(tests);
+  const runners = runnerPlaces(root, tracked);
+  const typescript = hasTypeScript(tracked);
+  const base = starterConfig(tests, { typescript });
   const ratchets = { ...base.ratchets, ...byNameRatchets(runners, options) };
   const approval = signed ? SIGNED_APPROVAL : review ? { mode: 'review', approvers: APPROVERS_FILE } : { mode: 'record' };
   const starter = { ...base, judge, approval, ratchets };
@@ -328,7 +334,7 @@ export function runInit(io, options = {}) {
   const values = entries.map(([name, value]) => `  ${name.padEnd(width)}   ${brief(config.ratchets[name].type, value, true)}`);
   const who = logins.length > 0 ? `A step back needs the approval of ${logins.map((login) => `@${login}`).join(' or ')} on the pull request (mode review).` : NOBODY_YET;
   const lines = [
-    `wrote ${listOf(planned)}`, '', ...values, '', tests.length > 0 ? ABOUT_SIX : ABOUT_THREE, ABOUT_TEXT,
+    `wrote ${listOf(planned)}`, '', ...values, '', ...(tests.length === 0 ? [ABOUT_THREE] : [typescript ? ABOUT_SIX : ABOUT_FIVE, ...languageLines(tracked)]), ABOUT_TEXT,
     ...(tests.length > 0 ? [] : [NO_TESTS]),
     ...judgeLines(detected),
     ...byNameLines(runners, options),

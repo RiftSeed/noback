@@ -173,7 +173,10 @@ const PULL_REQUESTS = [
         t.write('src/stock.ts', "// @ts-expect-error the stock-sdk package ships no types\nimport { connect } from 'stock-sdk';\nexport const stockOf = (sku: string): number => connect().count(sku);\n");
         t.write('test/stock.test.ts', "import { it, expect } from 'vitest';\nit('has a client', async () => {\n  expect(typeof (await import('../src/stock')).stockOf).toBe('function');\n});\nit('names the sku', () => {\n  expect('a').toBe('a');\n});\n");
       } },
-      { does: 'records the suppression with an end date', deviate: ['expect-error', '--why', 'stock-sdk 2.x ships no types; the types come with 3.0, due in March', '--until', '2027-03-31'], approved: true },
+      // Round 10, track J: since NB-74 a @ts-expect-error that states its reason is a narrow suppression,
+      // which the approval of the owner settles in mode review; `deviate` refused it as nothing to accept,
+      // and the script stopped here. The owner now approves the pull request as it stands.
+      { does: 'the owner approves the pull request: a suppression that states its reason needs no record', approved: true },
     ],
   },
   {

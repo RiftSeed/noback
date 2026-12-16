@@ -4,6 +4,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { listTrackedEntries, showAt } from './git.mjs';
+import { liveSpans } from './live.mjs';
 import { identitiesIn } from './match.mjs';
 import { sortedUnique } from './util.mjs';
 
@@ -111,6 +112,22 @@ function byLineAlone(identity, counts, sources, better) {
   return null;
 }
 
+// NB-126: where higher is better, the findings a file of a language read in live.mjs may receive: those
+// that stand inside a test declaration, less those it held before, each identity as a count. None when
+// the file holds fewer test declarations than before. Null where the language is none read there.
+function liveIdentities(key, better, text, was, placed, before) {
+  if (better !== 'higher' || !text) return null;
+  const spans = liveSpans(key, text.toString('utf8'));
+  if (spans === null) return null;
+  if (spans.length < liveSpans(key, was.toString('utf8')).length) return new Map();
+  const alive = new Map();
+  for (const [identity, line] of placed) {
+    if (spans.some(({ from, to }) => line >= from && line <= to)) alive.set(identity, (alive.get(identity) ?? 0) + 1);
+  }
+  for (const identity of before) if (alive.has(identity)) alive.set(identity, alive.get(identity) - 1);
+  return alive;
+}
+
 export function lineMoves(root, name, def, commit, value, lock) {
   if (!hasFileKeys(def) || !commit || !holds(def.better, value, lock)) return null;
   const paths = trackedPaths(root);
@@ -122,9 +139,12 @@ export function lineMoves(root, name, def, commit, value, lock) {
   const falling = fallen.filter((key) => texts.get(key) !== null);
   if (falling.length === 0) return null;
   const files = [...rising, ...falling];
-  const found = identitiesIn(name, def, root, [...files.map((key) => texts.get(key) ?? EMPTY), ...files.map((key) => showAt(root, commit, key) ?? EMPTY)]);
+  const was = files.map((key) => showAt(root, commit, key) ?? EMPTY);
+  const placed = identitiesIn(name, def, root, [...files.map((key) => texts.get(key) ?? EMPTY), ...was], { positions: true });
+  const found = placed.map((list) => list.map(([identity]) => identity));
   const now = (key) => found[files.indexOf(key)];
   const before = (key) => found[files.length + files.indexOf(key)];
+  const live = (key) => liveIdentities(key, def.better, texts.get(key), was[files.indexOf(key)], placed[files.indexOf(key)], before(key));
   const countsOf = (key) => ({ now: lineCounts(now(key)), before: lineCounts(before(key)) });
   const sources = falling.map((key) => ({ from: key, left: minus(before(key), now(key)), room: own(lock, key) - own(value, key), counts: countsOf(key) }));
   const excuse = {};
@@ -132,11 +152,13 @@ export function lineMoves(root, name, def, commit, value, lock) {
   for (const to of rising) {
     let room = own(value, to) - own(lock, to);
     const counts = countsOf(to);
+    const alive = live(to);
     for (const [identity, count] of minus(now(to), before(to))) {
       for (let taken = 0; taken < count && room > 0; taken += 1) {
         const paired = sources.find((candidate) => candidate.room > 0 && (candidate.left.get(identity) ?? 0) > 0);
         const found = paired === undefined ? byLineAlone(identity, counts, sources, def.better) : { source: paired, key: identity };
-        if (found === null) break;
+        if (found === null || (alive !== null && (alive.get(identity) ?? 0) <= 0)) break;
+        if (alive !== null) alive.set(identity, alive.get(identity) - 1);
         const { source, key } = found;
         source.left.set(key, source.left.get(key) - 1);
         source.room -= 1;

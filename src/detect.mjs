@@ -7,6 +7,8 @@
 import { readFileSync } from 'node:fs';
 import { extname, join } from 'node:path';
 import { compileGlob, matchesAny } from './glob.mjs';
+import { PYTEST_HOOKS } from './sections.mjs';
+import { readYaml } from './yaml.mjs';
 import { runsNoback, WORKFLOW_PATH } from './setup.mjs';
 import { sortedUnique } from './util.mjs';
 
@@ -108,6 +110,80 @@ export function detectRunners(root, tracked) {
   return ['vitest', 'jest', 'pytest', 'go', 'cargo'].filter((runner) => found.has(runner));
 }
 
+// NB-137: Round 10, track J. 16 Dec 2026, an evaluator in a Go and pnpm monorepo: "init --tests-by-name
+// fails with 'no test runner found'". The runners of JavaScript are found in each workspace member too
+// (the packages of pnpm-workspace.yaml, the workspaces of package.json) where none is at the root, and
+// go in each folder of a go.mod whose module holds test files. Each runner lists from its folders.
+const JS_RUNNERS = ['vitest', 'jest'];
+const inDir = (dir, path) => (dir === '.' ? path : `${dir}/${path}`);
+const filesIn = (tracked, dir) => tracked.flatMap((path) => {
+  const prefix = dir === '.' ? '' : `${dir}/`;
+  const rest = path.startsWith(prefix) ? path.slice(prefix.length) : null;
+  return rest === null || rest.includes('/') ? [] : [rest];
+});
+
+function jsRunnersAt(root, tracked, dir) {
+  const here = filesIn(tracked, dir);
+  const found = new Set();
+  for (const [runner, name] of FILES_AT_ROOT) if (JS_RUNNERS.includes(runner) && here.some((path) => name.test(path))) found.add(runner);
+  for (const [runner, file, test] of TEXT_AT_ROOT) {
+    if (!JS_RUNNERS.includes(runner) || !here.includes(file)) continue;
+    const text = readText(root, inDir(dir, file));
+    if (text !== null && test.test(text)) found.add(runner);
+  }
+  return found;
+}
+
+const textList = (value) => (Array.isArray(value) && value.every((item) => typeof item === 'string') ? value : []);
+
+function workspaceGlobs(root, tracked) {
+  const globs = [];
+  if (tracked.includes('pnpm-workspace.yaml')) {
+    const doc = readYaml(readText(root, 'pnpm-workspace.yaml') ?? '');
+    if (doc !== null && typeof doc === 'object') globs.push(...textList(doc.packages));
+  }
+  if (tracked.includes('package.json')) {
+    let manifest = null;
+    try {
+      manifest = JSON.parse(readText(root, 'package.json') ?? 'null');
+    } catch {
+      manifest = null;
+    }
+    const workspaces = manifest?.workspaces;
+    globs.push(...textList(Array.isArray(workspaces) ? workspaces : workspaces?.packages));
+  }
+  return globs.map((glob) => glob.replace(/^\.\//, '').replace(/\/+$/, ''));
+}
+
+function workspaceMembers(root, tracked) {
+  const globs = workspaceGlobs(root, tracked);
+  const kept = globs.filter((glob) => !glob.startsWith('!')).map(compileGlob);
+  const dropped = globs.filter((glob) => glob.startsWith('!')).map((glob) => compileGlob(glob.slice(1)));
+  const dirs = tracked.filter((path) => path.endsWith('/package.json')).map((path) => path.slice(0, -'/package.json'.length));
+  return sortedUnique(dirs.filter((dir) => !matchesAny(dir, VENDORED) && matchesAny(dir, kept) && !matchesAny(dir, dropped)));
+}
+
+// The folder of the deepest go.mod above each test file of Go.
+function goModules(tracked) {
+  const modules = tracked.filter((path) => path === 'go.mod' || path.endsWith('/go.mod')).map((path) => (path === 'go.mod' ? '.' : path.slice(0, -'/go.mod'.length)));
+  const owner = (path) => modules.filter((dir) => dir === '.' || path.startsWith(`${dir}/`)).sort((a, b) => b.length - a.length)[0];
+  const tests = tracked.filter((path) => path.endsWith('_test.go') && !matchesAny(path, VENDORED) && !/(?:^|\/)testdata\//.test(path));
+  return sortedUnique(tests.map(owner).filter((dir) => dir !== undefined));
+}
+
+// Each runner found, with the folders it lists from ('.' for the root).
+export function runnerPlaces(root, tracked) {
+  const atRoot = detectRunners(root, tracked);
+  const members = workspaceMembers(root, tracked).map((dir) => [dir, jsRunnersAt(root, tracked, dir)]);
+  const modules = goModules(tracked);
+  const places = (runner) => {
+    if (JS_RUNNERS.includes(runner) && !atRoot.includes(runner)) return members.filter(([, found]) => found.has(runner)).map(([dir]) => dir);
+    if (runner === 'go' && modules.length > 0) return modules;
+    return atRoot.includes(runner) ? ['.'] : [];
+  };
+  return ['vitest', 'jest', 'pytest', 'go', 'cargo'].map((runner) => ({ runner, dirs: places(runner) })).filter(({ dirs }) => dirs.length > 0);
+}
+
 // NB-59: a tool the project names without a file of its own: in the dependencies of the package.json
 // at the root, by its test files (detectRunners), or TypeScript by its sources. Its configuration added
 // later would change how strict it is, so its optional globs are written all the same.
@@ -126,7 +202,8 @@ const DEPENDENCY_TOOLS = {
 // whole and not listed by path; the files of coverage, mypy, ruff, pyright and flake8; and the tool
 // sections of a setup.cfg, tox.ini or pyproject.toml anywhere, added later or not.
 const PYTHON_RUN = ['coverage.py', 'mypy', 'ruff', 'pyright', 'flake8'];
-const OPTIONAL_ONLY = { pytest: ['conftest.py'] };
+// NB-123: Round 10, track J: every conftest.py by its pytest hooks, so that a fixture added passes.
+const CONFTEST = { '**/conftest.py': [PYTEST_HOOKS] };
 const PYTHON_SHARED = ['pyproject.toml', 'setup.cfg', 'tox.ini'];
 const TYPESCRIPT_SOURCE = /\.(?:ts|tsx|mts|cts)$/;
 const DECLARATIONS = /\.d\.(?:ts|mts|cts)$/;
@@ -214,7 +291,14 @@ function readText(root, path) {
   }
 }
 
+// NB-130: Round 10, track J. 16 Dec 2026, the engineering lead: a vite.config with a test section was
+// said to need a record on every change, and one without was not named at all, while both are judged by
+// what decides the tests (NB-84).
+export const VITE_NOTE = 'read by Vitest: a change to its test or lint settings needs a record, any other change passes with a note';
+const VITE_FILE = /(?:^|\/)vite\.config\.[^/]+$/;
+
 function mixedNote(path, found, judged) {
+  if (VITE_FILE.test(path)) return VITE_NOTE;
   const shown = listOf(found.map(([, , section]) => section));
   if (judged !== undefined) return `holds ${shown}: a change to the sections of the tools needs a record, a version bump does not`;
   const own = found.map(([tool]) => TOOLS[tool].own).filter((file) => file !== undefined)
@@ -276,8 +360,8 @@ export function detectJudge(root, tracked) {
   const skipped = [];
   // NB-72: Vitest reads vite.config.* where it has no file of its own, or merges it into its own.
   const extra = dependencies.has('vitest') ? ['**/vite.config.*'] : [];
-  const sectioned = python ? Object.fromEntries(MIXED.filter(({ names }) => PYTHON_SHARED.includes(names[0])).map(({ names, judged }) => [`**/${names[0]}`, sortedUnique(judged)])) : {};
-  const names = (tool) => [...(TOOLS[tool]?.names ?? []), ...(OPTIONAL_ONLY[tool] ?? [])].map((name) => `**/${name}`);
+  const sectioned = python ? { ...CONFTEST, ...Object.fromEntries(MIXED.filter(({ names }) => PYTHON_SHARED.includes(names[0])).map(({ names, judged }) => [`**/${names[0]}`, sortedUnique(judged)])) } : {};
+  const names = (tool) => (TOOLS[tool]?.names ?? []).map((name) => `**/${name}`);
   for (const glob of [...[...tools].flatMap(names), ...extra, ...Object.keys(sectioned)]) {
     const matcher = compileGlob(glob);
     const reaches = vendored.find((path) => matcher.test(path));
@@ -286,5 +370,7 @@ export function detectJudge(root, tracked) {
   }
   const byPath = (a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
   const optionalSections = Object.fromEntries(Object.entries(sectioned).filter(([glob]) => optional.includes(glob)));
-  return { paths: paths.sort(byPath), optional: sortedUnique(optional), optionalSections, skipped, sectioned: sectionedGlobs(own, vendored) };
+  const listed = new Set(paths.map(({ path }) => path));
+  const reached = extra.length === 0 ? [] : own.filter((path) => VITE_FILE.test(path) && !listed.has(path)).map((path) => ({ path, note: VITE_NOTE }));
+  return { paths: paths.sort(byPath), reached, optional: sortedUnique(optional), optionalSections, skipped, sectioned: sectionedGlobs(own, vendored) };
 }

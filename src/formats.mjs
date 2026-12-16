@@ -43,24 +43,51 @@ function relative(format, file, roots) {
 }
 
 // Round 9, track H: a configuration or a setup file that logs while the runner loads it prints before
-// the JSON. The JSON is then read from the first line that opens an array or an object and parses to
-// the end of the output.
-function json(format, stdout, what) {
-  const lines = stdout.split('\n');
-  const starts = [0, ...lines.flatMap((line, index) => (index > 0 && /^[[{]/.test(line) ? [index] : []))];
-  for (const start of starts) {
-    try {
-      return JSON.parse(lines.slice(start).join('\n'));
-    } catch {
-      // not from here: try the next line that opens one
+// the JSON. NB-137: in a monorepo the command lists each member in turn, and prints one JSON document
+// per member. The documents are read from each line that opens an array or an object, to the bracket
+// that closes it; a line that does not parse is a log line, and a document of another shape is left out.
+function closingAt(text, from) {
+  let depth = 0;
+  let inString = false;
+  for (let at = from; at < text.length; at += 1) {
+    const char = text[at];
+    if (inString) {
+      if (char === '\\') at += 1;
+      else if (char === '"') inString = false;
+    } else if (char === '"') inString = true;
+    else if (char === '[' || char === '{') depth += 1;
+    else if (char === ']' || char === '}') {
+      depth -= 1;
+      if (depth === 0) return at + 1;
     }
   }
-  return fail(`format ${format}: the output is not the JSON of "${what}"`);
+  return -1;
+}
+
+function jsonDocuments(format, stdout, what, isShaped) {
+  const documents = [];
+  let at = 0;
+  while (at < stdout.length) {
+    const lineEnd = stdout.indexOf('\n', at) === -1 ? stdout.length : stdout.indexOf('\n', at);
+    const end = /[[{]/.test(stdout[at] ?? '') ? closingAt(stdout, at) : -1;
+    let parsed;
+    try {
+      parsed = end === -1 ? undefined : JSON.parse(stdout.slice(at, end));
+    } catch {
+      parsed = undefined; // a log line that opens with a bracket
+    }
+    if (parsed !== undefined && isShaped(parsed)) {
+      documents.push(parsed);
+      at = end;
+    } else at = lineEnd;
+    while (at < stdout.length && stdout[at] === '\n') at += 1;
+  }
+  if (documents.length === 0) fail(`format ${format}: the output is not the JSON of "${what}"`);
+  return documents;
 }
 
 function vitestList(stdout, roots) {
-  const entries = json('vitest-list', stdout, 'vitest list --json');
-  if (!Array.isArray(entries)) fail('format vitest-list: the output is not the JSON of "vitest list --json"');
+  const entries = jsonDocuments('vitest-list', stdout, 'vitest list --json', Array.isArray).flat();
   return entries.map((entry) => {
     if (!isPlainObject(entry) || typeof entry.name !== 'string' || typeof entry.file !== 'string') fail('format vitest-list: each entry needs a "name" and a "file"');
     return `${relative('vitest-list', entry.file, roots)} > ${entry.name}`;
@@ -70,9 +97,8 @@ function vitestList(stdout, roots) {
 // Run with a name pattern that matches nothing, jest loads every test file and lists each test as
 // pending: skipped and todo tests are listed too.
 function jestJson(stdout, roots) {
-  const report = json('jest-json', stdout, 'jest --json');
-  if (!isPlainObject(report) || !Array.isArray(report.testResults)) fail('format jest-json: the output is not the JSON of "jest --json"');
-  return report.testResults.flatMap((file) => {
+  const reports = jsonDocuments('jest-json', stdout, 'jest --json', (report) => isPlainObject(report) && Array.isArray(report.testResults));
+  return reports.flatMap((report) => report.testResults).flatMap((file) => {
     if (!isPlainObject(file) || typeof file.name !== 'string' || !Array.isArray(file.assertionResults)) fail('format jest-json: each test file needs a "name" and "assertionResults"');
     const path = relative('jest-json', file.name, roots);
     if (file.testExecError) fail(`format jest-json: jest could not load ${path}`);

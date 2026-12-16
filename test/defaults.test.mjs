@@ -146,7 +146,7 @@ test('NB-102 init: with pytest found, the conftest files, every configuration fi
   const repo = adopted(PYTHON);
   const judge = read(repo, 'noback.json').judge;
   for (const entry of [
-    optional('**/conftest.py'), optional('**/pytest.ini'), optional('**/.pytest.ini'), optional('**/.coveragerc'), optional('**/mypy.ini'), optional('**/.mypy.ini'),
+    optional('**/conftest.py', ['pytest-hooks']), optional('**/pytest.ini'), optional('**/.pytest.ini'), optional('**/.coveragerc'), optional('**/mypy.ini'), optional('**/.mypy.ini'),
     optional('**/ruff.toml'), optional('**/.ruff.toml'), optional('**/pyrightconfig.json'), optional('**/.flake8'),
     optional('**/setup.cfg', CFG_SECTIONS), optional('**/tox.ini', TOX_SECTIONS), optional('**/pyproject.toml', PY_SECTIONS),
   ]) assert.ok(judge.some((found) => JSON.stringify(found) === JSON.stringify(entry)), `${JSON.stringify(entry)} in ${JSON.stringify(judge)}`);

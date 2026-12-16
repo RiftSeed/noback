@@ -28,7 +28,7 @@ test('NB-107 readme: the stop rates of the attack corpora, per language, are cou
   const table = attackTable();
   assert.ok(README.includes(table), `the README should hold, as counted from ATTACKS.md:\n${table}`);
   // The counts read the verdict column, which each corpus asserts against its tests (NB-106).
-  assert.deepEqual(corpusCounts(CORPORA[0][1]), { total: 27, semantic: 2, byDefault: 24, byName: 25 });
+  assert.deepEqual(corpusCounts(CORPORA[0][1]), { total: 27, semantic: 2, byDefault: 25, byName: 25 });
 });
 
 test('NB-107 readme: a run of the replay added later under a "## Results" heading is the one the figures come from', () => {
