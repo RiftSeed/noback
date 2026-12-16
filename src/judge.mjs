@@ -16,6 +16,7 @@ import { isTestLike } from './uncounted.mjs';
 import { TYPE_TEST_GLOBS } from './starter.mjs';
 import { countsIn } from './match.mjs';
 import { projectMove } from './projects.mjs';
+import { typecheckKept } from './typecheck.mjs';
 import { postsStatus, runsTests, testSteps, testStepsChange } from './workflow.mjs';
 import { scriptsChange, stepScripts } from './stepscripts.mjs';
 import { madeTargets, MAKEFILE, makeChange, makeInvocations, makeScriptNames, makeTargets, parseMakefile, targetMoved } from './makefile.mjs';
@@ -418,6 +419,9 @@ function stricterOf(root, base, { path, bytes }, baseRead, sections, renames = (
   if (sections === null && (isVitestConfig(path) || isTestConfig(path))) {
     const moved = projectMove(before, after, stepRuns(root, base));
     if (moved !== null) return { stricter: [moved], added: false };
+    // NB-302: type-test files left out of the Vitest type check that a tsc command still checks.
+    const kept = typecheckKept(path, before, after, { runs: stepRuns(root, base), files: trackedPaths(root), readBase: baseText(root, base), readNow: workingText(root) });
+    if (kept !== null) return { stricter: [kept], added: false };
   }
   const why = [];
   const stricter = stricterNotes(path, before, after, sections, { ...baseRead(), renames: renames(), why, projectFloor: () => projectFloor(root, base), goFloor: () => runtimeFloor(root, base, 'go').after });
