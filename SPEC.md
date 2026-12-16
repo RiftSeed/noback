@@ -311,6 +311,14 @@ Round 14, track P. 16 Dec 2026: two evaluators built repositories of their own a
 - **NB-196** More of NB-110. A flag that only stops the run at the first failure (`--bail`, `--bail=N`, `-x`, `--exitfirst`, `--maxfail=N`, `-failfast`, `--failfast`) added passes with a note (`added, which only stops the run at the first failure, so it still fails`), and removed passes: the run still fails when a test fails. `-x` of `tox` is not such a flag, and stays a loosening.
 - **NB-197** An excused rise is no improvement. A ratchet whose rise an excuse explains (NB-166, NB-169 to NB-171, NB-185) is never `improved` in the step summary: it reads `excused, waits for approval` while a claim of it waits in `pending_approval`, `excused, approved` once approved, and `excused` otherwise; and each file of `excused` gets a `::warning` titled `noback excused rise` (on line 1, with the reason), beside the warnings of NB-191 on each line a claim covers.
 
+### Speed on large repositories
+
+- **NB-245** One run lists the files git tracks once, and the tree of each commit it reads once. The listing is read again when the index file changes (a new file, size or time), and each time when `GIT_DIR` or `GIT_INDEX_FILE` is set or `.git` is not a folder. A file at a commit named by its full id is found in the listing of that commit, and a file read there twice is read from git once.
+- **NB-246** Before the measures of a run, one search reads each tracked file that the globs of a `match` ratchet reach, once, decodes it once into the readings of NB-07, and counts on them every pattern whose globs reach it. A ratchet takes its counts from that search, and they are the counts it finds searching alone. A glob is compiled once, and its answer for a path is kept for the run.
+- **NB-247** On a pull request with `--tight` (NB-52), a blob of the base whose id is the id that git gives the bytes of a file the search read takes the counts of that file: only the blobs that no file of the working tree holds are read from git, in one `git cat-file --batch`, and searched.
+- **NB-248** The shared search is a shortcut, never a verdict. A ratchet reads again, as before, each file that is a link, that the search could not read, or whose device, inode, size or times differ from when the search read it (a measure that rewrote it, NB-38). A shared search that fails, or runs past the shortest timeout of the ratchets it serves, is left aside: each ratchet then searches alone, under its own timeout, and fails with its own error.
+- **NB-249** The shared search spreads the files over up to 8 threads of its child process (one thread below 8 MB in all), the largest files first to the least loaded. The counts, and their order, do not depend on the number of threads.
+
 ## What Noback cannot guarantee
 
 - It must be run from a copy the change cannot edit: a released version, or the base commit. A tool run from the tree under review can be rewritten by that tree.

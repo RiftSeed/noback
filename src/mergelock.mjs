@@ -15,6 +15,7 @@ import { escapeText as esc } from './escape.mjs';
 import { fail } from './errors.mjs';
 import { blobAt, gitOrNull, identity, listAt, repoIdentifier, repoRoot, stagePaths, unmergedEntries } from './git.mjs';
 import { globsOf, measureDetailed } from './measure.mjs';
+import { searchAll } from './match.mjs';
 import { goneKeys, hasFileKeys, lineMoves } from './moved.mjs';
 import { brief } from './render.mjs';
 import { loadConfig, lockEntry, writeLock } from './state.mjs';
@@ -221,6 +222,7 @@ function assertMergeState(root, entries) {
 // The lock that results, then the value measured where that is not worse, as `tighten` does (NB-12).
 function measuredLock(root, config, merged, out) {
   const names = Object.keys(config.ratchets);
+  searchAll(root, names.map((name) => [name, config.ratchets[name]]));
   const measured = names.map((name) => measureDetailed(name, config.ratchets[name], root, merged[name] === undefined ? [] : globsOf(config.ratchets[name])).value);
   const result = { ...merged };
   names.forEach((name, index) => {

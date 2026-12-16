@@ -7,6 +7,8 @@ import { fail } from './errors.mjs';
 import { forgetFileDigests } from './digest.mjs';
 import { forgetTracked } from './moved.mjs';
 import { forgetListings, runListTests } from './listings.mjs';
+import { forgetTrees } from './git.mjs';
+import { forgetSearches } from './match.mjs';
 import { VERSION } from './version.mjs';
 
 const OPTIONS = {
@@ -130,6 +132,8 @@ function dispatch(argv, io) {
   forgetTracked();
   forgetFileDigests();
   forgetListings();
+  forgetTrees();
+  forgetSearches();
   const { values, positionals } = parse(argv);
   if (values.version) {
     io.out(`${VERSION}\n`);

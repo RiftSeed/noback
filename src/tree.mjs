@@ -2,7 +2,7 @@
 import { createHash } from 'node:crypto';
 import { lstatSync, readFileSync, readlinkSync } from 'node:fs';
 import { fail } from './errors.mjs';
-import { git } from './git.mjs';
+import { git, indexWithFlags } from './git.mjs';
 import { pathText, splitNul, underRoot } from './paths.mjs';
 
 const MAX_SHOWN = 5;
@@ -29,7 +29,7 @@ function contentOf(root, bytes) {
 export function trackedState(root) {
   const status = git(root, ['status', '--porcelain', '--untracked-files=no', '--no-renames', '--ignore-submodules=none', '-z'], { buffer: true });
   // With the flags of every entry: one that tells git not to look at a file hides its change from the status.
-  const index = git(root, ['ls-files', '-s', '-v', '-z'], { buffer: true });
+  const index = indexWithFlags(root);
   const changed = splitNul(status).map((entry) => entry.subarray(3));
   return { paths: changed.map(pathText), hash: hashOf(status, index, ...changed.map((bytes) => contentOf(root, bytes))) };
 }

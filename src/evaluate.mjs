@@ -7,7 +7,7 @@ import { approvedRecords, coverLoosenings } from './cover.mjs';
 import { digestOfItem, wasOfItem } from './digest.mjs';
 import { detectLoosenings, judgeChanges, judgedRatchets } from './judge.mjs';
 import { uncountedTests } from './uncounted.mjs';
-import { matchAtCommit } from './match.mjs';
+import { matchAtCommit, searchAll } from './match.mjs';
 import { globsOf, measureDetailed } from './measure.mjs';
 import { firstGained, goneKeys, hasFileKeys, lineMoves, lostLines } from './moved.mjs';
 import { testMoves } from './testmoves.mjs';
@@ -279,6 +279,8 @@ function measureInOrder(root, base, picks, before, commit, review) {
   // With a base that holds the rules, a glob is settled when the base has it. Without one the
   // working tree judges, and the lock it holds was written with the globs it has.
   const settledOf = (name, def) => globsOf(base?.config ? (Object.hasOwn(base.config.ratchets, name) ? base.config.ratchets[name] : null) : def);
+  // NB-246: the files of every search are read once, before the first measure.
+  searchAll(root, searches.map(({ name, def }) => [name, def]));
   const done = ordered.map(({ name, def, lockRaw }) => {
     const result = evaluateRatchet(root, name, def, lockRaw, settledOf(name, def), commit, review);
     assertUnchanged(before, trackedState(root), name);
