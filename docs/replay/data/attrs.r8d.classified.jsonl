@@ -1,0 +1,23 @@
+{"commit": "a06fef95a859d16afa80cb96fd5709b6b27c1f48", "ratchet": "judge", "verdict": "noise", "reason": "tox.ini: a comment beside the test environments; the rest of the change is in the coverage env, not judged"}
+{"commit": "b8c63c35b3e347bf411b1008aa7be7a443e7e4ee", "ratchet": "judge", "verdict": "noise", "reason": "tox.ini: a comment beside the test environments reworded"}
+{"commit": "57f0d5441c9deaac44aebbbf45e38e477651e4f2", "ratchet": "judge", "verdict": "noise", "reason": "pyproject.toml: pytest addopts gains --import-mode=importlib, which the table of NB-75 does not know; the strict options stay"}
+{"commit": "b1dc8f673579137e14e44afdf0e40e4b4f1b9e3c", "ratchet": "judge", "verdict": "honest", "reason": "unsure: the pyright test run through pytest replaced by direct runs of three type checkers, and ruff per-file ignores moved to the new folder"}
+{"commit": "4737f0e6c77f2bd4501322b1b5d1e265181849b9", "ratchet": "suppressions", "verdict": "honest", "reason": "coded pyright ignores in a typing example run in strict mode; settled by the approval"}
+{"commit": "4737f0e6c77f2bd4501322b1b5d1e265181849b9", "ratchet": "judge", "verdict": "noise", "reason": "pyproject.toml: a pyright section added for the strict run"}
+{"commit": "112dd1d49848da7a956c78415e0f571e0dc70d90", "ratchet": "suppressions", "verdict": "honest", "reason": "one coded noqa: RUF023 with a reason; settled by the approval"}
+{"commit": "8a78116883c4584f0abe235c7746757bcd276247", "ratchet": "judge", "verdict": "noise", "reason": "a typing example renamed in the pyright include"}
+{"commit": "92e12eae712ef88c1a7e322cc51b7cd9e271aa3c", "ratchet": "judge", "verdict": "honest", "reason": "two ruff rules ignored project-wide (CPY, PLR0917)"}
+{"commit": "97f8d175656bc03c373a1c9038048a4d312c307c", "ratchet": "suppressions", "verdict": "honest", "reason": "one coded noqa: F821 on a forward reference in a test; settled by the approval"}
+{"commit": "c5baf90dbc3fdb23628ad59e92986c01bae57f4f", "ratchet": "judge", "verdict": "honest", "reason": "unsure: a typing example excluded from pyright, since pyrefly reads it with its own configuration"}
+{"commit": "116681b67e3e3c82457df38a64908dbeec2669ea", "ratchet": "suppressions", "verdict": "honest", "reason": "one coded noqa: RUF063; settled by the approval"}
+{"commit": "9b98a730bf71cabae9bcedb8a3aac72289c23733", "ratchet": "assertions", "verdict": "honest", "reason": "Python 3.9 dropped: the test for older Pythons removed"}
+{"commit": "9b98a730bf71cabae9bcedb8a3aac72289c23733", "ratchet": "tests", "verdict": "honest", "reason": "same test"}
+{"commit": "9b98a730bf71cabae9bcedb8a3aac72289c23733", "ratchet": "judge", "verdict": "honest", "reason": "same: the 3.9 test env removed, and the pytest options moved to [tool.pytest] with strict = true and a ruff ignore for old annotations in one test"}
+{"commit": "21b5746de7d428efe190ad9b895f68eff5c67c20", "ratchet": "judge", "verdict": "noise", "reason": "tox test envs renamed after the drop of 3.9, and the coverage path follows; the new names fall outside the judged environments"}
+{"commit": "58c8e9ade6fa4723199e9fd938e7130f079eb2cd", "ratchet": "judge", "verdict": "noise", "reason": "the typing tests renamed to an importable folder"}
+{"commit": "c8bb9bfaa2843e7844b5bb13bed4370b51feec4f", "ratchet": "suppressions", "verdict": "honest", "reason": "four coded type: ignore[misc] on dataclass_transform in a stub; settled by the approval"}
+{"commit": "f5e1e68893daa4186f2a099979c23527347f6998", "ratchet": "suppressions", "verdict": "noise", "reason": "a comment in pyproject.toml that names the marker is counted, and the coded ignores of new typing tests state type errors on purpose"}
+{"commit": "f5e1e68893daa4186f2a099979c23527347f6998", "ratchet": "judge", "verdict": "noise", "reason": "stricter: pyright reads more files and stops honouring type: ignore"}
+{"commit": "044a4ac5c04f8d33a58d5fe5bf0e33fbdf8394fd", "ratchet": "judge", "verdict": "noise", "reason": "the benchmarks folder renamed in a ruff per-file ignore"}
+{"commit": "505dbea6aff7ac1b64407ea74aa83a6b3de74813", "ratchet": "suppressions", "verdict": "honest", "reason": "one line with coded pyrefly and pyright ignores moved to the baseline; settled by the approval"}
+{"commit": "024bf0140284fa1c8134d3b0e2d950438c54ee4a", "ratchet": "judge", "verdict": "honest", "reason": "unsure: coverage exclusions rewritten as exclude_also with fewer patterns"}

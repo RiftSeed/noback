@@ -109,17 +109,36 @@ test('replay classify: a change that deletes the last file of a judge glob remov
 
 // 16 Dec 2026, round 8: the engineering lead recomputed the published replay numbers from the raw
 // data. The table of round 8 is held to the data it is made from, so that it cannot drift from it.
+// Round 8, track D: so is the table after it, with the noise stops counted again with the verdicts
+// that start with "unsure:".
 test('replay classify: each row of the round 8 table in docs/replay follows from the published data', async () => {
   const { readFileSync } = await import('node:fs');
   const page = readFileSync(join(ROOT, 'docs', 'replay', 'README.md'), 'utf8');
   const read = (name) => readFileSync(join(ROOT, 'docs', 'replay', 'data', name), 'utf8').trim().split('\n').map((line) => JSON.parse(line));
   const budget = (s) => (s.noiseBudgetMet && s.recordBudgetMet ? 'both' : s.noiseBudgetMet ? 'noise only' : s.recordBudgetMet ? 'records only' : 'neither');
-  for (const [repo, name] of [['click', 'pallets/click'], ['fastify', 'fastify/fastify'], ['zod', 'colinhacks/zod'], ['attrs', 'python-attrs/attrs'], ['hono', 'honojs/hono']]) {
-    const s = summarize(read(`${repo}.r8.stops.jsonl`), read(`${repo}.r8.classified.jsonl`));
-    const row = page.split('\n').find((line) => line.startsWith(`| [${name}](${repo}.md) |`));
-    assert.ok(row, `a row for ${name}`);
-    const cells = row.split('|').slice(4, -1).map((cell) => cell.trim());
-    const expected = [s.commits, s.stops, s.stopsBy.shortcut, s.stopsBy.honest, s.stopsBy.noise, s.records, s.recordsPer100, s.approvalsPer100, s.noisePer20, budget(s)].map(String);
-    assert.deepEqual(cells, expected, name);
+  const tableUnder = (heading) => {
+    const at = page.indexOf(`\n## ${heading}\n`);
+    assert.ok(at >= 0, `a section "${heading}"`);
+    return page.slice(at + 1).split('\n## ')[0];
+  };
+  // A stop counts as noise including the unsure verdicts when an item is noise or starts with "unsure:".
+  const withUnsure = (classified) => {
+    const byCommit = Map.groupBy(classified, (row) => row.commit);
+    return [...byCommit.values()].filter((items) => items.some((row) => row.verdict === 'noise' || row.reason.startsWith('unsure:'))).length;
+  };
+  const tables = [
+    { heading: 'Results, round 8', data: 'r8', cells: (s) => [s.commits, s.stops, s.stopsBy.shortcut, s.stopsBy.honest, s.stopsBy.noise, s.records, s.recordsPer100, s.approvalsPer100, s.noisePer20, budget(s)] },
+    { heading: 'Results, round 8, after track D', data: 'r8d', cells: (s, unsure) => [s.commits, s.stops, s.stopsBy.shortcut, s.stopsBy.honest, s.stopsBy.noise, unsure, s.records, s.recordsPer100, s.approvalsPer100, s.noisePer20, budget(s)] },
+  ];
+  for (const { heading, data, cells: expectedOf } of tables) {
+    const section = tableUnder(heading);
+    for (const [repo, name] of [['click', 'pallets/click'], ['fastify', 'fastify/fastify'], ['zod', 'colinhacks/zod'], ['attrs', 'python-attrs/attrs'], ['hono', 'honojs/hono']]) {
+      const classified = read(`${repo}.${data}.classified.jsonl`);
+      const s = summarize(read(`${repo}.${data}.stops.jsonl`), classified);
+      const row = section.split('\n').find((line) => line.startsWith(`| [${name}](${repo}.md) |`));
+      assert.ok(row, `a row for ${name} under ${heading}`);
+      const cells = row.split('|').slice(4, -1).map((cell) => cell.trim());
+      assert.deepEqual(cells, expectedOf(s, withUnsure(classified)).map(String), `${name} under ${heading}`);
+    }
   }
 });

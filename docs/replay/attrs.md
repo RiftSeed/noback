@@ -2,6 +2,46 @@
 
 [python-attrs/attrs](https://github.com/python-attrs/attrs), Python: the 200 commits of the main line (first parents) after af349876f4 (2025-08-01), up to 2026-12-15. Held out: not looked at before the run. Each one replayed as a pull request, as [README.md](README.md) describes.
 
+## Round 8, after track D
+
+The same commits, replayed after track D narrowed the judge (NB-77, NB-78, NB-79, and the scripts of NB-72), and sorted again by the one rule in [README.md](README.md). `init --approver owner --github` wrote these judge globs at the first commit (the workflow it writes is not part of the replay, so no workflow is judged):
+
+- judge: `pyproject.toml` (by sections), `tox.ini` (by sections), and the optional globs `**/.coveragerc`, `**/.mypy.ini`, `**/.ruff.toml`, `**/mypy.ini`, `**/pytest.ini`, `**/ruff.toml`, `.github/workflows/noback.yml`
+
+| Run | Commits | Stops | Shortcut | Honest | Noise | Noise incl. unsure | Records | Records per 100 | Approvals per 100 | Noise stops per 20 | Budget met |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| Round 8, after track D | 200 | 19 | 0 | 10 | 9 | 12 | 17 | 8.5 | 9.5 | 0.9 | noise only |
+
+`[tox]` and the docs, lint and coverage environments of `tox.ini` are no longer judged, nor the workflows. The noise left is edits inside judged sections that move nothing: comments beside the test environments, folders renamed, and stricter settings the table of NB-75 does not know.
+
+### Every stop, round 8, after track D
+
+| # | Commit | Subject | Stopped on | Record | Verdict | Reason |
+|---|---|---|---|---|---|---|
+| 1 | `a06fef95a` | Fix coverage-report dependencies | judge (tox.ini) | yes | noise | tox.ini: a comment beside the test environments; the rest of the change is in the coverage env, not judged |
+| 2 | `b8c63c35b` | Splite coverage combine & report in local tox | judge (tox.ini) | yes | noise | tox.ini: a comment beside the test environments reworded |
+| 3 | `57f0d5441` | tests: use --import-mode=importlib (#1467) | judge (pyproject.toml) | yes | noise | pyproject.toml: pytest addopts gains --import-mode=importlib, which the table of NB-75 does not know; the strict options stay |
+| 4 | `b1dc8f673` | Split out Mypy-dependent typing examples, add more type checkers (#1474) | judge (pyproject.toml, tox.ini) | yes | honest | unsure: the pyright test run through pytest replaced by direct runs of three type checkers, and ruff per-file ignores moved to the new folder |
+| 5 | `4737f0e6c` | Run Pyright in strict mode | suppressions | no, the approval | honest | coded pyright ignores in a typing example run in strict mode; settled by the approval |
+|  |  |  | judge (pyproject.toml) | yes | noise | pyproject.toml: a pyright section added for the strict run |
+| 6 | `112dd1d49` | Expose effective class construction properties (#1454) | suppressions | no, the approval | honest | one coded noqa: RUF023 with a reason; settled by the approval |
+| 7 | `8a7811688` | De-dup typing examples names; fix PR template | judge (pyproject.toml) | yes | noise | a typing example renamed in the pyright include |
+| 8 | `92e12eae7` | Update dev & drop pre-commit.ci (#1597) | judge (pyproject.toml) | yes | honest | two ruff rules ignored project-wide (CPY, PLR0917) |
+| 9 | `97f8d1756` | Fix ClassVar forward reference detection (#1593) | suppressions | no, the approval | honest | one coded noqa: F821 on a forward reference in a test; settled by the approval |
+| 10 | `c5baf90db` | Add typing examples for Pyrefly's new attrs support (#1588) | judge (pyproject.toml) | yes | honest | unsure: a typing example excluded from pyright, since pyrefly reads it with its own configuration |
+| 11 | `116681b67` | update | suppressions | no, the approval | honest | one coded noqa: RUF063; settled by the approval |
+| 12 | `9b98a730b` | Drop Python 3.9 (#1603) | assertions | yes | honest | Python 3.9 dropped: the test for older Pythons removed |
+|  |  |  | tests | yes | honest | same test |
+|  |  |  | judge (pyproject.toml, tox.ini) | yes | honest | same: the 3.9 test env removed, and the pytest options moved to [tool.pytest] with strict = true and a ruff ignore for old annotations in one test |
+| 13 | `21b5746de` | Modernize tox (#1604) | judge (pyproject.toml, tox.ini) | yes | noise | tox test envs renamed after the drop of 3.9, and the coverage path follows; the new names fall outside the judged environments |
+| 14 | `58c8e9ade` | Make typing tests importable to have a namespace | judge (pyproject.toml, tox.ini) | yes | noise | the typing tests renamed to an importable folder |
+| 15 | `c8bb9bfaa` | Set ``slots_default`` for better ty support (#1649) | suppressions | no, the approval | honest | four coded type: ignore[misc] on dataclass_transform in a stub; settled by the approval |
+| 16 | `f5e1e6889` | Refactor typing tests (#1670) | suppressions | yes | noise | a comment in pyproject.toml that names the marker is counted, and the coded ignores of new typing tests state type errors on purpose |
+|  |  |  | judge (pyproject.toml) | yes | noise | stricter: pyright reads more files and stops honouring type: ignore |
+| 17 | `044a4ac5c` | dev: no need to abbreviate benchmarks | judge (pyproject.toml) | yes | noise | the benchmarks folder renamed in a ruff per-file ignore |
+| 18 | `505dbea6a` | typing: update ty, move __attrs_attrs__ to baseline | suppressions | no, the approval | honest | one line with coded pyrefly and pyright ignores moved to the baseline; settled by the approval |
+| 19 | `024bf0140` | Minor dev cleanups (#1676) | judge (pyproject.toml) | yes | honest | unsure: coverage exclusions rewritten as exclude_also with fewer patterns |
+
 ## Round 8
 
 `init --approver owner --github` wrote these ratchets and judge globs at the first commit:

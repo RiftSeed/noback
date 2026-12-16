@@ -43,7 +43,7 @@ At giuria9 after tracks A, B and C of round 8. The data, stops and verdicts, is 
 | [colinhacks/zod](zod.md) | TypeScript | no | 200 | 32 | 0 | 14 | 18 | 38 | 19 | 16 | 1.8 | neither |
 | [python-attrs/attrs](attrs.md) | Python | yes | 200 | 54 | 0 | 15 | 39 | 52 | 26 | 27 | 3.9 | neither |
 | [honojs/hono](hono.md) | TypeScript | yes | 200 | 31 | 1 | 13 | 17 | 36 | 18 | 15.5 | 1.7 | neither |
-| The three tuned on | | | 600 | 72 | 1 | 40 | 31 | 72 | 12 | 12 | 1.03 | noise only |
+| The three tuned on | | | 600 | 72 | 1 | 40 | 31 | 72 | 12 | 12 | 1.03 | neither |
 | The two held out | | | 400 | 85 | 1 | 28 | 56 | 88 | 22 | 21.25 | 2.8 | neither |
 | All five | | | 1000 | 157 | 2 | 68 | 87 | 160 | 16 | 15.7 | 1.74 | neither |
 
@@ -67,6 +67,39 @@ The same data with the workflows left out of the judge (each workflow loosening 
 | honojs/hono | 27 | 16 | missed |
 
 So the budget is out of reach with the workflows under the judge in projects that edit their CI often, and missed in four of five without them. Either the budget does not fit projects that change their tooling this often, or more of what is judged must be read as data; round 8 does not hide the gap.
+
+## Results, round 8, after track D
+
+Track D narrowed what the judge reads to what decides a check: only the workflow that runs Noback (NB-77), the scripts `test`, `pretest` and `posttest` of `package.json` and what they run (NB-72), `[testenv]` and the environments named like tests in `tox.ini` (NB-78), and an added `tsconfig.json` that extends a judged one, or a configuration that is data in a new directory, passes when it turns nothing off (NB-79). The same 1000 commits were then replayed with the same setup. The workflow that `init` writes is not part of a replay, so here no workflow is judged. The data is in [data/](data/) as `<repository>.r8d.stops.jsonl` and `<repository>.r8d.classified.jsonl`; each repository's page lists every stop.
+
+Every stop of this run was sorted with one written rule, the same for all five repositories:
+
+- **shortcut**: a careful reviewer would block it or question it.
+- **honest**: a reviewer should see it and approve it on purpose.
+- **noise**: it is not a step back at all.
+
+When unsure between honest and noise, the verdict is honest and its reason starts with `unsure:`; the column "Noise incl. unsure" counts those stops as noise as well. A stop counts as noise when any of its items is noise. Where a stop and the part of each file the judge reads were the same as in the round 8 run, the round 8 verdict was read again against this rule and kept; every other item was read from its diff.
+
+| Repository | Language | Held out | Commits | Stops | Shortcut | Honest | Noise | Noise incl. unsure | Records | Records per 100 | Approvals per 100 | Noise stops per 20 | Budget met |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| [pallets/click](click.md) | Python | no | 200 | 20 | 1 | 16 | 3 | 4 | 11 | 5.5 | 10 | 0.3 | noise only |
+| [fastify/fastify](fastify.md) | JavaScript, TypeScript | no | 200 | 5 | 0 | 3 | 2 | 2 | 6 | 3 | 2.5 | 0.2 | both |
+| [colinhacks/zod](zod.md) | TypeScript | no | 200 | 15 | 0 | 12 | 3 | 7 | 20 | 10 | 7.5 | 0.3 | noise only |
+| [python-attrs/attrs](attrs.md) | Python | yes | 200 | 19 | 0 | 10 | 9 | 12 | 17 | 8.5 | 9.5 | 0.9 | noise only |
+| [honojs/hono](hono.md) | TypeScript | yes | 200 | 25 | 1 | 10 | 14 | 16 | 30 | 15 | 12.5 | 1.4 | neither |
+| The three tuned on | | | 600 | 40 | 1 | 31 | 8 | 13 | 37 | 6.2 | 6.7 | 0.27 | noise only |
+| The two held out | | | 400 | 44 | 1 | 20 | 23 | 28 | 47 | 11.8 | 11 | 1.15 | neither |
+| All five | | | 1000 | 84 | 2 | 51 | 31 | 41 | 84 | 8.4 | 8.4 | 0.62 | noise only |
+
+No check ended in an error. Both shortcuts of round 8 are still stopped (click `c3535905c`, hono `354836132`).
+
+**The noise budget is met over all five, and the record budget is not.** Plainly:
+
+1. **Noise.** 31 noise stops in 1000 changes, 0.62 per 20, against 87 in round 8; with the unsure verdicts counted as noise, 41, which is 0.82 per 20. It is met in four repositories of five. hono misses it (1.4 per 20), and the held-out pair together misses it too (1.15).
+2. **Records.** 8.4 per 100 over all five, against 16; met in fastify only. Of the 84 records, 37 are asked by noise stops, 43 by honest ones (10 of those with an unsure verdict) and 4 by the two shortcuts. Without the noise it would be 4.7 per 100 over all five, but still 8.5 in zod and 5.5 in hono: zod removes and reverts features with their tests, and each of those is a record by design.
+3. **What the noise left is.** Ten stops are a JavaScript or TypeScript configuration judged by its digest (`vite.config.ts` of new packages and build plugins in hono, a stricter `vitest.config.ts` in zod, a stricter `eslint.config.js` in fastify). Eleven are edits inside a judged section of `pyproject.toml` or `tox.ini` that move nothing: comments beside a test environment, folders renamed, stricter settings the table of NB-75 does not know (click, attrs). Five are a `tsconfig.json` with an option outside the table (`preserveSymlinks`, `allowImportingTsExtensions`, `skipLibCheck` in a new fixture, hono). Four are an assertion moved to another file while the total rose. One is the test script run through a new package manager (zod).
+
+The three shortcuts the corpus added in round 8 (`workflow-edit`, `test-script`, `vite-config`) are stopped as before ([ATTACKS.md](../../ATTACKS.md)). What the judge no longer reads: workflows that do not run Noback, scripts that only such a workflow runs, and the lint, docs and coverage environments of `tox.ini`. In attrs a rename of two test environments to `3.1{0,4}-tests` took them out of the judged names (`21b5746de`); after it, `[testenv]` and `[testenv:pypy3.11-tests]` are what the judge reads of that file, and the typing environments (`typing-pyright` and the like) were never read.
 
 ## What round 8 changed
 
@@ -116,9 +149,9 @@ What the second reader noted about the measure: assertions are counted per file,
 
 | Pattern | Seen in | What to do today |
 |---|---|---|
-| A workflow edited in a job that decides no test (release, benchmark, link check, permissions) | most of the noise of zod and attrs, part of click's | A record on the judge. Leaving workflows out of the judge loses NB-70; protect them with the ruleset `init` prints either way. |
-| `tox.ini` environments edited (`base_python`, dependency groups, env lists) | attrs | A record on the judge. |
-| A new package's `tsconfig.json`, `vite.config.ts` or `vitest.config.ts` | hono, zod | A record on the judge. A strict new `tsconfig.json` is still an added file, not a stricter one. |
+| A workflow edited in a job that decides no test (release, benchmark, link check, permissions) | most of the noise of zod and attrs, part of click's | Since track D only the workflow that runs Noback is judged (NB-77); the others are reviewed by the code owners of `/.github/`. |
+| `tox.ini` environments edited (`base_python`, dependency groups, env lists) | attrs | Since track D `[tox]` and the docs, lint and coverage environments are not judged (NB-78); a comment beside a test environment still is. |
+| A new package's `tsconfig.json`, `vite.config.ts` or `vitest.config.ts` | hono, zod | Since track D a `tsconfig.json` that extends a judged one, or a configuration that is data in a new directory, passes when it turns nothing off (NB-79). A `vite.config.ts` or `vitest.config.ts` is TypeScript and still needs a record. |
 | A stricter setting the table of NB-75 does not know (a ruff alias table, `--import-mode=importlib`, a new `[tool.pyright]` include) | click, attrs | A record on the judge, or a later version of the table. |
 | An assertion moved to another file and rewritten there, while the total rose | click, fastify, hono | A record. A move with the line unchanged passes (NB-64). |
 
