@@ -127,6 +127,22 @@ export function skipBlank(text, at, skip) {
 
 export const isInComment = (text, at) => /\/\/|^[ \t]*\*|^[ \t]*#/.test(text.slice(lineStart(text, at), at));
 
+// NB-204: Round 14, track P. 16 Dec 2026, an evaluator: `it.each([] as number[])` was not read as a table,
+// so a test turned into an empty table still counted once. A cast of TypeScript after the list (`as` or
+// `satisfies` and a type) is passed over up to the `)` of the call.
+function pastCast(text, at) {
+  if (!/^(?:as|satisfies)\b/.test(text.slice(at, at + 9))) return at;
+  for (let i = at, depth = 0; i < text.length; i += 1) {
+    const c = text[i];
+    if (c === '(' || c === '[' || c === '{' || c === '<') depth += 1;
+    else if ((c === ']' || c === '}' || c === '>') && depth > 0) depth -= 1;
+    else if (c === ')' && depth === 0) return i;
+    else if (c === ')') depth -= 1;
+    else if (c === ';' || (c === '\n' && depth === 0)) return at;
+  }
+  return at;
+}
+
 // `it.each([...])(name, body)` or `it.each\`...\`(name, body)`: rows, and the span up to the close of the body call.
 function jsTable(text, match) {
   if (isInComment(text, match.index)) return null;
@@ -144,7 +160,7 @@ function jsTable(text, match) {
     if (text[first] !== '[') return null;
     const table = elementsOf(text, first, skipJs);
     if (table === null) return null;
-    const shut = skipBlank(text, table.close + 1, skipJs);
+    const shut = pastCast(text, skipBlank(text, table.close + 1, skipJs));
     if (text[shut] !== ')') return null;
     rows = table.rows;
     after = shut + 1;

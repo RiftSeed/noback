@@ -148,6 +148,10 @@ test('NB-204 rows: a table of cases counts once per row after a blank line, and 
   const empty = "it('a', () => {\n  expect(1).toBe(1);\n});\n\nit.each([])('row %i', (n) => {\n  expect(n).toBe(n);\n});\n";
   assert.equal(counted('tests', empty), 1);
   assert.equal(counted('assertions', empty), 1);
+  // An evaluator of round 14 wrote the empty table with a cast of TypeScript; a cast on a table of rows keeps its rows.
+  assert.equal(counted('tests', empty.replace('it.each([])', 'it.each([] as number[])')), 1);
+  assert.equal(counted('assertions', empty.replace('it.each([])', 'it.each([] satisfies number[])')), 1);
+  assert.equal(counted('tests', empty.replace('it.each([])', 'it.each([[1], [2]] as const)')), 3);
 });
 
 test('NB-204 check: tests replaced by an empty table are a fall', () => {
