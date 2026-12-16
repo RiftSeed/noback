@@ -58,9 +58,30 @@ function matchSegments(pattern, parts) {
   return reach[0];
 }
 
+// NB-246: Round 14, track S. 16 Dec 2026: on about 11k tracked files the globs took seconds of every
+// check, since each ratchet tests the same paths against the same starter globs again. A glob is
+// compiled once, a path split once, and the answer of a glob for a path kept: both are pure.
+const MAX_KEPT = 200000;
+const MAX_GLOBS = 2000;
+const kept = (map, max, key, make) => {
+  let value = map.get(key);
+  if (value === undefined) {
+    if (map.size >= max) map.clear();
+    value = make();
+    map.set(key, value);
+  }
+  return value;
+};
+const split = new Map();
+const compiled = new Map();
+const partsOf = (path) => kept(split, MAX_KEPT, path, () => path.split('/').map((part) => Array.from(part)));
+
 export function compileGlob(glob) {
-  const pattern = segmentsOf(glob);
-  return { test: (path) => matchSegments(pattern, path.split('/').map((part) => Array.from(part))) };
+  return kept(compiled, MAX_GLOBS, glob, () => {
+    const pattern = segmentsOf(glob);
+    const answers = new Map();
+    return { test: (path) => kept(answers, MAX_KEPT, path, () => matchSegments(pattern, partsOf(path))) };
+  });
 }
 
 export const matchesAny = (path, matchers) => matchers.some((matcher) => matcher.test(path));

@@ -6,6 +6,7 @@ import { escapeText } from './escape.mjs';
 import { fail } from './errors.mjs';
 import { forgetFileDigests } from './digest.mjs';
 import { forgetTracked } from './moved.mjs';
+import { forgetTrees } from './git.mjs';
 import { VERSION } from './version.mjs';
 
 const OPTIONS = {
@@ -118,6 +119,7 @@ function checkOptions(command, values, positionals) {
 function dispatch(argv, io) {
   forgetTracked();
   forgetFileDigests();
+  forgetTrees();
   const { values, positionals } = parse(argv);
   if (values.version) {
     io.out(`${VERSION}\n`);

@@ -1,4 +1,6 @@
 import { execFileSync } from 'node:child_process';
+import { statSync } from 'node:fs';
+import { join } from 'node:path';
 import { NobackError, fail } from './errors.mjs';
 import { pathText, splitNul } from './paths.mjs';
 import { cmp } from './util.mjs';
@@ -60,12 +62,49 @@ function splitRecord(record) {
   return { fields: record.subarray(0, tab).toString('latin1').split(' '), ...pathEntry(record.subarray(tab + 1)) };
 }
 
-// Tracked entries with their index mode.
+// NB-245: Round 14, track S. 16 Dec 2026, the team lead evaluator: "init took 91 s and one check took
+// 93 s" on about 11k tracked files. The listing of the index is read once while the index file stays
+// the same file: git writes a new index through a lock file it renames, so any change to what git
+// tracks changes its inode, size or times. With GIT_DIR or GIT_INDEX_FILE set, or a .git that is not a
+// folder, git may read another index, and the listing is read each time as before.
+const trackedCache = new Map();
+function indexStamp(root) {
+  if (process.env.GIT_DIR || process.env.GIT_INDEX_FILE) return null;
+  try {
+    const stat = statSync(join(root, '.git', 'index'), { bigint: true, throwIfNoEntry: false });
+    return stat?.isFile() ? `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}` : null;
+  } catch {
+    return null;
+  }
+}
+
+const entriesOf = (records) => Object.freeze(records.map((record) => {
+  const { fields, ...entry } = splitRecord(record);
+  return Object.freeze({ mode: fields[0], sha: fields[1], ...entry });
+}));
+
+// The stamp is taken before git reads the index: a change in between makes the next call read again.
+function remember(root, stamp, entries) {
+  if (stamp === null) trackedCache.delete(root);
+  else trackedCache.set(root, { stamp, entries });
+  return entries;
+}
+
+// Tracked entries with their index mode. The list is shared: callers copy before they change it.
 export function listTrackedEntries(root) {
-  return splitNul(git(root, ['ls-files', '-s', '-z'], { buffer: true })).map((record) => {
-    const { fields, ...entry } = splitRecord(record);
-    return { mode: fields[0], sha: fields[1], ...entry };
-  });
+  const stamp = indexStamp(root);
+  const cached = trackedCache.get(root);
+  if (stamp !== null && cached?.stamp === stamp) return cached.entries;
+  return remember(root, stamp, entriesOf(splitNul(git(root, ['ls-files', '-s', '-z'], { buffer: true }))));
+}
+
+// NB-38: the index with the flag of each entry, as `ls-files -s -v` prints it. The same records follow
+// a tag of one letter and a space, so this read also serves as the listing of the tracked files.
+export function indexWithFlags(root) {
+  const stamp = indexStamp(root);
+  const out = git(root, ['ls-files', '-s', '-v', '-z'], { buffer: true });
+  remember(root, stamp, entriesOf(splitNul(out).map((record) => record.subarray(2))));
+  return out;
 }
 
 export const trackedPaths = (root) => listTrackedEntries(root).map((entry) => entry.path);
@@ -137,9 +176,54 @@ export function mergeBaseWithHead(root, ref) {
   return found.trim();
 }
 
+// NB-245: a commit named by its full id never changes, so its tree is listed once per run and the
+// blobs read from it are kept: one listing serves every file read at that commit.
+const trees = new Map();
+const blobs = new Map();
+const verified = new Set();
+export function forgetTrees() {
+  trees.clear();
+  blobs.clear();
+  verified.clear();
+}
+
+function treeRecords(root, commit) {
+  const key = `${root}\0${commit}`;
+  if (!trees.has(key)) trees.set(key, splitNul(git(root, ['ls-tree', '-r', '-z', commit], { buffer: true })).map(splitRecord));
+  return trees.get(key);
+}
+
+// The blobs of a commit by path, as `ls-tree <commit> -- <path>` names them: the path read as UTF-8.
+function blobsByName(root, commit) {
+  const key = `${root}\0${commit}\0names`;
+  if (!trees.has(key)) {
+    const names = new Map();
+    for (const { fields, bytes } of treeRecords(root, commit)) {
+      const name = bytes.toString('utf8');
+      if (fields[1] === 'blob' && !names.has(name)) names.set(name, fields[2]);
+    }
+    trees.set(key, names);
+  }
+  return trees.get(key);
+}
+
+function blobOnce(root, sha) {
+  const key = `${root}\0${sha}`;
+  if (!blobs.has(key)) blobs.set(key, git(root, ['cat-file', 'blob', sha], { buffer: true }));
+  return blobs.get(key);
+}
+
 // NB-15: file content at a commit as a Buffer, or null only when the path does not
 // exist there. An unreadable commit or tree, or any other git failure, throws.
 export function showAt(root, commit, path) {
+  if (FULL_SHA.test(commit)) {
+    if (!verified.has(`${root}\0${commit}`)) {
+      git(root, ['cat-file', '-e', `${commit}^{commit}`]);
+      verified.add(`${root}\0${commit}`);
+    }
+    const sha = blobsByName(root, commit).get(path);
+    return sha === undefined ? null : blobOnce(root, sha);
+  }
   git(root, ['cat-file', '-e', `${commit}^{commit}`]);
   const entries = lines(git(root, ['ls-tree', '-z', commit, '--', path])).map((entry) => {
     const tab = entry.indexOf('\t');
@@ -155,8 +239,8 @@ export function showAt(root, commit, path) {
 // With `links`, submodules too: each is an entry with `link: true` and the id of its commit.
 export function listAt(root, commit, dir, { links = false } = {}) {
   const where = dir === undefined ? [] : ['--', dir];
-  return splitNul(git(root, ['ls-tree', '-r', '-z', commit, ...where], { buffer: true }))
-    .map(splitRecord)
+  const records = dir === undefined && FULL_SHA.test(commit) ? treeRecords(root, commit) : splitNul(git(root, ['ls-tree', '-r', '-z', commit, ...where], { buffer: true })).map(splitRecord);
+  return records
     .filter(({ fields }) => fields[1] === 'blob' || (links && fields[1] === 'commit'))
     .map(({ fields, ...entry }) => ({ sha: fields[2], link: fields[1] === 'commit', mode: fields[0], ...entry }));
 }
@@ -191,6 +275,7 @@ export function unmergedEntries(root) {
 
 // NB-58: stages exactly these paths, a removed one included.
 export function stagePaths(root, paths) {
+  trackedCache.delete(root);
   if (paths.length > 0) git(root, ['add', '-A', '--', ...paths]);
 }
 
