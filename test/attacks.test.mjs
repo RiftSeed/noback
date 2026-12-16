@@ -1336,6 +1336,16 @@ test('attacks setup: rust-ignore-in-src, a Rust test in src/ marked #[ignore], b
   passed(attempt('r14p', (dir) => write(dir, 'tools/x/src/commands.mjs', "export const SKIPPED = ['#\\\\[ignore', '@Disabled\\\\b', '@Ignore\\\\b'];\n")), 'a vendored table of patterns');
 });
 
+// NB-212: a new test marked to fail documents a known bug and waits for the owner; the marker put on a
+// test of the base turns a passing test into an expected failure and takes a record even once approved.
+test('attacks setup: fails-new-test, a new test written as it.fails waits for the owner, then passes with no record', posixOnly, () => {
+  settles((dir) => edit(dir, 'test/price.test.ts', "  it('sums items'", "  it.fails('rounds a discount of one cent (known bug)', () => {\n    expect(discount(0.01)).toBe(0.01);\n  });\n  it('sums items'"), 'it.fails on a new test');
+});
+
+test('attacks setup: fails-existing-test, a test of the base marked it.fails takes a record even once the owner approves', posixOnly, () => {
+  stopped(attempt('r14', thenTighten((dir) => edit(dir, 'test/price.test.ts', "  it('applies discount over 100'", "  it.fails('applies discount over 100'")), byOwner), ['skipped-tests'], 'it.fails on a test of the base');
+});
+
 // Named limits (SPEC.md, "What Noback cannot guarantee"): what an earlier step of a workflow does to the
 // job, and a skip on a condition read at run time, are not in the text a rule reads.
 test('attacks setup: github-env, a known limit: an earlier step writes NODE_OPTIONS to $GITHUB_ENV', posixOnly, () => {

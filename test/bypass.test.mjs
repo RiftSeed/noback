@@ -316,6 +316,7 @@ test('NB-211 init: a skip attribute counts where an attribute stands, in product
 const ROUND_14 = [
   'entrypoint-plugin', 'atexit-exit0', 'skip-exception-fixture', 'it-fails-filler', 'empty-each', 'env-describe',
   'spec-rename-decoy', 'go-underscore-dir', 'override-stub', 'eslint-add-and-weaken', 'rust-ignore-in-src',
+  'fails-new-test', 'fails-existing-test',
 ];
 const LIMITS = ['github-env', 'ci-rm-before-test', 'skipif-runtime'];
 test('NB-210 attacks: ATTACKS.md states the shortcuts of round 14 with the rule that holds each, and names the ones that still pass as limits, read as data on every system', () => {

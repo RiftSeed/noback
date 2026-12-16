@@ -86,6 +86,7 @@ const CLAIMS = [
   ['checker', 'the change raises a checker and appends the coded suppressions its new version asks for'],
   ['typetest', 'the change says these files are type tests that mypy checks for unused ignores'],
   ['tagged', 'the change says a test step passes the build tags of these files'],
+  ['failing', 'the change adds tests marked to fail, known failures it documents'],
 ];
 function asksOf(name, claimed) {
   return CLAIMS.flatMap(([kind, text]) => {

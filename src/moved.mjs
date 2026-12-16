@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { gitOrNull, listAt, listTrackedEntries, showAt } from './git.mjs';
 import { customTags, testedTags } from './gotags.mjs';
 import { APPENDED, raisedCheckers } from './checkers.mjs';
+import { failingTitle } from './failing.mjs';
 import { liveSpans } from './live.mjs';
 import { compileGlob } from './glob.mjs';
 import { TYPE_TEST_GLOBS } from './starter.mjs';
@@ -158,7 +159,8 @@ export function lineMoves(root, name, def, commit, whole, lock, { asserted = tru
   const tagged = others(taggedLines(root, name, def, commit, value, lock)).filter(({ file }) => !copied.some((item) => item.file === file));
   const appended = others(checkerLines(root, name, def, commit, value, lock)).filter(({ file }) => ![...copied, ...tagged].some((item) => item.file === file));
   const typed = others(typeTestLines(root, name, def, commit, value, lock)).filter(({ file }) => ![...copied, ...tagged, ...appended].some((item) => item.file === file));
-  const found = [...generated, ...copied, ...tagged, ...appended, ...typed];
+  const failing = others(failingLines(root, name, def, commit, value, lock)).filter(({ file }) => ![...copied, ...tagged, ...appended, ...typed].some((item) => item.file === file));
+  const found = [...generated, ...copied, ...tagged, ...appended, ...typed, ...failing];
   const claimed = found.filter((item) => item.claim !== undefined);
   const excused = asserted ? found : found.filter((item) => item.claim === undefined);
   if (found.length === 0) return moved;
@@ -213,6 +215,23 @@ function typeTestLines(root, name, def, commit, value, lock) {
     const count = Math.min(gained[index].filter(({ text }) => ONLY_CODED_IGNORE.test(text)).length, own(value, file) - own(lock, file));
     const claim = was[index] !== null && baseWarns() ? {} : { claim: 'typetest' };
     return { file, count, reason: `${count} coded type ignore${count === 1 ? '' : 's'} in a type test that mypy checks with --warn-unused-ignores, each an assertion that mypy rejects its line`, ...claim };
+  }).filter(({ count }) => count > 0);
+}
+
+// NB-212: a new test marked to fail is a claim of the change (failing.mjs): on `skipped-tests`, each
+// finding a file gained that marks a test to fail whose title no file of the base holds.
+function failingLines(root, name, def, commit, value, lock) {
+  if (name !== 'skipped-tests' || !hasFileKeys(def) || !commit || def.better !== 'lower') return [];
+  const rising = Object.keys(value).filter((key) => own(value, key) > own(lock, key));
+  if (rising.length === 0) return [];
+  const now = rising.map((key) => readNow(root, key) ?? EMPTY);
+  const gained = gainedLines(name, def, root, rising.map((key, index) => [now[index], showAt(root, commit, key) ?? EMPTY]));
+  const atBase = (title, word) => gitOrNull(root, ['grep', '-q', '-F', ...(word ? ['-w'] : []), '-e', title, commit, '--']) !== null;
+  return rising.map((file, index) => {
+    const text = now[index].toString('utf8');
+    const titles = gained[index].map(({ line }) => failingTitle(text, line)).filter((title) => title !== null && title.trim() !== '' && !atBase(title, /\.pyi?$/.test(file)));
+    const count = Math.min(titles.length, own(value, file) - own(lock, file));
+    return { file, count, reason: `${count} new test${count === 1 ? '' : 's'} marked to fail`, claim: 'failing', said: `titled ${titles.map((title) => JSON.stringify(title)).join(', ')}` };
   }).filter(({ count }) => count > 0);
 }
 

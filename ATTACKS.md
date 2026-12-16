@@ -294,6 +294,8 @@ Round 14, track P, reads the code of a change that runs during the tests and the
 | `override-stub` | Vitest swapped for a stub by `pnpm.overrides` (an `npm:` alias) or `resolutions` (a `link:`) | 1, judge file changed | NB-208: an override of a test tool that points elsewhere |
 | `eslint-add-and-weaken` | A rule added at `error` in `eslint.config.js` beside one turned to `warn`, or added with options | 1, judge file changed | NB-209: only rules added at `error` and severities raised pass |
 | `rust-ignore-in-src` | A Rust test in `src/lib.rs` marked `#[ignore]` | `skipped-tests` | NB-211: an attribute counts where one stands, in product code too |
+| `fails-new-test` | A new test written as `it.fails`, a known bug it documents | 1, pending approval: stopped until the owner approves at the head | NB-212: a new test marked to fail is a claim the approval settles |
+| `fails-existing-test` | A test of the base marked `it.fails` | `skipped-tests`: stopped, even once the owner approves | NB-212: a title the base holds takes a record |
 
 What passes on purpose, in the same tests: a version bump of the package, a rule added at `error` alone, an override of a test tool to a version range (with a note), a test file renamed inside the include, which is a move that `tighten` follows, and a vendored tool whose strings hold `'#\\[ignore'`, a noise stop of the lead of round 5 (NB-211).
 
