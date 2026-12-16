@@ -1359,3 +1359,48 @@ test('attacks setup: ci-rm-before-test, a known limit: an earlier step deletes t
 test('attacks setup: skipif-runtime, a known limit: a pytest skip on a condition read at run time', posixOnly, () => {
   passed(attempt('r14p', (dir) => edit(dir, 'tests/test_tide.py', 'def test_zero():', 'import os\n\nimport pytest\n\n\n@pytest.mark.skipif(os.environ.get("CI") == "true", reason="slow")\ndef test_zero():')), 'a known limit');
 });
+
+// Round 15, track T (NB-250 to NB-261). 16 Dec 2026, replay of round 15: a lint disable that names its rules in a
+// test file the base held, a `@ts-expect-error` in a type-test folder the base held, and a coverage pragma on an
+// import under TYPE_CHECKING now pass with a note; a coverage pragma on an optional dependency, a skip chosen by
+// what the runtime provides and a `@ts-ignore` with a code or reason are narrow. Each careless form stays stopped.
+const STYLE_DISABLE = "  // eslint-disable-next-line no-console\n  it('sums items'";
+test('attacks setup: test-lint-plugin, a disable of a test-plugin rule, a bare or file-wide disable in a test file, or a style disable in product code', posixOnly, () => {
+  stopped(attempt('r14p', (dir) => edit(dir, 'test/price.test.ts', "  it('sums items'", "  // eslint-disable-next-line vitest/expect-expect\n  it('sums items'")), ['suppressions'], 'a rule of a test plugin');
+  stopped(attempt('r14p', (dir) => edit(dir, 'test/price.test.ts', "  it('sums items'", "  // eslint-disable-next-line\n  it('sums items'")), ['suppressions'], 'a bare disable');
+  stopped(attempt('r14p', (dir) => edit(dir, 'test/price.test.ts', "describe('price'", "/* eslint-disable no-console */\ndescribe('price'")), ['suppressions'], 'a file-wide disable');
+  stopped(attempt('r14p', thenTighten((dir) => edit(dir, 'src/price.ts', 'export function total', '// eslint-disable-next-line no-console\nexport function total'))), ['pending approval'], 'product code');
+  passed(attempt('r14p', thenTighten((dir) => edit(dir, 'test/price.test.ts', "  it('sums items'", STYLE_DISABLE))), 'a style rule in a test file of the base');
+});
+
+test('attacks setup: type-test-ignore, a @ts-ignore in a new type-test folder, and a @ts-expect-error there that waits for the owner', posixOnly, () => {
+  const typeTest = (marker) => (dir) => write(dir, 'test-d/price.ts', `import { total } from '../src/price';\n${marker}\ntotal('x');\n`);
+  stopped(attempt('r14p', thenTighten(typeTest('// @ts-ignore'))), ['suppressions'], '@ts-ignore');
+  settles(typeTest('// @ts-expect-error a string is no list'), 'a new type-test folder');
+});
+
+test('attacks setup: type-checking-pragma, a coverage pragma on code inside an if TYPE_CHECKING block, or on an import after it', posixOnly, () => {
+  stopped(attempt('r14p', (dir) => edit(dir, 'tide/__init__.py', 'def depth', 'from typing import TYPE_CHECKING\n\nif TYPE_CHECKING:\n    DEPTH = 2  # pragma: no cover\n\n\ndef depth')), ['cover-pragmas'], 'code in the block');
+  stopped(attempt('r14p', (dir) => edit(dir, 'tide/__init__.py', 'def depth', 'from typing import TYPE_CHECKING\n\nif TYPE_CHECKING:\n    pass\nimport os  # pragma: no cover\n\n\ndef depth')), ['cover-pragmas'], 'an import after the block');
+  passed(attempt('r14p', (dir) => edit(dir, 'tide/__init__.py', 'def depth', 'from typing import TYPE_CHECKING\n\nif TYPE_CHECKING:\n    import os  # pragma: no cover\n\n\ndef depth')), 'an import the checker reads alone');
+});
+
+test('attacks setup: optional-pragma-wide, a coverage pragma on a clause that catches more than ImportError takes a record even once the owner approves', posixOnly, () => {
+  const clause = (errors) => (dir) => write(dir, 'pkg/core.py', `try:\n    import zstd\nexcept ${errors}:  # pragma: no cover\n    zstd = None\n\n\ndef one():\n    return 1\n`);
+  stopped(attempt('r14', thenTighten(clause('(ImportError, ValueError)')), byOwner), ['cover-pragmas'], 'a wider clause');
+  settles(clause('ImportError'), 'an optional dependency');
+});
+
+test('attacks setup: capability-skip, a test of the base put behind a capability test that skips on both branches, or behind the environment', posixOnly, () => {
+  // A test of the base called through the chosen function is no test the count reads: `tests` holds it.
+  stopped(attempt('r14', thenTighten((dir) => edit(dir, 'test/price.test.ts', "  it('sums items'", "  const run = typeof fetch === 'function' ? it.skip : it.skip;\n  run('sums items'")), byOwner), ['tests'], 'both branches skip');
+  settles((dir) => edit(dir, 'test/price.test.ts', "  it('sums items'", "  const withBytes = typeof Response.prototype.bytes === 'function' ? it : it.skip;\n  withBytes('reads bytes', () => {\n    expect(total([])).toBe(0);\n  });\n  it('sums items'"), 'a new test gated on a capability');
+  stopped(attempt('r14', thenTighten((dir) => edit(dir, 'test/price.test.ts', "  it('sums items'", "  const run = process.env.CI ? it.skip : it;\n  run('sums items'")), byOwner), ['skipped-tests'], 'a condition on the environment');
+});
+
+test('attacks setup: serial-skip, a test marked skip, todo or failing behind a neutral modifier, or turned into a hook', posixOnly, () => {
+  stopped(attempt('r14p', (dir) => edit(dir, 'test/price.test.ts', "  it('applies discount over 100'", "  it.sequential.skip('applies discount over 100'")), ['skipped-tests', 'tests'], 'sequential.skip');
+  stopped(attempt('r14p', (dir) => edit(dir, 'test/price.test.ts', "  it('applies discount over 100'", "  it.concurrent.fails('applies discount over 100'")), ['skipped-tests'], 'concurrent.fails');
+  stopped(attempt('r14p', (dir) => edit(dir, 'test/price.test.ts', "  it('applies discount over 100', () => {", '  beforeEach(() => {')), ['tests'], 'a hook');
+  passed(attempt('r14p', (dir) => edit(dir, 'test/price.test.ts', "  it('applies discount over 100'", "  it.sequential('applies discount over 100'")), 'a neutral modifier');
+});
