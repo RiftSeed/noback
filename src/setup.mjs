@@ -40,9 +40,14 @@ export const GUARD_FILE = '.claude/hooks/noback-guard.mjs';
 const GUARD_OWNED = ['/.claude/', '.claude/settings.json'];
 const ownedOf = (guard) => (guard ? [...OWNED, GUARD_OWNED] : OWNED);
 
-// NB-70: with --github every workflow is under the judge. On pull_request GitHub runs the copy of the
-// workflow that the pull request holds, so an edit of it waits for a record like an edit of the rules.
-export const WORKFLOWS_GLOB = '.github/workflows/**';
+// NB-70, NB-77: with --github the workflow that runs Noback is under the judge: on pull_request GitHub
+// runs the copy of the workflow that the pull request holds, so an edit of it waits for a record like
+// an edit of the rules. 16 Dec 2026, replay of round 8: with every workflow judged, release, benchmark
+// and docs workflows were most of the noise stops. The other workflows decide no step of the check;
+// CODEOWNERS gives /.github/ an owner, and the ruleset printed by init runs the default branch's copy.
+export const WORKFLOW_PATH = /^\.github\/workflows\/[^/]+\.ya?ml$/;
+const RUNS_NOBACK = /uses:\s*['"]?RiftSeed\/noback[@/]|\bnoback(?:\.mjs)?\s+check\b/i;
+export const runsNoback = (text) => RUNS_NOBACK.test(text);
 
 // A judge glob as a CODEOWNERS pattern: `**/x` matches x at any depth there too; anything else from the root.
 const judgeLine = (glob) => (glob.startsWith('**/') ? glob.slice(3) : `/${glob}`);

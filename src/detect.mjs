@@ -7,6 +7,7 @@
 import { readFileSync } from 'node:fs';
 import { extname, join } from 'node:path';
 import { compileGlob, matchesAny } from './glob.mjs';
+import { runsNoback, WORKFLOW_PATH } from './setup.mjs';
 import { sortedUnique } from './util.mjs';
 
 const VENDORED = ['**/node_modules/**', '**/vendor/**', '**/third_party/**'].map(compileGlob);
@@ -37,6 +38,10 @@ const PYTHON_INI = [
   ['pytest', /^\[(?:tool:)?pytest\]/m, '[pytest]'], ['flake8', /^\[flake8\]/m, '[flake8]'],
   ['mypy', /^\[mypy\b/m, '[mypy]'], ['coverage.py', /^\[coverage:/m, '[coverage:*]'],
 ];
+// NB-78: 16 Dec 2026, replay of round 8: in one Python project most stops were edits of [tox] (the list
+// of environments) and of the docs, lint and coverage environments of tox.ini, none of them a test run.
+const TOX_TEST_ENVS = ['[testenv]', '[testenv:py*]', '[testenv:pytest*]', '[testenv:test*]', '[testenv:unit*]'];
+const TOX_TEST_ENV = /^\[testenv(?::(?:py|test|unit)[^\]]*)?\][ \t]*$/m;
 // `judged`: the sections written in the judge (NB-60), every tool's, so that one added later counts.
 const MIXED = [
   {
@@ -48,10 +53,11 @@ const MIXED = [
   },
   { names: ['setup.cfg'], judged: ['coverage:', 'flake8', 'mypy', 'pytest', 'tool:pytest'], sections: PYTHON_INI },
   // NB-72: the environments of tox run the tests: `commands = pytest || true` decides as much as pytest.ini.
+  // NB-78: only the base environment, which the others inherit from, and those named like tests.
   {
     names: ['tox.ini'],
-    judged: ['coverage:', 'flake8', 'mypy', 'pytest', 'testenv', 'tool:pytest', 'tox'],
-    sections: [...PYTHON_INI, ['tox', /^\[(?:testenv\b|tox\])/m, '[tox] and [testenv]']],
+    judged: ['coverage:', 'flake8', 'mypy', 'pytest', 'tool:pytest', ...TOX_TEST_ENVS],
+    sections: [...PYTHON_INI, ['tox', TOX_TEST_ENV, '[testenv]']],
   },
   {
     names: ['package.json'],
@@ -121,13 +127,33 @@ function namedTools(root, tracked, own, dependencies) {
 
 // NB-72: 15 Dec 2026, second round of the evaluators: `"test": "vitest run --passWithNoTests || true"`
 // in package.json passed. The scripts that run the tests are judged as sections of package.json:
-// `test`, the scripts named like it, the scripts a workflow runs, and the scripts those run in turn.
-const TEST_SCRIPT = /^(?:pre|post)?test(?:[:._-]|$)/;
+// `test`, `pretest`, `posttest`, the scripts the workflow of Noback runs, and the scripts those run in
+// turn. 16 Dec 2026, replay of round 8: judging every script named like a test and every script any
+// workflow runs caught format, lint and build scripts that decide no test.
+const ENTRY_SCRIPTS = ['test', 'pretest', 'posttest'];
 const RUNS_SCRIPT = /\bnpm\s+(?:run(?:-script)?\s+([\w:.-]+)|(test|t)\b)|\b(?:pnpm|yarn|bun)\s+(?:run\s+)?([\w:.-]+)/g;
-const WORKFLOW = /^\.github\/workflows\/[^/]+\.ya?ml$/;
+// npm-run-all and its short forms take script names, a * standing for any text but ":", ** for any.
+const RUN_ALL = /\b(?:run-s|run-p|npm-run-all)\b((?:[ \t]+[^\s&|;]+)*)/g;
 const SCRIPT_NAME = /^[A-Za-z0-9_.:-]+$/;
 
-const scriptsRun = (text) => [...text.matchAll(RUNS_SCRIPT)].map((found) => (found[2] === undefined ? found[1] ?? found[3] : 'test'));
+function runAllNames(args, names) {
+  const words = args.trim().split(/\s+/).map((word) => word.replace(/^['"]|['"]$/g, '')).filter((word) => word !== '' && !word.startsWith('-'));
+  return words.flatMap((word) => {
+    if (!word.includes('*')) return [word];
+    const pattern = new RegExp(`^${word.split(/(\*\*|\*)/).map((part) => (part === '**' ? '.*' : part === '*' ? '[^:]*' : part.replace(/[.+?^${}()|[\]\\]/g, '\\$&'))).join('')}$`);
+    return names.filter((name) => pattern.test(name));
+  });
+}
+
+const scriptsRun = (text, names) => [
+  ...[...text.matchAll(RUNS_SCRIPT)].map((found) => (found[2] === undefined ? found[1] ?? found[3] : 'test')),
+  ...[...text.matchAll(RUN_ALL)].flatMap((found) => runAllNames(found[1], names)),
+];
+
+// NB-77: the tracked workflows that run Noback, found by text: the action, or `noback check`.
+export function nobackWorkflows(root, tracked) {
+  return tracked.filter((path) => WORKFLOW_PATH.test(path) && runsNoback(readText(root, path) ?? ''));
+}
 
 function testScripts(root, path, own) {
   let manifest;
@@ -138,11 +164,11 @@ function testScripts(root, path, own) {
   }
   const scripts = manifest !== null && typeof manifest === 'object' && manifest.scripts !== null && typeof manifest.scripts === 'object' && !Array.isArray(manifest.scripts) ? manifest.scripts : {};
   const names = Object.keys(scripts).filter((name) => typeof scripts[name] === 'string' && SCRIPT_NAME.test(name));
-  const workflows = own.filter((file) => WORKFLOW.test(file)).map((file) => readText(root, file) ?? '').join('\n');
-  const taken = new Set([...names.filter((name) => TEST_SCRIPT.test(name)), ...scriptsRun(workflows).filter((name) => names.includes(name))]);
+  const workflows = nobackWorkflows(root, own).map((file) => readText(root, file) ?? '').join('\n');
+  const taken = new Set([...ENTRY_SCRIPTS, ...scriptsRun(workflows, names)].filter((name) => names.includes(name)));
   const queue = [...taken];
   while (queue.length > 0) {
-    for (const name of scriptsRun(scripts[queue.pop()])) {
+    for (const name of scriptsRun(scripts[queue.pop()], names)) {
       if (!names.includes(name) || taken.has(name)) continue;
       taken.add(name);
       queue.push(name);

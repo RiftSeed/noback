@@ -3,7 +3,7 @@ import { join, posix } from 'node:path';
 import { approversAt } from './approvals.mjs';
 import { CONFIG_FILE, DEVIATIONS_DIR, LOCK_FILE, approversPath, emptyLock, judgeGlobs, optionalGlobs, parseConfig, parseLock, sectionsByGlob, signersPath } from './config.mjs';
 import { judgedPart } from './sections.mjs';
-import { stricterNotes } from './stricter.mjs';
+import { addedNotes, stricterNotes } from './stricter.mjs';
 import { storedForm } from './stored.mjs';
 import { loadBaseDeviations, loadWorkingDeviations } from './deviations.mjs';
 import { fail } from './errors.mjs';
@@ -279,9 +279,9 @@ export function judgeChanges(root, base, working) {
   if (required.length > 0) found.push({ key: 'judge', message: `no longer optional in the judge globs: ${required.join(', ')}` });
   if (wholeAgain.length > 0) found.push({ key: 'judge', message: `judged whole again: ${wholeAgain.join(', ')}` });
   for (const { glob, added: names } of moreSections) found.push({ key: 'judge', message: `sections judged in ${glob} from now on: ${names.join(', ')}` });
-  // NB-75, NB-76: a judge file made stricter passes, and says what moved.
-  for (const { path, stricter } of changedJudgeFiles(root, base).filter((entry) => entry.stricter !== null)) {
-    found.push({ key: 'judge', message: `made stricter, no record needed: ${path}: ${stricter.join('; ')}` });
+  // NB-75, NB-76: a judge file made stricter passes, and says what moved; NB-79: so does one added.
+  for (const { path, stricter, added } of changedJudgeFiles(root, base).filter((entry) => entry.stricter !== null)) {
+    found.push({ key: 'judge', message: `${added ? 'added' : 'made stricter'}, no record needed: ${path}: ${stricter.join('; ')}` });
   }
   return found;
 }
@@ -315,14 +315,40 @@ function sameSections(root, base, { path, bytes }, inTree) {
   return judgedPart(path, before, sections) === judgedPart(path, after, sections);
 }
 
-// NB-75, NB-76: the notes of a judge file whose change only makes its tool stricter, or null. A file
-// added or deleted, the list of signers, and a file read through a submodule are never stricter.
-function stricterOf(root, base, { path, bytes }) {
-  if (signersMatcher(base.config).some((matcher) => matcher.test(path))) return null;
-  if (gitlinkAt(root, path) !== undefined || !existsSync(underRoot(root, bytes))) return null;
+// NB-75, NB-76: the notes of a judge file whose change only makes its tool stricter, or null. NB-79: a
+// file added is read against the base it extends, or as a new package. A file deleted, the list of
+// signers, and a file read through a submodule are never stricter.
+function stricterOf(root, base, { path, bytes }, baseRead) {
+  const none = { stricter: null, added: false };
+  if (signersMatcher(base.config).some((matcher) => matcher.test(path))) return none;
+  if (gitlinkAt(root, path) !== undefined || !existsSync(underRoot(root, bytes))) return none;
   const before = textOrNull(showAt(root, base.commit, path));
-  if (before === null) return null;
-  return stricterNotes(path, before, storedForm(root, bytes).toString('utf8'), sectionsOfPath(base.config, path));
+  const after = storedForm(root, bytes).toString('utf8');
+  if (before === null) return { stricter: addedNotes(path, after, { ...baseRead(), sections: sectionsOfPath(base.config, path) }), added: true };
+  return { stricter: stricterNotes(path, before, after, sectionsOfPath(base.config, path)), added: false };
+}
+
+// NB-79: what an added judge file may read of the base: a file there, whether the base judges a path,
+// and whether a directory held no tracked file at the base. Read once, and only when a file was added.
+function baseReader(root, base) {
+  let paths = null;
+  const judged = [...judgeGlobs(base.config).map(compileGlob)];
+  const signers = signersMatcher(base.config);
+  const baseFile = (path) => {
+    for (const candidate of [path, `${path}.json`]) {
+      const found = showAt(root, base.commit, candidate);
+      if (found !== null) return { path: candidate, text: found.toString('utf8') };
+    }
+    return null;
+  };
+  return () => {
+    paths ??= listAt(root, base.commit, undefined, { links: true }).map((entry) => entry.path);
+    return {
+      baseFile,
+      judgedAtBase: (path) => matchesAny(path, judged) && !signers.some((matcher) => matcher.test(path)),
+      isNewDirectory: (dir) => dir !== '.' && dir !== '' && !paths.some((path) => path.startsWith(`${dir}/`)),
+    };
+  };
 }
 
 // The judge files the change touched where it matters: each with the notes when it is only stricter.
@@ -330,8 +356,9 @@ function changedJudgeFiles(root, base) {
   const regexes = [...judgeGlobs(base.config).map(compileGlob), ...signersMatcher(base.config)];
   if (regexes.length === 0) return [];
   const changed = changedSince(root, base.commit).filter((entry) => matchesAny(entry.path, regexes));
+  const baseRead = baseReader(root, base);
   return changed.filter((entry) => !sameSections(root, base, entry, gitlinkAt(root, entry.path) === undefined))
-    .map((entry) => ({ ...entry, stricter: stricterOf(root, base, entry) }));
+    .map((entry) => ({ ...entry, ...stricterOf(root, base, entry, baseRead) }));
 }
 
 function judgeFileLoosenings(root, base) {

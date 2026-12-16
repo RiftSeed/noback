@@ -8,7 +8,12 @@
 import { fail } from './errors.mjs';
 
 export const SECTION_FILE = /\.(?:toml|cfg|ini|json)$/i;
-export const SECTION_NAME = /^[A-Za-z0-9_.:-]+$/;
+export const SECTION_NAME = /^(?:[A-Za-z0-9_.:-]+|\[[A-Za-z0-9_.:*-]+\])$/;
+// NB-78: a name written as its header, `[testenv]`, is that header alone in a .cfg or .ini file, and a
+// `*` in it stands for any text: `[testenv:py*]`.
+export const HEADER_NAME = /^\[[^\]]+\]$/;
+export const HEADER_FILE = /\.(?:cfg|ini)$/i;
+const headerPattern = (name) => new RegExp(`^${name.slice(1, -1).split('*').map((part) => part.replace(/[.+?^$()|{}\\]/g, '\\$&')).join('.*')}$`);
 
 const kindOf = (path) => {
   const found = /\.(toml|cfg|ini|json)$/i.exec(path);
@@ -66,8 +71,8 @@ function tomlPart(text, sections) {
 }
 
 const INI_HEADER = /^[ \t]*\[([^\]\n]+)\][ \t]*$/;
-const iniKept = (name, sections) => sections.some((section) => name === section || (section.endsWith(':') && name.startsWith(section))
-  || ['-', ':', '.'].some((mark) => name.startsWith(`${section}${mark}`)));
+const iniKept = (name, sections) => sections.some((section) => (HEADER_NAME.test(section) ? headerPattern(section).test(name)
+  : name === section || (section.endsWith(':') && name.startsWith(section)) || ['-', ':', '.'].some((mark) => name.startsWith(`${section}${mark}`))));
 
 function iniPart(text, sections) {
   const out = [];

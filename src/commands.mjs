@@ -16,9 +16,9 @@ import { brief, optOutLine, renderHuman } from './render.mjs';
 import { assertCleanStart, trackedState } from './tree.mjs';
 import { renderAnnotations, renderSummary } from './summary.mjs';
 import { buildReport } from './report.mjs';
-import { detectJudge, detectRunners } from './detect.mjs';
+import { detectJudge, detectRunners, nobackWorkflows } from './detect.mjs';
 import { byNameRatchet, RUNNERS, starterConfig, TEST_PLACES, testGlobs } from './starter.mjs';
-import { ACTION, APPROVERS_FILE, ATTRIBUTES_FILE, ATTRIBUTES_LINE, attributesText, hasLockMergeRule, approversText, CHECK_NAME, CODEOWNERS_FILE, codeownersText, defaultBranch, GUARD_FILE, missingOwnerLines, WORKFLOW_FILE, WORKFLOWS_GLOB, workflowText, writeAll } from './setup.mjs';
+import { ACTION, APPROVERS_FILE, ATTRIBUTES_FILE, ATTRIBUTES_LINE, attributesText, hasLockMergeRule, approversText, CHECK_NAME, CODEOWNERS_FILE, codeownersText, defaultBranch, GUARD_FILE, missingOwnerLines, WORKFLOW_FILE, workflowText, writeAll } from './setup.mjs';
 import { loadConfig, loadLock, lockEntry, readOptional, writeLock } from './state.mjs';
 import { todayOf } from './today.mjs';
 import { stringify } from './util.mjs';
@@ -166,7 +166,7 @@ const PROTECT = [
 // NB-70: the copy of the workflow a pull request runs is its own; a ruleset can run the default branch's.
 const RULESET = [
   `run the workflow of the default branch: a ruleset with "Require workflows to pass before merging" that names ${WORKFLOW_FILE} at the default branch;`,
-  `     on pull_request GitHub runs the copy of the workflow in the pull request, and the judge of ${WORKFLOWS_GLOB} makes an edit of it wait for a record`,
+  `     on pull_request GitHub runs the copy of the workflow in the pull request, and the judge of ${WORKFLOW_FILE} makes an edit of it wait for a record; the other workflows are reviewed by the code owners of /.github/`,
 ].join('\n');
 // NB-73: 15 Dec 2026, second round of the evaluators: "Most people working with agents are solo, and
 // the agent commits under their identity. Then the owner is the author of the pull request, [...] and
@@ -259,7 +259,8 @@ export function runInit(io, options = {}) {
   const detected = detectJudge(root, tracked);
   const judge = [
     ...detected.paths.map(({ path, sections }) => (sections === undefined ? path : { glob: path, sections })), ...detected.optional.map((glob) => ({ glob, optional: true })),
-    ...(options.github ? [{ glob: WORKFLOWS_GLOB, optional: true }] : []),
+    // NB-77: the workflow init writes, and the workflows that already run Noback.
+    ...(options.github ? [...nobackWorkflows(root, tracked).filter((path) => path !== WORKFLOW_FILE), { glob: WORKFLOW_FILE, optional: true }] : []),
   ];
   const guard = tracked.includes(GUARD_FILE);
   const branch = options.github ? defaultBranch(root) : null;

@@ -73,7 +73,10 @@
       "NB-73",
       "NB-74",
       "NB-75",
-      "NB-76"
+      "NB-76",
+      "NB-77",
+      "NB-78",
+      "NB-79"
     ],
     "runtime-dependencies": 0,
     "tests": [
@@ -684,6 +687,7 @@
       "NB-70 init: the next steps name a ruleset that runs the workflow of the default branch, since a pull request runs its own copy",
       "NB-71 init: the branch rule printed asks for the approval of the most recent reviewable push",
       "NB-71 review: the check warns and names the commits of the pull request whose author or committer has no GitHub login",
+      "NB-72 init: package.json is judged by test, the scripts test runs, pretest, posttest and the scripts the workflow of Noback runs",
       "NB-72 init: the test scripts of package.json are judged as a section, and \"vitest run || true\" waits for a record",
       "NB-72 init: tox.ini is judged by its pytest and testenv sections, and [tool.pytest.ini_options] of pyproject.toml by its own",
       "NB-72 init: with the agent guard of docs/agents.md in the repository, CODEOWNERS gives .claude/ to the approvers",
@@ -704,6 +708,12 @@
       "NB-75 judge: the tool sections of pyproject.toml, ruff, mypy, pytest and coverage, the strict way only",
       "NB-75 judge: tsconfig made stricter passes with a note; looser, mixed or unknown stays a loosening",
       "NB-76 judge: a workflow change that only raises the version of an action it uses is a note",
+      "NB-77 init: --github judges the workflow that runs Noback and the workflows that already run it, and leaves the others to the code owners",
+      "NB-77 judge: a workflow that runs Noback, by the action or by noback check, is never read as an action bump",
+      "NB-78 init: tox.ini is judged by [testenv] and the environments named like tests, not by [tox] or the docs, lint and coverage environments",
+      "NB-78 judge: a section written as its header, [name], is that header alone, and * in it stands for any text",
+      "NB-79 judge: an added data configuration in a directory new in the change passes when it turns nothing off; a JavaScript one never does",
+      "NB-79 judge: an added tsconfig that extends a judged one with stricter or neutral settings passes with a note",
       "attacks moves: a test deleted in one file while an unrelated test is added in another fails, the identities differ",
       "attacks moves: an assertion copied to another file while a different one is deleted fails",
       "attacks moves: moved-test, a test moved to a new test file passes once the lock follows; by name it is a rename",

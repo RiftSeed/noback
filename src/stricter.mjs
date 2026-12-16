@@ -9,6 +9,7 @@
 import { posix } from 'node:path';
 import { parseIni, parseJsonc, parseToml } from './configdata.mjs';
 import { judgedPart } from './sections.mjs';
+import { runsNoback, WORKFLOW_PATH as WORKFLOW } from './setup.mjs';
 import { deepEqual, isPlainObject } from './util.mjs';
 
 class Unknown extends Error {}
@@ -363,17 +364,123 @@ export function stricterNotes(path, before, after, sections = null) {
   }
 }
 
+// NB-79: a judge file the change adds, which `--base` cannot compare with anything. 16 Dec 2026, replay
+// of round 8: a new package or a new type-test fixture brought its own tsconfig.json, extending the
+// judged one with an outDir and a module, and each was a loosening. It passes with a note in two cases.
+// A tsconfig or jsconfig that extends, by a relative path, configurations judged at the base, with
+// include, exclude and files inside its own directory, and every compiler option it sets either
+// neutral (the list below decides how files are emitted and found, not which errors are reported) or
+// stricter than what it inherits, read at the base. And a configuration that is data in a directory
+// that held no tracked file at the base (a new package), where every setting it writes is neutral or
+// on the strict side: one that turns nothing off. JavaScript and TypeScript configurations never pass.
+const TS_NEUTRAL = ['outDir', 'rootDir', 'composite', 'declaration', 'declarationMap', 'sourceMap', 'baseUrl', 'paths', 'types', 'lib', 'target', 'module', 'moduleResolution', 'jsx',
+  'noEmit', 'emitDeclarationOnly', 'declarationDir', 'jsxImportSource', 'customConditions'];
+const TS_ADDED = { rules: { ...TS_RULES, ...Object.fromEntries(TS_NEUTRAL.map((name) => [name, NEUTRAL])) }, prefixes: [['paths.', NEUTRAL]] };
+const ADDED_KEYS = ['$schema', 'extends', 'compilerOptions', 'include', 'exclude', 'files', 'references'];
+const MAX_EXTENDS = 8;
+const isLocal = (entry) => typeof entry === 'string' && !entry.startsWith('/') && !/^[A-Za-z]:/.test(entry) && !entry.split(/[\\/]+/).includes('..');
+
+function addedTsconfig(value) {
+  if (!isPlainObject(value) || !Object.keys(value).every((key) => ADDED_KEYS.includes(key))) return unknown();
+  if (!['include', 'exclude', 'files'].every((key) => value[key] === undefined || (Array.isArray(value[key]) && value[key].every(isLocal)))) return unknown();
+  if (value.compilerOptions !== undefined && !isPlainObject(value.compilerOptions)) return unknown();
+  return value;
+}
+
+// What a tsconfig extends, each a path from the root, or null for a package or a path outside the repository.
+function extendsOf(path, value) {
+  const list = value.extends === undefined ? [] : Array.isArray(value.extends) ? value.extends : [value.extends];
+  if (!list.every((item) => typeof item === 'string')) unknown();
+  return list.map((item) => {
+    if (!/^\.\.?\//.test(item)) return null;
+    const target = posix.normalize(posix.join(posix.dirname(path), item));
+    return target.startsWith('../') ? null : target;
+  });
+}
+
+// The compiler options inherited, read at the base; `complete` is false when a link of the chain is a
+// package, missing, or not read as data.
+function inherited(targets, context, depth = 0) {
+  let options = {};
+  let complete = true;
+  for (const target of targets) {
+    const found = target === null || depth >= MAX_EXTENDS ? null : context.baseFile(target);
+    let value = null;
+    try {
+      value = found === null ? null : parseJsonc(found.text);
+    } catch {
+      value = null;
+    }
+    if (!isPlainObject(value)) {
+      complete = false;
+      continue;
+    }
+    let above = { options: {}, complete: false };
+    try {
+      above = inherited(extendsOf(found.path, value), context, depth + 1);
+    } catch {
+      above = { options: {}, complete: false };
+    }
+    complete = complete && above.complete;
+    options = { ...options, ...above.options, ...(isPlainObject(value.compilerOptions) ? value.compilerOptions : {}) };
+  }
+  return { options, complete };
+}
+
+function extendsJudged(path, value, context) {
+  const targets = extendsOf(path, value).map((target) => (target === null ? null : context.baseFile(target)));
+  if (targets.length === 0 || targets.some((found) => found === null || !context.judgedAtBase(found.path))) return null;
+  const { options, complete } = inherited(targets.map((found) => found.path), context);
+  const notes = compareScope('compilerOptions.', TS_ADDED, options, { ...options, ...(value.compilerOptions ?? {}) }, { strict: 'strict', inherits: !complete });
+  return notes === null ? null : [`extends ${targets.map((found) => found.path).join(', ')}, judged at the base`, ...notes];
+}
+
+const NEW_DIRECTORY = 'in a directory new in this change, nothing turned off';
+
+function freshPackage(path, text, reader, context) {
+  if (!context.isNewDirectory(posix.dirname(path))) return null;
+  if (reader.compare === tsconfig) {
+    const value = addedTsconfig(parseJsonc(text));
+    extendsOf(path, value);
+    const notes = compareScope('compilerOptions.', TS_ADDED, {}, value.compilerOptions ?? {}, { strict: 'strict', inherits: true });
+    return notes === null ? null : [NEW_DIRECTORY, ...notes];
+  }
+  const part = (source) => (context.sections === null ? source : judgedPart(path, source, context.sections));
+  const empty = reader.read === parseJsonc ? '{}' : '';
+  const notes = reader.compare(reader.read(part(empty)), reader.read(part(text)));
+  return notes === null ? null : [NEW_DIRECTORY, ...notes];
+}
+
+// The notes of a judge file the change adds when it passes (NB-79), or null. `context` reads the base:
+// baseFile(path) gives { path, text } or null, judgedAtBase(path), isNewDirectory(dir), and sections
+// as in NB-60.
+export function addedNotes(path, text, context) {
+  const reader = readerOf(path);
+  if (reader === null) return null;
+  try {
+    if (reader.compare === tsconfig) {
+      const found = extendsJudged(path, addedTsconfig(parseJsonc(text)), context);
+      if (found !== null) return found;
+    }
+  } catch {
+    // Not read as data, or a setting not known: the other case may still hold.
+  }
+  try {
+    return freshPackage(path, text, reader, context);
+  } catch {
+    return null;
+  }
+}
+
 // NB-76: a workflow whose only change is the version of an action it already uses. Each changed line
 // keeps the owner, the name and the path of the action, and moves to a higher version: a tag such as
 // v4 or v4.2.1, or a commit pinned with its version in a comment, as Dependabot writes it. A tag
 // pinned to a commit of the same version passes too. The workflow that runs Noback is not read this
 // way: a step that runs before the check could change what the check reads, so any edit of it waits
 // for a record, as before.
-const WORKFLOW = /^\.github\/workflows\/[^/]+\.ya?ml$/;
 const USES = /^(\s*(?:-\s+)?uses:\s*)(['"]?)([A-Za-z0-9_.-]+\/[A-Za-z0-9_./-]+)@([A-Za-z0-9_.-]+)\2(\s*#\s*(\S+))?\s*$/;
 const VERSION = /^v?(\d+(?:\.\d+)*)$/;
 const SHA = /^[0-9a-f]{40}$/;
-const RUNS_NOBACK = /uses:\s*['"]?RiftSeed\/noback[@/]/i;
 
 function versionOf(found) {
   const ref = found[4];
@@ -391,7 +498,7 @@ function isHigher(next, was) {
 }
 
 export function actionBumps(before, after) {
-  if (RUNS_NOBACK.test(before) || RUNS_NOBACK.test(after)) return null;
+  if (runsNoback(before) || runsNoback(after)) return null;
   const [was, now] = [before.split(/\r?\n/), after.split(/\r?\n/)];
   if (was.length !== now.length) return null;
   const notes = [];

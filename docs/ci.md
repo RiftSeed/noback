@@ -12,7 +12,7 @@ The approvals file the action writes names the commits of the pull request whose
 
 On `pull_request` GitHub runs the copy of the workflow that the pull request holds. A change could edit `.github/workflows/noback.yml` to run the check without a base, or not at all, and its own run would be green. Three things stand in the way:
 
-- `init --github` puts `.github/workflows/**` under `judge` as an optional glob, so an edit of any workflow is a loosening that waits for a record and an approval. The base judges it, but the run that judges it is the one the change may have edited, hence the next two.
+- `init --github` puts `.github/workflows/noback.yml`, and any workflow that already runs Noback, under `judge`, so an edit of it is a loosening that waits for a record and an approval. The base judges it, but the run that judges it is the one the change may have edited, hence the next two. Other workflows (releases, benchmarks, docs) are not judged: they run in jobs of their own and cannot change what the check reads, and judging them made most of the stops of the round 8 replay noise.
 - The CODEOWNERS file that `init` writes gives `/.github/` to the approvers, so the rule of the branch asks one of them to review every change to a workflow.
 - A ruleset with "Require workflows to pass before merging" names `.github/workflows/noback.yml` at the default branch: GitHub then runs that copy, which the pull request cannot edit. Where your plan offers rulesets of that kind, set it; `init --github` prints it as a step.
 

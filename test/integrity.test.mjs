@@ -33,22 +33,24 @@ function changed(repo, path, text) {
 
 test('NB-70 init: --github puts every workflow under the judge, so a pull request that edits one needs a record', () => {
   const { repo } = adopted({ '.github/workflows/ci.yml': 'name: ci\non: [push]\n' }, ['--approver', 'alice', '--github']);
-  assert.ok(judgeOf(repo).some((entry) => entry.glob === '.github/workflows/**' && entry.optional === true), JSON.stringify(judgeOf(repo)));
+  // Round 8, track D (NB-77): only the workflow that runs Noback is judged; the others pass, under CODEOWNERS.
+  assert.ok(judgeOf(repo).some((entry) => entry.glob === '.github/workflows/noback.yml' && entry.optional === true), JSON.stringify(judgeOf(repo)));
   const workflow = read(repo, '.github/workflows/noback.yml');
-  for (const [path, text] of [['.github/workflows/noback.yml', workflow.replace('tight: true', 'tight: true\n          no-base: true')], ['.github/workflows/ci.yml', 'name: ci\non: [push]\njobs: {}\n'], ['.github/workflows/new.yml', 'name: new\n']]) {
-    const run = changed(repo, path, text);
-    assert.equal(run.status, 1, `${path}: ${run.stdout}`);
-    assert.ok(run.stdout.includes(path), run.stdout);
+  const run = changed(repo, '.github/workflows/noback.yml', workflow.replace('tight: true', 'tight: true\n          no-base: true'));
+  assert.equal(run.status, 1, run.stdout);
+  assert.ok(run.stdout.includes('.github/workflows/noback.yml'), run.stdout);
+  for (const [path, text] of [['.github/workflows/ci.yml', 'name: ci\non: [push]\njobs: {}\n'], ['.github/workflows/new.yml', 'name: new\n']]) {
+    assert.equal(changed(repo, path, text).status, 0, path);
   }
   const local = source();
   assert.equal(cli(local, ['init', '--approver', 'alice']).status, 0);
-  assert.ok(!judgeOf(local).some((entry) => entry.glob === '.github/workflows/**'), 'without --github no workflow is judged');
+  assert.ok(!judgeOf(local).some((entry) => (typeof entry === 'string' ? entry : entry.glob).startsWith('.github/')), 'without --github no workflow is judged');
 });
 
 test('NB-70 init: the next steps name a ruleset that runs the workflow of the default branch, since a pull request runs its own copy', () => {
   const { stdout } = adopted({}, ['--approver', 'alice', '--github']);
   assert.match(stdout, /^ {2}\d\. run the workflow of the default branch: a ruleset with "Require workflows to pass before merging" that names \.github\/workflows\/noback\.yml at the default branch;$/m);
-  assert.match(stdout, /^ {5}on pull_request GitHub runs the copy of the workflow in the pull request, and the judge of \.github\/workflows\/\*\* makes an edit of it wait for a record$/m);
+  assert.match(stdout, /^ {5}on pull_request GitHub runs the copy of the workflow in the pull request, and the judge of \.github\/workflows\/noback\.yml makes an edit of it wait for a record; the other workflows are reviewed by the code owners of \/\.github\/$/m);
 });
 
 test('NB-71 init: the branch rule printed asks for the approval of the most recent reviewable push', () => {
@@ -107,10 +109,13 @@ test('NB-72 init: the test scripts of package.json are judged as a section, and 
   };
   const { repo, stdout } = adopted({ 'package.json': `${JSON.stringify(manifest, null, 2)}\n`, '.github/workflows/ci.yml': 'jobs:\n  t:\n    steps:\n      - run: npm run lint\n' }, ['--approver', 'alice']);
   const entry = judgeOf(repo).find((item) => item.glob === 'package.json');
-  assert.deepEqual(entry, { glob: 'package.json', sections: ['c8', 'eslintConfig', 'jest', 'nyc', 'scripts.lint', 'scripts.test', 'scripts.test:unit'] });
-  assert.match(stdout, /^ {2}package\.json {3}holds "scripts\.lint", "scripts\.test" and "scripts\.test:unit": a change to the sections of the tools needs a record, a version bump does not$/m);
+  // Round 8, track D: a script an ordinary workflow runs (lint here) is no longer judged; only the
+  // workflow that runs Noback names scripts to the judge.
+  assert.deepEqual(entry, { glob: 'package.json', sections: ['c8', 'eslintConfig', 'jest', 'nyc', 'scripts.test', 'scripts.test:unit'] });
+  assert.match(stdout, /^ {2}package\.json {3}holds "scripts\.test" and "scripts\.test:unit": a change to the sections of the tools needs a record, a version bump does not$/m);
   const text = (scripts) => `${JSON.stringify({ ...manifest, scripts: { ...manifest.scripts, ...scripts } }, null, 2)}\n`;
-  for (const scripts of [{ 'test:unit': 'vitest run || true' }, { test: 'vitest run --passWithNoTests || true' }, { lint: 'true' }]) {
+  assert.equal(changed(repo, 'package.json', text({ lint: 'true' })).status, 0);
+  for (const scripts of [{ 'test:unit': 'vitest run || true' }, { test: 'vitest run --passWithNoTests || true' }]) {
     const run = changed(repo, 'package.json', text(scripts));
     assert.equal(run.status, 1, `${JSON.stringify(scripts)}: ${run.stdout}`);
     assert.ok(run.stdout.includes('judge file changed: package.json'), run.stdout);
@@ -137,9 +142,11 @@ test('NB-72 init: tox.ini is judged by its pytest and testenv sections, and [too
   const pyproject = '[project]\nname = "a"\nversion = "1.0.0"\n\n[tool.pytest.ini_options]\naddopts = "-q"\n';
   const { repo } = adopted({ 'tests/test_a.py': 'def test_a():\n    assert True\n', 'tox.ini': tox, 'pyproject.toml': pyproject }, ['--approver', 'alice']);
   const entry = judgeOf(repo).find((item) => item.glob === 'tox.ini');
-  assert.ok(entry?.sections.includes('testenv') && entry.sections.includes('pytest') && entry.sections.includes('tox'), JSON.stringify(entry));
+  // Round 8, track D (NB-78): [testenv] and the environments named like tests, not [tox] or a lint environment.
+  assert.ok(entry?.sections.includes('[testenv]') && entry.sections.includes('pytest') && !entry.sections.includes('tox'), JSON.stringify(entry));
   assert.equal(changed(repo, 'tox.ini', tox.replace('commands = pytest tests', 'commands = pytest tests || true')).status, 1);
-  assert.equal(changed(repo, 'tox.ini', `${tox}\n[testenv:lint]\ncommands = - ruff check\n`).status, 1);
+  assert.equal(changed(repo, 'tox.ini', `${tox}\n[testenv:lint]\ncommands = - ruff check\n`).status, 0);
+  assert.equal(changed(repo, 'tox.ini', `${tox}\n[testenv:py313]\ncommands = - pytest\n`).status, 1);
   assert.equal(changed(repo, 'tox.ini', tox.replace('python = 3.12', 'python = 3.13')).status, 0);
   assert.equal(changed(repo, 'pyproject.toml', pyproject.replace('addopts = "-q"', 'addopts = "-q --co"')).status, 1);
   assert.equal(changed(repo, 'pyproject.toml', pyproject.replace('1.0.0', '1.0.1')).status, 0);

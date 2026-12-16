@@ -2,7 +2,7 @@ import { posix } from 'node:path';
 import { fail } from './errors.mjs';
 import { FORMATS } from './formats.mjs';
 import { isPlainObject, parseJson, sortedUnique } from './util.mjs';
-import { SECTION_FILE, SECTION_NAME } from './sections.mjs';
+import { HEADER_FILE, HEADER_NAME, SECTION_FILE, SECTION_NAME } from './sections.mjs';
 
 export const CONFIG_FILE = 'noback.json';
 export const LOCK_FILE = 'noback.lock.json';
@@ -157,9 +157,11 @@ function judgeSections(entry, glob) {
   if (!isPlainObject(entry) || entry.sections === undefined) return null;
   const { sections } = entry;
   if (!Array.isArray(sections) || sections.length === 0 || !sections.every((name) => typeof name === 'string' && SECTION_NAME.test(name))) {
-    fail(`judge: "sections" must be a non-empty list of section names (letters, digits, _ . : -) for "${glob}"`);
+    fail(`judge: "sections" must be a non-empty list of section names (letters, digits, _ . : -, or a header such as [testenv:py*]) for "${glob}"`);
   }
   if (!SECTION_FILE.test(glob)) fail(`judge: sections are read only from .toml, .cfg, .ini and .json files, and "${glob}" names none`);
+  // NB-78: a section written as its header is read only in .cfg and .ini files.
+  if (!HEADER_FILE.test(glob) && sections.some((name) => HEADER_NAME.test(name))) fail(`judge: sections written as a header, [name], are read only from .cfg and .ini files, and "${glob}" names none`);
   return sortedUnique(sections);
 }
 
