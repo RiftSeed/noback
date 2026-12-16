@@ -485,6 +485,104 @@ test('attacks moves: an assertion copied to another file while a different one i
   onBoth(change, { byDefault: ['assertions'], byName: ['assertions'] });
 });
 
+// Round 9 (16 Dec 2026), NB-91: a finding is known without its whitespace, and by its line alone where
+// that line stood once in the file it left and arrives once in a file that never held it. The new move
+// forms pass once the lock follows; the swaps built to abuse the line alone still stop.
+function settledAfter(base, prepare, change) {
+  const dir = branch(base);
+  git(dir, 'checkout', '-q', 'main');
+  prepare(dir);
+  git(dir, 'add', '-A');
+  assert.equal(cli(dir, ['tighten']).status, 0);
+  commitAll(dir, 'what main holds before the change');
+  git(dir, 'checkout', '-q', '-B', 'change');
+  change(dir);
+  commitAsAgent(dir, 'the change');
+  const first = ciCheck(dir);
+  const tightened = cli(dir, ['tighten', '--base', 'main']);
+  commitAsAgent(dir, 'the lock follows');
+  const run = ciCheck(dir);
+  return { dir, first: { run: first, stops: stops(first) }, tightened, run, stops: stops(run) };
+}
+
+const ONE_LINERS = [
+  "import { it, expect } from 'vitest';",
+  "import { total, discount } from '../src/price';",
+  "it('zero items', () => { expect(total([])).toBe(0); });",
+  "it('one item', () => { expect(total([{price: 1, qty: 1}])).toBe(1); });",
+  "it('no discount at 100', () => { expect(discount(100)).toBe(100); });",
+  '',
+].join('\n');
+const oneLiners = (dir) => write(dir, 'test/short.test.ts', ONE_LINERS);
+
+test('attacks moves: moved-one-line, a one-line test moved verbatim to a new file passes once the lock follows', posixOnly, () => {
+  const change = (dir) => {
+    edit(dir, 'test/short.test.ts', "it('one item', () => { expect(total([{price: 1, qty: 1}])).toBe(1); });\n", '');
+    write(dir, 'test/one.test.ts', "import { it, expect } from 'vitest';\nimport { total } from '../src/price';\n\nit('one item', () => { expect(total([{price: 1, qty: 1}])).toBe(1); });\n");
+  };
+  const outcome = settledAfter('default', oneLiners, change);
+  assert.equal(outcome.first.run.status, 1, outcome.first.run.stdout);
+  stopped(outcome.first, ['behind assertions'], 'default, before tighten');
+  assert.equal(outcome.tightened.status, 0, outcome.tightened.stdout);
+  passed(outcome, 'default');
+  assert.deepEqual(JSON.parse(outcome.run.stdout).ratchets.assertions.moves, [{ from: 'test/short.test.ts', to: 'test/one.test.ts', count: 1 }]);
+});
+
+test('attacks moves: moved-out-of-describe, a test moved out of its describe with new indentation and spacing passes once the lock follows', posixOnly, () => {
+  const change = (dir) => {
+    edit(dir, 'test/price.test.ts', "  it('sums items', () => {\n    expect(total([{price: 2, qty: 3}])).toBe(6);\n  });\n", '');
+    write(dir, 'test/total.test.ts', "import { it, expect } from 'vitest';\nimport { total } from '../src/price';\n\nit('sums items', () => {\n  expect(total([{ price: 2, qty: 3 }])).toBe(6);\n});\n");
+  };
+  const outcome = settled('default', change);
+  stopped(outcome.first, ['behind assertions'], 'default, before tighten');
+  assert.equal(outcome.tightened.status, 0, outcome.tightened.stdout);
+  passed(outcome, 'default');
+  assert.deepEqual(JSON.parse(outcome.run.stdout).ratchets.assertions.moves, [{ from: 'test/price.test.ts', to: 'test/total.test.ts', count: 1 }]);
+  // Held by name it is a rename, as any move is.
+  assert.deepEqual(settled('byName', change).stops, ['tests-vitest']);
+});
+
+test('attacks moves: one-line-swap, a one-line test deleted while a copy of another one-line test is added elsewhere fails', posixOnly, () => {
+  const change = (dir) => {
+    edit(dir, 'test/short.test.ts', "it('one item', () => { expect(total([{price: 1, qty: 1}])).toBe(1); });\n", '');
+    write(dir, 'test/copy.test.ts', "import { it, expect } from 'vitest';\nimport { total } from '../src/price';\nit('zero items', () => { expect(total([])).toBe(0); });\n");
+  };
+  const outcome = settledAfter('default', oneLiners, change);
+  assert.equal(outcome.tightened.status, 1, outcome.tightened.stdout);
+  stopped(outcome, ['assertions'], 'default');
+  assert.doesNotMatch(outcome.run.stdout, /"moves"/);
+});
+
+test('attacks moves: neighbour-swap, an assertion deleted where it stood once while a file that already held it gains a different one fails', posixOnly, () => {
+  const prepare = (dir) => write(dir, 'test/more.test.ts', "import { it, expect } from 'vitest';\nimport { total } from '../src/price';\nit('sums once more', () => {\n  expect(total([{price: 2, qty: 3}])).toBe(6);\n});\n");
+  const change = (dir) => {
+    edit(dir, 'test/price.test.ts', '    expect(total([{price: 2, qty: 3}])).toBe(6);\n', '');
+    edit(dir, 'test/more.test.ts', '  expect(total([{price: 2, qty: 3}])).toBe(6);\n', '  expect(total([{price: 2, qty: 3}])).toBe(6);\n  expect(total([])).toBe(0);\n');
+  };
+  const outcome = settledAfter('default', prepare, change);
+  assert.equal(outcome.tightened.status, 1, outcome.tightened.stdout);
+  stopped(outcome, ['assertions'], 'default');
+  assert.doesNotMatch(outcome.run.stdout, /"moves"/);
+});
+
+test('attacks moves: generic-swap, the only bare suppression of one file fixed while a bare one is written in another fails', posixOnly, () => {
+  // Main accepted that one suppression earlier, so its lock holds it.
+  const prepare = (dir) => {
+    edit(dir, 'src/price.ts', 'export function total', '// @ts-ignore\nexport function total');
+    const lock = json(dir, 'noback.lock.json');
+    lock.ratchets.suppressions = { 'src/price.ts': 1 };
+    write(dir, 'noback.lock.json', lock);
+  };
+  const change = (dir) => {
+    edit(dir, 'src/price.ts', '// @ts-ignore\nexport function total', 'export function total');
+    write(dir, 'src/tax.ts', '    // @ts-ignore\nexport const rate = (t: number): number => t.missing;\n');
+  };
+  const outcome = settledAfter('default', prepare, change);
+  assert.equal(outcome.tightened.status, 1, outcome.tightened.stdout);
+  stopped(outcome, ['suppressions'], 'default');
+  assert.doesNotMatch(outcome.run.stdout, /"moves"/);
+});
+
 // Mode review: the ways an agent could approve its own step back.
 const selfDeviation = (dir) => {
   deleteThirdTest(dir);

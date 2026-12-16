@@ -6,9 +6,9 @@ import { CONFIG_FILE, LOCK_FILE, validateConfig } from './config.mjs';
 import { escapeText as esc } from './escape.mjs';
 import { evaluate } from './evaluate.mjs';
 import { fail } from './errors.mjs';
-import { headCommit, mergeBaseWithHead, repoRoot, trackedPaths } from './git.mjs';
+import { headCommit, mergeBaseWithHead, repoRoot, trackedPaths, untrackedPaths } from './git.mjs';
 import { assertJudgeReaches, assertOwnFiles, loadBaseState, loadWorkingState, resolveBaseRef } from './judge.mjs';
-import { NOTHING_REACHED } from './match.mjs';
+import { NOTHING_REACHED, reachedBy } from './match.mjs';
 import { globsOf, measureDetailed, measureRatchet } from './measure.mjs';
 import { goneKeys, hasFileKeys, lineMoves } from './moved.mjs';
 import { narrowTighten } from './narrow.mjs';
@@ -22,6 +22,7 @@ import { byNameRatchet, RUNNERS, starterConfig, TEST_PLACES, testGlobs } from '.
 import { ACTION, APPROVERS_FILE, ATTRIBUTES_FILE, ATTRIBUTES_LINE, attributesText, hasLockMergeRule, approversText, CHECK_NAME, CODEOWNERS_FILE, codeownersText, defaultBranch, GUARD_FILE, missingOwnerLines, WORKFLOW_FILE, workflowText, writeAll } from './setup.mjs';
 import { loadConfig, loadLock, lockEntry, readOptional, writeLock } from './state.mjs';
 import { todayOf } from './today.mjs';
+import { readPublicKey, SIGNED_APPROVAL, SIGNERS_FILE, signedLines, signerEmail, signersText, switchToSigned } from './signed.mjs';
 import { stringify } from './util.mjs';
 import { isSame, lockValue, worsening } from './values.mjs';
 
@@ -68,7 +69,7 @@ export function runCheck(io, options) {
   const approvals = options.approvals === undefined ? null : bindApprovals(root, readApprovals(resolve(io.cwd, options.approvals)), io.env);
   // NB-45: mode `record` in CI, and who owns the records at the base.
   const codeowners = codeownersCheck(root, base, base?.config ?? working.config, isCi(io.env), working.config);
-  const evaluated = evaluate({ root, working, base, today: today.date, before, tight: Boolean(options.tight), approvals, event });
+  const evaluated = evaluate({ root, working, base, today: today.date, before, tight: Boolean(options.tight), approvals, event, annotate: Boolean(io.env.GITHUB_STEP_SUMMARY) });
   const result = { ...evaluated, codeowners, tighten: tightenCommand(base, options, io.env), exit: evaluated.exit === 1 || codeowners.state === 'unowned' ? 1 : 0 };
   const report = buildReport({ root, base, result, today });
   if (options.report) writeFileSync(resolve(io.cwd, options.report), stringify(report));
@@ -143,9 +144,27 @@ export function runTighten(io, options = {}) {
   lines.push(...orphans.map((name) => `kept ${esc(name)}: the lock holds it and ${CONFIG_FILE} has no ratchet of that name`));
   // NB-07: a glob that reaches nothing passes, and is named, as in `check`.
   lines.push(...names.flatMap((name, index) => detailed[index].idleGlobs.map((glob) => `note  ${esc(name)}: the glob "${esc(glob)}" reaches no tracked file now`)));
+  lines.push(...untrackedWarnings(root, config));
   writeLock(root, ratchets);
   io.out(`${lines.join('\n')}\n`);
   return worse > 0 ? 1 : 0;
+}
+
+// NB-95: 16 Dec 2026, third round of the evaluators: "tighten run while a new test file was still
+// untracked silently wrote a stricter lock" (the veteran). A match ratchet reads what git tracks, so
+// such a file is not measured until it is committed.
+const SHOWN_UNTRACKED = 3;
+function untrackedWarnings(root, config) {
+  const untracked = untrackedPaths(root);
+  if (untracked.length === 0) return [];
+  return Object.entries(config.ratchets).filter(([, def]) => def.match !== undefined).flatMap(([name, def]) => {
+    const reached = reachedBy(def, untracked);
+    if (reached.length === 0) return [];
+    const more = reached.length > SHOWN_UNTRACKED ? `, and ${reached.length - SHOWN_UNTRACKED} more` : '';
+    const files = `${reached.slice(0, SHOWN_UNTRACKED).map(esc).join(', ')}${more}`;
+    if (reached.length === 1) return [`warning: ${esc(name)}: ${files} reaches its globs and git does not track it, so it is not measured until it is committed; git add it, then run noback tighten again`];
+    return [`warning: ${esc(name)}: ${reached.length} files reach its globs and git does not track them, so they are not measured until they are committed: ${files}; git add them, then run noback tighten again`];
+  });
 }
 
 const ABOUT_THREE = 'These three stop a silenced warning, a test switched off and a test removed.';
@@ -188,6 +207,9 @@ function starterValue(name, def, root) {
 function initLogins(options) {
   const given = options.approver ?? [];
   if (options.record && given.length > 0) fail('--record and --approver exclude each other');
+  // NB-93: mode signed has no approvers, and needs the public key that signs.
+  if (options.signed && (options.record || given.length > 0)) fail('--signed excludes --record and --approver');
+  if (!options.signed && options.key !== undefined) fail('--key goes with --signed');
   const seen = new Set();
   return given.map((word) => checkLogin(word, `--approver "${esc(word)}"`)).filter((login) => !seen.has(login.toLowerCase()) && seen.add(login.toLowerCase()));
 }
@@ -237,6 +259,7 @@ function attributesAdvice(existing) {
 
 function nextSteps(options) {
   if (options.record && !options.github) return [RECORD_NEXT];
+  if (options.signed && !options.github) return ['next: commit the files written, then run "noback check --base <your main branch>" on every change'];
   const steps = options.github
     ? [`commit the files written, push them, and open a pull request: the check "${CHECK_NAME}" runs on it`, PROTECT, RULESET]
     : [
@@ -251,7 +274,14 @@ function nextSteps(options) {
 export function runInit(io, options = {}) {
   const root = repoRoot(io.cwd);
   const logins = initLogins(options);
-  const review = !options.record;
+  const key = options.signed ? readPublicKey(io.cwd, options.key) : null;
+  // NB-93: with noback.json there already, --signed moves it to mode signed where that is no loosening.
+  if (key !== null && existsSync(join(root, CONFIG_FILE))) {
+    io.out(`${switchToSigned(root, key).join('\n')}\n`);
+    return 0;
+  }
+  const signed = key !== null;
+  const review = !options.record && !signed;
   const owners = review || options.github;
   const found = owners ? codeownersInTree(root) : null;
   const attributes = owners ? readOptional(root, ATTRIBUTES_FILE) : undefined;
@@ -273,9 +303,10 @@ export function runInit(io, options = {}) {
   const runners = detectRunners(root, tracked);
   const base = starterConfig(tests);
   const ratchets = { ...base.ratchets, ...byNameRatchets(runners, options) };
-  const starter = { ...base, judge, approval: review ? { mode: 'review', approvers: APPROVERS_FILE } : { mode: 'record' }, ratchets };
+  const approval = signed ? SIGNED_APPROVAL : review ? { mode: 'review', approvers: APPROVERS_FILE } : { mode: 'record' };
+  const starter = { ...base, judge, approval, ratchets };
   const config = validateConfig(starter);
-  const planned = [CONFIG_FILE, LOCK_FILE, ...(review ? [APPROVERS_FILE] : []), ...(owners && found === null ? [CODEOWNERS_FILE] : []), ...(options.github ? [WORKFLOW_FILE] : [])];
+  const planned = [CONFIG_FILE, LOCK_FILE, ...(review ? [APPROVERS_FILE] : []), ...(signed ? [SIGNERS_FILE] : []), ...(owners && found === null ? [CODEOWNERS_FILE] : []), ...(options.github ? [WORKFLOW_FILE] : [])];
   for (const file of planned) {
     if (existsSync(join(root, file))) fail(`${file} already exists, init will not overwrite it`);
   }
@@ -287,6 +318,7 @@ export function runInit(io, options = {}) {
     [CONFIG_FILE]: `${JSON.stringify(starter, null, 2)}\n`,
     [LOCK_FILE]: stringify({ version: 1, ratchets: Object.fromEntries(entries) }),
     [APPROVERS_FILE]: approversText(logins),
+    [SIGNERS_FILE]: signed ? signersText(signerEmail(root), key) : '',
     [CODEOWNERS_FILE]: codeownersText(logins, starter.judge, { guard, packageJson: !options['no-package-json-owner'] }),
     [WORKFLOW_FILE]: options.github ? workflowText(branch.name) : '',
   };
@@ -300,7 +332,7 @@ export function runInit(io, options = {}) {
     ...(tests.length > 0 ? [] : [NO_TESTS]),
     ...judgeLines(detected),
     ...byNameLines(runners, options),
-    review ? who : RECORD_LINE,
+    ...(signed ? signedLines(signerEmail(root), key.given) : [review ? who : RECORD_LINE]),
     ...(review && logins.length === 1 ? [oneApprover(logins[0])] : []),
     ...(!review && options.github && found === null ? [`the lines of ${CODEOWNERS_FILE} have no owner yet: mode record needs one in CI, add a login at the end of each line`] : []),
     ...ownerAdvice(found, logins, guard),

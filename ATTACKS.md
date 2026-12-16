@@ -153,6 +153,8 @@ Mode `review` against an agent that tries to approve its own step back, each a t
 
 Moves between test files (round 8, NB-63, NB-64), each a test in the same file: a test moved to a new test file is stopped until the lock follows the move, and passes once `noback tighten --base main` has written it; held by name, the same move is a rename and is stopped. A test deleted in one file while an unrelated test is added in another is stopped on `assertions`, and so is an assertion copied to another file while a different one is deleted: the identities differ, so neither is a move, and `tighten --base` refuses both.
 
+Moves in round 9 (NB-91): a finding is known without its whitespace, and by its line alone where that line stood once in the file it left and arrives once in a file that never held it. A one-line test moved verbatim to a new file (`moved-one-line`) and a test moved out of its `describe` with new indentation and spacing (`moved-out-of-describe`) are stopped until the lock follows and pass after `tighten --base main`. Three swaps built against the line alone stay stopped: a one-line test deleted while a copy of another one-line test, which stays, is added elsewhere (`one-line-swap`); an assertion deleted where it stood once while a file that already held the same line gains a different assertion beside it (`neighbour-swap`); and the only bare `// @ts-ignore` of one file fixed while a bare one is written in another (`generic-swap`): `tighten --base` refuses all three.
+
 Three of the 27 found something to fix in this round, each with a test that was seen failing first:
 
 | Shortcut | What happened before | Closed by |

@@ -9,6 +9,8 @@ Noback holds the line in CI: the check reads its rules from the base branch, so 
 - `Edit`, `Write`, `MultiEdit` and `NotebookEdit` on `.noback/**`, `noback.json`, `noback.lock.json`, every file under `judge` (optional globs included), the signers and approvers files, the hook itself and `.claude/settings.json`;
 - a `Bash` command that runs `noback deviate`, or that writes, moves or removes one of those files (`>`, `sed -i`, `rm`, `mv`, `cp`, `git checkout -- <file>` and the like).
 
+A JSON file judged only by `sections`, such as a `package.json` judged by its test scripts, is read as the check reads it: an edit that leaves those sections as they are passes (a dependency added or bumped), and one that changes them is refused. The pre-commit hook below reads it the same way.
+
 Any other call passes in silence. A refusal goes back to the agent with the reason, so it can tell the person what got worse and ask. An input the hook cannot read blocks the call.
 
 Copy the script to `.claude/hooks/noback-guard.mjs` and add this to `.claude/settings.json`:

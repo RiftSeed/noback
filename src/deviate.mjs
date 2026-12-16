@@ -8,6 +8,7 @@ import { identity, repoIdentifier, repoRoot } from './git.mjs';
 import { approversAt } from './approvals.mjs';
 import { assertOwnFiles, detectLoosenings, loadBaseState, loadWorkingState, resolveBaseRef } from './judge.mjs';
 import { lapsedOn } from './evaluate.mjs';
+import { agentWarning } from './signed.mjs';
 import { measureRatchet } from './measure.mjs';
 import { lockEntry, writeLock } from './state.mjs';
 import { todayOf } from './today.mjs';
@@ -171,6 +172,9 @@ function deviateJudge(io, root, options) {
 export function runDeviate(io, positionals, options) {
   const root = repoRoot(io.cwd);
   assertOwnFiles(root);
+  // NB-94: said before anything is signed, where the key is used.
+  const warning = options.sign && options.key ? agentWarning(io.env, resolve(io.cwd, options.key)) : null;
+  if (warning !== null) io.out(`${warning}\n`);
   if (options.judge) {
     if (positionals.length > 0) fail('deviate --judge takes no ratchet name');
     return deviateJudge(io, root, options);

@@ -205,6 +205,9 @@ export function changedSince(root, commit) {
   return [...unique.values()].sort((a, b) => cmp(a.path, b.path));
 }
 
+// NB-95: the files git does not track and does not ignore, by path.
+export const untrackedPaths = (root) => splitNul(git(root, ['ls-files', '--others', '--exclude-standard', '-z'], { buffer: true })).map((bytes) => pathEntry(bytes).path);
+
 // NB-35: the first commits of the history that ends at `commit`. A shallow clone cuts the history,
 // so its first commit is unknown: that is an error, never a guess.
 export function repoRoots(root, commit) {

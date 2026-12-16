@@ -8,7 +8,7 @@ import { digestOfItem, wasOfItem } from './digest.mjs';
 import { detectLoosenings, judgeChanges, judgedRatchets } from './judge.mjs';
 import { matchAtCommit } from './match.mjs';
 import { globsOf, measureDetailed } from './measure.mjs';
-import { goneKeys, hasFileKeys, lineMoves } from './moved.mjs';
+import { firstGained, goneKeys, hasFileKeys, lineMoves } from './moved.mjs';
 import { hasNarrow, isNarrowSlip, settleNarrow } from './narrow.mjs';
 import { assertUnchanged, trackedState } from './tree.mjs';
 import { cmp } from './util.mjs';
@@ -381,11 +381,25 @@ function narrowSlipOf(root, base, picks) {
   if (base?.config?.approval.mode !== 'review') return () => false;
   return (ratchet) => {
     const def = picks.find((pick) => pick.name === ratchet.name)?.def;
-    return ratchet.verdict === 'slipped' && ratchet.expired.length === 0 && def !== undefined && hasNarrow(def) && isNarrowSlip(root, ratchet.name, def, base.commit, ratchet);
+    return ratchet.verdict === 'slipped' && ratchet.expired.length === 0 && def !== undefined && hasNarrow(def) ? isNarrowSlip(root, ratchet.name, def, base.commit, ratchet) : false;
   };
 }
 
-export function evaluate({ root, working, base, today, before, tight = false, approvals = null, event = null }) {
+// NB-92: 16 Dec 2026, third round of the evaluators: ratchet errors "carry line=1, not the line of the
+// finding" (the engineering lead). The file the annotation names is the key of the first entry that
+// got worse; the line is that of the first finding it gained against `commit`, where lower is better.
+function annotationLine(root, picks, commit, ratchet) {
+  const entry = ratchet.worse[0] ?? ratchet.expired.find((item) => !item.deferred)?.owes[0];
+  const def = picks.find((pick) => pick.name === ratchet.name)?.def;
+  if (ratchet.verdict !== 'slipped' || !ratchet.fileKeys || ratchet.better !== 'lower' || entry?.kind !== 'count' || def === undefined || !commit) return {};
+  const line = firstGained(root, ratchet.name, def, commit, entry.key);
+  return line === null ? {} : { annotationLine: line };
+}
+
+// NB-90: a narrow slip already committed is settled by tighten with the base, which the output names.
+const narrowOf = (found) => (found === false ? {} : { narrow: true, ...(found === 'committed' ? { narrowCommitted: true } : {}) });
+
+export function evaluate({ root, working, base, today, before, tight = false, approvals = null, event = null, annotate = false }) {
   const first = base ? approvedRecords(root, base, working, today) : { approved: [], invalid: [], signed: new Set() };
   const found = base ? detectLoosenings(root, base, working) : [];
   // NB-74: a lock loosening made of narrow suppressions only waits for the approval of the pull request.
@@ -406,7 +420,8 @@ export function evaluate({ root, working, base, today, before, tight = false, ap
   // `stated`: the lock of the change already says what is measured.
   const deferrable = canDefer({ base, working, event });
   const narrowSlip = narrowSlipOf(root, base, picks);
-  const ratchets = applyExpiry(root, measured, { records, today, counted, deferrable }).map((ratchet) => ({ ...ratchet, stated: isLockExact(working, ratchet), ...(narrowSlip(ratchet) ? { narrow: true } : {}) }));
+  const lineAt = annotate ? (ratchet) => annotationLine(root, picks, base?.commit ?? headCommit(root), ratchet) : () => ({});
+  const ratchets = applyExpiry(root, measured, { records, today, counted, deferrable }).map((ratchet) => ({ ...ratchet, stated: isLockExact(working, ratchet), ...narrowOf(narrowSlip(ratchet)), ...lineAt(ratchet) }));
   const loose = tight ? ratchets.filter((ratchet) => ratchet.verdict !== 'slipped' && !ratchet.stated) : [];
   const judged = judgeBehind({ root, base, working, event, picks }, loose);
   const behindMoved = movesBehind(working, ratchets);

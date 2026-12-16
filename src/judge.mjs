@@ -374,6 +374,9 @@ function baseReader(root, base) {
       baseFile,
       judgedAtBase: (path) => matchesAny(path, judged) && !signers.some((matcher) => matcher.test(path)),
       isNewDirectory: (dir) => dir !== '.' && dir !== '' && !paths.some((path) => path.startsWith(`${dir}/`)),
+      // NB-97: what an added tsconfig includes, against what the judged ones of the base include.
+      basePaths: () => paths,
+      workingPaths: () => trackedPaths(root),
     };
   };
 }

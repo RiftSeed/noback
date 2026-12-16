@@ -57,6 +57,13 @@ A person approves every step back, by default where the configuration asks for i
 - The CODEOWNERS that `init` writes no longer names `noback.lock.json`: a tighter lock weakens nothing, and a looser one is a loosening.
 - The approvals file may list `unlinked_commits`, which the action fills: the check names the commits whose author or committer has no GitHub login. When every listed approver wrote the pull request, the output names the two ways through (an account of its own for the agent, or mode `signed`); `init` with one approver says the same. The report has `approval.unlinked_commits` and `approval.approvers_excluded`.
 - A slipped ratchet whose first entry is a file is annotated on that file. `init --github` warns when `origin/HEAD` is missing and the push branch of the workflow is the branch checked out.
+- After a narrow suppression is committed, `check` names `noback tighten --base <ref>` (with `origin/<branch>` on a pull request in Actions), which settles it; plain `tighten` read it against `HEAD` and refused (NB-90).
+- A finding moved between files is known without its whitespace, and by its line alone where that line stood once in the file it left and arrives once in a file that never held it: a one-line test moved verbatim, and a test moved out of a `describe` with new indentation, are moves. A bare marker keeps its neighbour, so the swap cases still stop (NB-91). Five corpus cases more.
+- A slipped ratchet on a per-file count is annotated on the line of the first finding the file gained, no longer on line 1 (NB-92).
+- `init --signed --key <public key>` writes mode `signed` and `.noback/allowed_signers`, and prints how to sign; on a `noback.json` committed in mode `review` it refuses and says what to do (NB-93). `deviate --sign` warns when ssh-agent holds the key (NB-94).
+- `tighten` warns when files git does not track reach the globs of a `match` ratchet: they are not measured until they are committed (NB-95). `noback --help` says that `tighten` raises the lock only for narrow suppressions in mode `review`.
+- The agent guard reads a `package.json` judged by sections as the check does: a dependency change passes, a change of a judged script is refused (NB-96).
+- An added `tsconfig` that passes gets a note when it includes no file, or only files a judged configuration of the base includes (NB-97).
 - Requirements NB-42, NB-43, NB-44, NB-45, NB-46, NB-47, NB-48, NB-50, NB-51, NB-52, NB-53, NB-54, NB-55, NB-56, NB-57, NB-58, NB-59, NB-60, NB-61, NB-70, NB-71, NB-72 and NB-73.
 
 ## 0.1.0

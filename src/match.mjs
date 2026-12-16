@@ -74,7 +74,8 @@ export const countsIn = (name, ratchet, root, texts) => (texts.length === 0 ? []
 
 // NB-50: the identity of each match in each text (a Buffer), by the same pattern, in the same
 // child process and under the same timeout. The texts are contents: nothing of the change runs.
-export const identitiesIn = (name, ratchet, root, texts) => search(name, ratchet, root, { texts: texts.map((text) => text.toString('base64')) }, texts.length);
+// NB-92: with `positions`, each identity comes as [identity, line number].
+export const identitiesIn = (name, ratchet, root, texts, { positions = false } = {}) => search(name, ratchet, root, { texts: texts.map((text) => text.toString('base64')), positions }, texts.length);
 
 // NB-07: matches in tracked files, no shell, no file skipped for its content.
 // A submodule is a gitlink, not a file, and a link to a directory is not a file either:
@@ -130,6 +131,13 @@ export function matchFiles(name, ratchet, root, settled = [], { lockRaw, before 
   const entries = found.map((file, index) => [file.rel, counts[index]]);
   const value = ratchet.type === 'number' ? entries.reduce((sum, [, count]) => sum + count, 0) : countsFromEntries(entries);
   return { value, notSearched, linkedDirectories, idleGlobs: idle };
+}
+
+// NB-95: the paths among `paths` that the globs of a match ratchet reach, Noback's own files left out.
+export function reachedBy(ratchet, paths) {
+  const wanted = ratchet.match.in.filter((glob) => !glob.startsWith('!')).map(compileGlob);
+  const leftOut = ratchet.match.in.filter((glob) => glob.startsWith('!')).map((glob) => compileGlob(glob.slice(1)));
+  return paths.filter((path) => matchesAny(path, wanted) && !matchesAny(path, leftOut) && !matchesAny(path, OWN_FILES));
 }
 
 // NB-52: what the same pattern and globs count in the tree of a commit, read from the blobs git
