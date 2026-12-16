@@ -5,6 +5,8 @@ import { CONFIG_FILE, DEVIATIONS_DIR, LOCK_FILE, approversPath, emptyLock, judge
 import { onlyCommentsChanged } from './comments.mjs';
 import { judgedPart, NOX_SESSIONS, NOXFILE, TEST_STEPS } from './sections.mjs';
 import { actionBumps, addedNotes, floorOf, stricterNotes } from './stricter.mjs';
+import { statedFailUnder } from './covergate.mjs';
+import { shadowLoosenings } from './shadows.mjs';
 import { goFloorOf, nodeFloorOf } from './floors.mjs';
 import { noxChange } from './nox.mjs';
 import { NO_RENAMES, renamesSince } from './renames.mjs';
@@ -513,6 +515,8 @@ function configContext(root, base, baseRead) {
       return text === null ? null : toxEnvs(text);
     },
     floor: () => projectFloor(root, base),
+    // NB-233: the fail_under the coverage configuration of the base states.
+    coverage: () => statedFailUnder((path) => textOrNull(showAt(root, base.commit, path))),
     runtimeFloor: (kind) => runtimeFloor(root, base, kind),
     // NB-167: the tags the build constraints of the .go files name, at the base and in the change.
     goTags: () => {
@@ -731,11 +735,17 @@ function alteredRecords(root, base, working) {
   return found;
 }
 
+// NB-230, NB-232: a type stub or a .gitignore that no judge glob names, judged as a judge file is.
+function withShadows(root, base, found) {
+  const keys = new Set(found.map((item) => item.key));
+  return [...found, ...shadowLoosenings(root, base).filter((item) => !keys.has(item.key)).map(({ key, message }) => loosening(key, message))];
+}
+
 // NB-17
 export function detectLoosenings(root, base, working) {
-  const fromConfig = base.config ? [
+  const fromConfig = base.config ? withShadows(root, base, [
     ...ratchetLoosenings(root, base, working), ...settingLoosenings(root, base, working), ...judgeFileLoosenings(root, base),
-  ] : [];
+  ]) : [];
   return [...fromConfig, ...alteredRecords(root, base, working)].sort((a, b) => cmp(a.key, b.key));
 }
 
