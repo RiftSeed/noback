@@ -210,7 +210,14 @@ function readText(root, path) {
   }
 }
 
+// NB-130: Round 10, track J. 16 Dec 2026, the engineering lead: a vite.config with a test section was
+// said to need a record on every change, and one without was not named at all, while both are judged by
+// what decides the tests (NB-84).
+export const VITE_NOTE = 'read by Vitest: a change to its test or lint settings needs a record, any other change passes with a note';
+const VITE_FILE = /(?:^|\/)vite\.config\.[^/]+$/;
+
 function mixedNote(path, found, judged) {
+  if (VITE_FILE.test(path)) return VITE_NOTE;
   const shown = listOf(found.map(([, , section]) => section));
   if (judged !== undefined) return `holds ${shown}: a change to the sections of the tools needs a record, a version bump does not`;
   const own = found.map(([tool]) => TOOLS[tool].own).filter((file) => file !== undefined)
@@ -281,5 +288,7 @@ export function detectJudge(root, tracked) {
   }
   const byPath = (a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
   const optionalSections = Object.fromEntries(Object.entries(sectioned).filter(([glob]) => optional.includes(glob)));
-  return { paths: paths.sort(byPath), optional: sortedUnique(optional), optionalSections, skipped, sectioned: sectionedGlobs(own, vendored) };
+  const listed = new Set(paths.map(({ path }) => path));
+  const reached = extra.length === 0 ? [] : own.filter((path) => VITE_FILE.test(path) && !listed.has(path)).map((path) => ({ path, note: VITE_NOTE }));
+  return { paths: paths.sort(byPath), reached, optional: sortedUnique(optional), optionalSections, skipped, sectioned: sectionedGlobs(own, vendored) };
 }

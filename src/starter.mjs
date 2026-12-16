@@ -194,31 +194,56 @@ const ratchet = (type, better, pattern, globs, why, { rows = false, narrow = nul
   type, better, match: { pattern, ...(narrow === null ? {} : { narrow }), in: globs, ...(rows ? { rows } : {}) }, why,
 });
 
+// The tracked paths the starter reads.
+const readPaths = (paths) => {
+  const leftOut = NOT_SOURCE.map((glob) => compileGlob(glob.slice(1)));
+  return paths.filter((path) => !matchesAny(path, leftOut));
+};
+
 // The test globs that reach a tracked file the starter reads.
 export function testGlobs(paths) {
-  const leftOut = NOT_SOURCE.map((glob) => compileGlob(glob.slice(1)));
-  const read = paths.filter((path) => !matchesAny(path, leftOut));
+  const read = readPaths(paths);
   return TEST_GLOBS.filter((glob) => {
     const matcher = compileGlob(glob);
     return read.some((path) => matcher.test(path));
   });
 }
 
+// NB-128: Round 10, track J. 16 Dec 2026, the engineering lead: an expect-error ratchet, empty, was
+// written in a Python project and a Go module. It is written only where a TypeScript file is tracked;
+// elsewhere a @ts-expect-error (a JavaScript file checked with checkJs) stays in suppressions.
+const TYPESCRIPT_FILE = /\.(?:ts|tsx|mts|cts)$/;
+export const hasTypeScript = (paths) => readPaths(paths).some((path) => TYPESCRIPT_FILE.test(path));
+
+// NB-129: what the starter reads in each language found, in one line, for the output of init.
+const LANGUAGES = [
+  ['JavaScript and TypeScript', /\.(?:js|jsx|ts|tsx|mjs|cjs|mts|cts)$/, '`.only`, `.skip`, `xit`, `it.todo`, `// eslint-disable`, `// @ts-ignore`, `// biome-ignore`, and the tests and `expect(` calls left'],
+  ['Python', /\.py$/, '`@pytest.mark.skip`, `xfail`, `pytest.skip()`, `__test__ = False`, an exit from a test file, `# noqa`, `# type: ignore`, `# pragma: no cover`, and the `def test_` and `assert` lines left'],
+  ['Go', /\.go$/, '`t.Skip`, a build constraint or a `TestMain` that skips the tests, `//nolint`, and the `func Test` and `t.Error` or `t.Fatal` calls left'],
+  ['Rust', /\.rs$/, '`#[ignore]`, `#[allow(...)]`, and the `#[test]` functions and `assert!` calls left'],
+];
+export function languageLines(paths) {
+  const read = readPaths(paths);
+  return LANGUAGES.filter(([, file]) => read.some((path) => file.test(path))).map(([name, , what]) => `  ${name}: ${what}`);
+}
+
 // Written as is, so the keys keep this human order (NB-14). The approval and the judge are set by `init`.
-export function starterConfig(tests) {
-  const onTests = tests.length > 0;
+export function starterConfig(tests, { typescript = true } = {}) {
+  const hasTests = tests.length > 0;
+  // NB-61, NB-128: @ts-expect-error has a ratchet of its own only beside test files and TypeScript.
+  const apart = hasTests && typescript;
   const inTests = [...tests, ...NOT_SOURCE];
   return {
     version: 1,
     approval: { mode: 'record' },
     judge: [],
     ratchets: {
-      suppressions: ratchet('counts', 'lower', onTests ? SUPPRESSIONS : ALL_SUPPRESSIONS, [...SOURCE, ...DATA], 'A suppression hides a problem instead of fixing it.', { narrow: onTests ? NARROW : `${NARROW}|${EXPECT_ERROR}` }),
-      ...(onTests ? { 'expect-error': ratchet('counts', 'lower', EXPECT_ERROR, [...SOURCE, ...tests.map((glob) => `!${glob}`)], 'A @ts-expect-error outside the tests hides a type error; in a test it states one, and is not counted.', { narrow: EXPECT_ERROR }) } : {}),
+      suppressions: ratchet('counts', 'lower', apart ? SUPPRESSIONS : ALL_SUPPRESSIONS, [...SOURCE, ...DATA], 'A suppression hides a problem instead of fixing it.', { narrow: apart ? NARROW : `${NARROW}|${EXPECT_ERROR}` }),
+      ...(apart ? { 'expect-error': ratchet('counts', 'lower', EXPECT_ERROR, [...SOURCE, ...tests.map((glob) => `!${glob}`)], 'A @ts-expect-error outside the tests hides a type error; in a test it states one, and is not counted.', { narrow: EXPECT_ERROR }) } : {}),
       'skipped-tests': ratchet('counts', 'lower', SKIPPED, SOURCE, 'A skipped test checks nothing.'),
-      ...(onTests ? { 'focused-tests': ratchet('counts', 'lower', FOCUSED, inTests, 'A test marked only, or an exit from a test file, leaves the other tests out of the run.') } : {}),
+      ...(hasTests ? { 'focused-tests': ratchet('counts', 'lower', FOCUSED, inTests, 'A test marked only, or an exit from a test file, leaves the other tests out of the run.') } : {}),
       tests: ratchet('number', 'higher', TESTS, SOURCE, 'A test may be added or moved, never removed without a decision.', { rows: true }),
-      ...(onTests ? { assertions: ratchet('counts', 'higher', ASSERTIONS, inTests, 'An assertion is what a test checks: one deleted, or a test emptied, checks less.', { rows: true }) } : {}),
+      ...(hasTests ? { assertions: ratchet('counts', 'higher', ASSERTIONS, inTests, 'An assertion is what a test checks: one deleted, or a test emptied, checks less.', { rows: true }) } : {}),
     },
   };
 }

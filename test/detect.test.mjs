@@ -105,7 +105,7 @@ test('NB-53 init: a file that also holds dependencies goes under judge only when
   for (const glob of ['**/jest.config.*', '**/pytest.ini', '**/ruff.toml', '**/vitest.config.*', '**/clippy.toml']) assert.ok(judge.some((entry) => entry.glob === glob), glob);
   assert.match(told.stdout, /^ {2}pyproject\.toml {3}holds \[tool\.pytest\] and \[tool\.ruff\]: a change to the sections of the tools needs a record, a version bump does not$/m);
   assert.match(told.stdout, /^ {2}package\.json {3}holds "jest": a change to the sections of the tools needs a record, a version bump does not$/m);
-  assert.match(told.stdout, /^ {2}vite\.config\.ts {3}holds test: every change to it, a version bump included, needs a record; moving it to vitest\.config\.ts avoids that$/m);
+  assert.match(told.stdout, /^ {2}vite\.config\.ts {3}read by Vitest: a change to its test or lint settings needs a record, any other change passes with a note$/m);
 });
 
 test('NB-53 init: vendored configurations are not judged, and an optional glob that would reach one is not written', () => {
