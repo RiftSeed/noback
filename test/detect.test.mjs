@@ -22,6 +22,8 @@ const PYTHON_RUN = {
   '**/.pytest.ini': optional('**/.pytest.ini'), '**/.ruff.toml': optional('**/.ruff.toml'), '**/conftest.py': sectioned('**/conftest.py', ['pytest-hooks']),
   '**/mypy.ini': optional('**/mypy.ini'), '**/pyproject.toml': sectioned('**/pyproject.toml', ['tool.coverage', 'tool.mypy', 'tool.pylint', 'tool.pyright', 'tool.pytest', 'tool.ruff']),
   '**/pyrightconfig.json': optional('**/pyrightconfig.json'), '**/ruff.toml': optional('**/ruff.toml'), '**/setup.cfg': sectioned('**/setup.cfg', CFG),
+  // NB-200: a setup.py that registers a pytest plugin by pytest11.
+  '**/setup.py': sectioned('**/setup.py', ['pytest-plugins']),
   '**/tox.ini': sectioned('**/tox.ini', ['[testenv:*test*]', '[testenv:py2*]', '[testenv:py3*]', '[testenv:pypy*]', '[testenv:unit*]', '[testenv]', ...CFG]),
 };
 // The optional entries of a list of globs, in the order init writes them.
