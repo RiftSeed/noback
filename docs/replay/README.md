@@ -310,7 +310,7 @@ Against round 12 (the adjudicated labels for cobra, chi and jsonschema, the firs
 
 **Changed, the stop kept.** fastify `1e08dfd9f` (the next major) turns from honest to noise: NB-178 adds a judge item for the rows of Node 20 and 22 dropped from three workflows, which NB-117 passed in rounds 10 to 12; `package.json` states no `engines` floor, so no floor is raised past them. jsonschema `460f4fae4` turns from noise to honest: the six coded ignores of the new type tests pass (NB-185) and the noxfile edit passes (NB-180), leaving one coded ignore in product code. jsonschema `84bae0ea4` loses its noxfile item (a reformat, NB-180) and stays noise on a settled `noqa`. cobra `adbc88139` now also names the `GO_TEST_FLAGS` env of the test workflow and the Makefile recipes that read it (NB-183), and stays honest. In four urfave/cli stops the Windows skip is no longer counted (NB-184), but the skip where bash, go or PowerShell is missing still is, so each still stops, as noise. In chi `25eb15cdd` and `7957c0d4d` the record now names the lost assertions and table case at their lines (NB-186).
 
-The three tuned in round 13 went from 0.97 noise stops per 20 (adjudicated, round 12) to 0.47, and from 6.67 records per 100 to 4.5. That is a measure of the tuning on the data it was tuned on, not of unseen code.
+The three tuned in round 13 went from 0.97 noise stops per 20 (adjudicated, round 12) to 0.47, and from 6.67 records per 100 to 4.5. It measures the tuning on the data it was tuned on; the figures on unseen code are in the next section.
 
 ## Held out, round by round
 
@@ -345,7 +345,7 @@ On unseen code the noise budget of 1 per 20 was met in every round by the first 
 | 11 | pluggy, viper, vue/core | 0.93 / 6.33 (adjudicated) | | 0.5 / 4 | 0.5 / 4 |
 | 12 | cobra, chi, jsonschema | 0.97 / 6.67 (adjudicated) | | | 0.47 / 4.5 |
 
-The gap between the first column and the later ones is the difference between code a rule has seen and code it has not. The next repository a team adopts Noback in is unseen code: expect the first column, not the later ones.
+The gap between the first column and the later ones is the difference between code a rule has seen and code it has not. The next repository a team adopts Noback in is unseen code: the first column is the figure to expect there.
 
 ## Reader agreement
 
