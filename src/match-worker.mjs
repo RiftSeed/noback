@@ -8,7 +8,8 @@
 import { createHash } from 'node:crypto';
 import { closeSync, fstatSync, openSync, readFileSync } from 'node:fs';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
-import { isInComment, weightAt } from './rows.mjs';
+import { inSpans, stringSpans } from './literals.mjs';
+import { aliasedTests, isInComment, weightAt } from './rows.mjs';
 
 // NB-50: with `texts` (base64 of contents, not paths) the output is, for each text, the identity of
 // each match: its line and the next line that is not empty. UTF-8 reading only. NB-91: each without
@@ -19,7 +20,9 @@ import { isInComment, weightAt } from './rows.mjs';
 // NB-246: with `batch` the output is, for each file, what one read of it gives every pattern that
 // reaches it (see `scanFile`). A thread of the batch gets its share of the files as workerData.
 const input = isMainThread ? JSON.parse(readFileSync(0, 'utf8')) : workerData;
-const { pattern, rows = false, files = [], texts = null, blobs = null, positions = false, batch = null } = input;
+// NB-425: with `skipStrings`, a match that starts inside a plain string literal of a language read in
+// literals.mjs is not counted; `names` gives the path of each text or blob, which says its language.
+const { pattern, rows = false, skipStrings = false, names = null, files = [], texts = null, blobs = null, positions = false, batch = null } = input;
 // m: `^` and `$` match at every line boundary, as the specification says.
 const regex = new RegExp(pattern, 'gm');
 const MARK = /^(?:\ufeff|\ufffe|\u00ef\u00bb\u00bf|\u00ff\u00fe|\u00fe\u00ff)/;
@@ -35,14 +38,33 @@ function noLength() {
 // where its text starts, past the white space it begins with.
 const startOf = (found) => found.index + (found[0].length - found[0].trimStart().length);
 
+// NB-429: a match that holds the named group `twice` or `thrice` is a matcher that makes two or three
+// checks at once, and counts as many.
+const timesOf = (found) => (found.groups?.thrice !== undefined ? 3 : found.groups?.twice !== undefined ? 2 : 1);
+
+// NB-425: whether a match is text, read lazily: the spans of the literals are read at the first match only.
+function textReader(path, text, skip) {
+  if (!skip || typeof path !== 'string') return () => false;
+  let spans;
+  return (offset) => {
+    spans ??= stringSpans(path, text) ?? [];
+    return spans.length > 0 && inSpans(spans, offset);
+  };
+}
+
+// NB-433: where tests are counted by rows, a call of a name bound to `test` or `it` is read as a call of it.
+const prepared = (text, byRows) => (byRows ? aliasedTests(text) : text);
+
 // Counted one by one: a list of every match of a large file would be built only to be measured.
-function count(text, search = regex, byRows = rows) {
-  const searched = text.replace(MARK, '');
+function count(text, search = regex, byRows = rows, path = null, skip = skipStrings) {
+  const searched = prepared(text.replace(MARK, ''), byRows);
   const weight = byRows ? weightAt(searched) : () => 1;
+  const isText = textReader(path, searched, skip);
   let total = 0;
   for (const found of searched.matchAll(search)) {
     if (found[0] === '') noLength();
-    total += weight(startOf(found));
+    if (isText(startOf(found))) continue;
+    total += weight(startOf(found)) * timesOf(found);
   }
   return total;
 }
@@ -85,7 +107,7 @@ function utf32(bytes, littleEndian) {
 }
 const hasBom = (bytes) => bytes.length >= 2 && ((bytes[0] === 0xff && bytes[1] === 0xfe) || (bytes[0] === 0xfe && bytes[1] === 0xff));
 
-const countFile = (encoded) => countBytes(readFileSync(Buffer.from(encoded, 'base64')));
+const countFile = (encoded) => countBytes(readFileSync(Buffer.from(encoded, 'base64')), Buffer.from(encoded, 'base64').toString('utf8'));
 
 // The readings of NB-07: UTF-8, and for a file with a NUL byte or a byte order mark five more.
 function readingsOf(bytes) {
@@ -94,8 +116,8 @@ function readingsOf(bytes) {
   return [asUtf8, bytes.toString('utf16le'), swapped(bytes).toString('utf16le'), utf32(bytes, true), utf32(bytes, false), withoutNul(bytes)];
 }
 
-const countReadings = (readings, search = regex, byRows = rows) => Math.max(...readings.map((text) => count(text, search, byRows)));
-const countBytes = (bytes) => countReadings(readingsOf(bytes));
+const countReadings = (readings, search = regex, byRows = rows, path = null, skip = skipStrings) => Math.max(...readings.map((text) => count(text, search, byRows, path, skip)));
+const countBytes = (bytes, path = null) => countReadings(readingsOf(bytes), regex, rows, path);
 
 // NB-91: indentation, trailing spaces and spacing do not change who a finding is.
 const bare = (line) => line.replace(/\s+/gu, '');
@@ -278,13 +300,15 @@ function previousStatement(text, start) {
 // A finding that acts where it stands: a call at the start of its statement (`t.Skip(`, `pytest.skip(`).
 const CALL_STATEMENT = /^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*\s*\(/;
 
-function identities(encoded) {
-  const text = Buffer.from(encoded, 'base64').toString('utf8').replace(MARK, '');
+function identities(encoded, name = null) {
+  const text = prepared(Buffer.from(encoded, 'base64').toString('utf8').replace(MARK, ''), rows);
   const weight = rows ? weightAt(text) : () => 1;
+  const isText = textReader(name, text, skipStrings);
   const numberOf = positions ? lineNumbers(text) : null;
   const found = [];
   for (const match of text.matchAll(regex)) {
     if (match[0] === '') noLength();
+    if (isText(startOf(match))) continue;
     const start = text.lastIndexOf('\n', match.index - 1) + 1;
     const end = Math.max(statementEnd(text, start), Math.min(text.length, match.index + match[0].length));
     const block = blockStatement(text, start, end, match.index);
@@ -297,7 +321,7 @@ function identities(encoded) {
     const context = before === '' || !SAYS_MORE.test(before) ? null : { key: contextKey(before, text.slice(from, to)), call: CALL_STATEMENT.test(text.slice(from, to).trimStart()) };
     // NB-310: and the column the match starts at on its line, to read what a marker marks (marked.mjs).
     const item = positions ? [identity, numberOf(match.index), context, match.index - start] : identity;
-    for (let taken = weight(startOf(match)); taken > 0; taken -= 1) found.push(item);
+    for (let taken = weight(startOf(match)) * timesOf(match); taken > 0; taken -= 1) found.push(item);
   }
   return found;
 }
@@ -323,7 +347,8 @@ function scanFile([encoded, picks], searches, hash) {
     if (statKey(fstatSync(fd, { bigint: true })) !== before) return null;
     const id = createHash(hash).update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
     const readings = readingsOf(bytes);
-    return [before, id, picks.map((at) => countReadings(readings, searches[at][0], searches[at][1]))];
+    const path = Buffer.from(encoded, 'base64').toString('utf8');
+    return [before, id, picks.map((at) => countReadings(readings, searches[at][0], searches[at][1], path, searches[at][2]))];
   } catch {
     return null;
   } finally {
@@ -332,7 +357,7 @@ function scanFile([encoded, picks], searches, hash) {
 }
 
 const scanAll = (job) => {
-  const searches = job.patterns.map(([source, byRows]) => [new RegExp(source, 'gm'), byRows === true]);
+  const searches = job.patterns.map(([source, byRows, skip]) => [new RegExp(source, 'gm'), byRows === true, skip === true]);
   return job.files.map((file) => scanFile(file, searches, job.hash));
 };
 
@@ -366,7 +391,8 @@ async function scanInThreads(job) {
   return out;
 }
 
-const counted = () => (blobs === null ? files.map(countFile) : blobs.map((encoded) => countBytes(Buffer.from(encoded, 'base64'))));
+const nameOf = (index) => (Array.isArray(names) ? names[index] ?? null : null);
+const counted = () => (blobs === null ? files.map(countFile) : blobs.map((encoded, index) => countBytes(Buffer.from(encoded, 'base64'), nameOf(index))));
 if (!isMainThread) parentPort.postMessage(scanAll(batch));
 else if (batch !== null) process.stdout.write(JSON.stringify(await scanInThreads(batch)));
-else process.stdout.write(JSON.stringify(texts === null ? counted() : texts.map(identities)));
+else process.stdout.write(JSON.stringify(texts === null ? counted() : texts.map((encoded, index) => identities(encoded, nameOf(index)))));

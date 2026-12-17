@@ -9,7 +9,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { gitOrNull, listAt, showAt } from './git.mjs';
-import { bodyEnd, closeOf, isInComment, logicalEnd, skipBlank, skipJs, templateEnd } from './rows.mjs';
+import { argumentsOf, bodyEnd, closeOf, isInComment, logicalEnd, skipBlank, skipJs, skipPy, templateEnd } from './rows.mjs';
 
 const MAX_PAIRED = 2000;
 const SLOT = '\u0000';
@@ -237,6 +237,132 @@ const isParametrized = (text, titles) => {
   return span !== null && /@(?:pytest\.)?mark\.parametrize\b/.test(text.slice(span.start, span.def));
 };
 
+// NB-435: Round 18, track E2. 17 Dec 2026, an evaluator of round 18: two pytest tests folded into one test
+// with a `parametrize` and no ids came back under new names, `test_f[1-2]` and `test_f[3-4]`, and took a record,
+// though each case still ran. A test that went pairs with a row of a parametrized test of the same file when
+// the body of that test, each of its argnames replaced by the value the row gives it (outside strings), reads
+// the same as the body of the test that went (NB-127, lines and indentation kept); the two take the same
+// other parameters and carry the same other decorators. Each row pairs once. A row given by `pytest.param`,
+// a table that is no literal, or a body that differs by any token pairs with nothing.
+const PARAMETRIZE = /@(?:pytest\.)?mark\.parametrize[ \t]*\(/g;
+
+// The items of the list or tuple opened at `open`, as their texts, or null.
+function itemsOf(text, open) {
+  const close = closeOf(text, open, skipPy);
+  if (close === -1) return null;
+  const items = [];
+  let from = open + 1;
+  for (let at = open + 1; at <= close;) {
+    const next = skipPy(text, at);
+    if (next === -1) return null;
+    if (next !== at) {
+      at = next;
+      continue;
+    }
+    if ('([{'.includes(text[at]) && at !== close) {
+      const end = closeOf(text, at, skipPy);
+      if (end === -1) return null;
+      at = end + 1;
+      continue;
+    }
+    if (text[at] === ',' || at === close) {
+      if (text.slice(from, at).trim() !== '') items.push(text.slice(from, at).trim());
+      from = at + 1;
+    }
+    at += 1;
+  }
+  return items;
+}
+
+const stringValue = (item) => (/^(?:"[^"\\\n]*"|'[^'\\\n]*')$/.test(item) ? item.slice(1, -1) : null);
+
+// The argnames and the rows of the one parametrize among `decorators`, and the decorators left; null otherwise.
+function parametrizeOf(decorators) {
+  const found = [...decorators.matchAll(PARAMETRIZE)];
+  if (found.length !== 1) return null;
+  const open = found[0].index + found[0][0].length - 1;
+  const call = argumentsOf(decorators, open);
+  if (call === null || call.args.length < 2) return null;
+  const [names, values] = call.args.slice(0, 2).map(([start, end]) => decorators.slice(start, end).trim());
+  if (/^\w+[ \t]*=/.test(names) || /^\w+[ \t]*=/.test(values)) return null;
+  const listed = /^[[(]/.test(names) ? itemsOf(names, 0)?.map(stringValue) : [stringValue(names)];
+  if (!listed || listed.some((item) => item === null)) return null;
+  const argnames = listed.flatMap((item) => item.split(',')).map((item) => item.trim()).filter(Boolean);
+  if (argnames.length === 0 || !argnames.every((item) => /^[A-Za-z_]\w*$/.test(item)) || !/^[[(]/.test(values)) return null;
+  const rows = itemsOf(values, 0);
+  if (rows === null) return null;
+  const table = [];
+  for (const row of rows) {
+    if (/^pytest\.param\b|^param\b/.test(row)) return null;
+    const cells = argnames.length === 1 ? [row] : /^[[(]/.test(row) ? itemsOf(row, 0) : null;
+    if (cells === null || cells.length !== argnames.length) return null;
+    table.push(cells);
+  }
+  const rest = `${decorators.slice(0, found[0].index)}${decorators.slice(call.close + 1)}`;
+  return { argnames, table, rest };
+}
+
+// Each word `names` holds, outside strings and comments and not after a `.`, replaced by its value.
+function substitute(text, values) {
+  let out = '';
+  for (let at = 0; at < text.length;) {
+    const next = skipPy(text, at);
+    if (next === -1) return null;
+    if (next !== at) {
+      out += text.slice(at, next);
+      at = next;
+      continue;
+    }
+    const word = /^[A-Za-z_]\w*/.exec(text.slice(at, at + 200));
+    if (word !== null && (at === 0 || !/[\w.]/.test(text[at - 1]))) {
+      out += values.has(word[0]) ? values.get(word[0]) : word[0];
+      at += word[0].length;
+      continue;
+    }
+    out += text[at];
+    at += 1;
+  }
+  return out;
+}
+
+const decoratorLines = (text) => normalizePython(text.replace(/^[ \t]+/gm, '')).split('\n').filter(Boolean).sort().join('\n');
+
+// The parts of the test `titles` names: its parameters, its body (from the line after its header) and its decorators.
+function pyParts(text, titles) {
+  const span = pySpan(text, titles);
+  if (span === null) return null;
+  const header = logicalEnd(text, span.def);
+  if (header === -1) return null;
+  const head = text.slice(span.def, header);
+  const open = head.indexOf('(');
+  const close = open === -1 ? -1 : closeOf(head, open, skipPy);
+  if (close === -1) return null;
+  const params = (itemsOf(head.slice(0, close + 1), open) ?? []).map((item) => /^\**([A-Za-z_]\w*)/.exec(item)?.[1]).filter(Boolean);
+  const body = text.slice(header + 1, span.end);
+  return { params, body, decorators: text.slice(span.start, span.def) };
+}
+
+// The bodies of the rows of the parametrized test `titles`, each read with its values in place.
+function rowBodies(text, titles) {
+  const parts = pyParts(text, titles);
+  if (parts === null) return null;
+  const table = parametrizeOf(parts.decorators);
+  if (table === null || !table.argnames.every((name) => parts.params.includes(name))) return null;
+  const others = parts.params.filter((name) => !table.argnames.includes(name)).sort().join(',');
+  const rows = table.table.map((cells) => {
+    const body = substitute(parts.body, new Map(table.argnames.map((name, index) => [name, cells[index]])));
+    return body === null ? null : normalizePython(body);
+  });
+  return { rows, others, decorators: decoratorLines(table.rest) };
+}
+
+// The body of the plain test `titles`, with its other parameters and decorators, read as rowBodies reads a row.
+function plainBody(text, titles) {
+  const parts = pyParts(text, titles);
+  if (parts === null || /@(?:pytest\.)?mark\.parametrize\b/.test(parts.decorators)) return null;
+  return { body: normalizePython(parts.body), others: [...parts.params].sort().join(','), decorators: decoratorLines(parts.decorators) };
+}
+
 // ---------------------------------------------------------------- Go
 export function goFunc(text, name) {
   const found = [...text.matchAll(new RegExp(`^func[ \\t]+${name.replace(/[^\w]/g, '')}[ \\t]*\\(`, 'gm'))];
@@ -291,7 +417,16 @@ function reader(root, commit, format) {
     }
     return lettersOf(name) === lettersOf(old) && jsRowOf(text, name);
   };
-  return { body, covers };
+  // NB-435: the bodies of a parametrized test's rows, and of a plain test, in pytest's format only.
+  const rows = (parsed) => {
+    const text = format === 'pytest-collect' ? side.read(parsed.file) : null;
+    return text === null ? null : rowBodies(text, parsed.titles);
+  };
+  const plain = (parsed) => {
+    const text = format === 'pytest-collect' ? side.read(parsed.file) : null;
+    return text === null ? null : plainBody(text, parsed.titles);
+  };
+  return { body, covers, rows, plain };
 }
 
 // ---------------------------------------------------------------- the pairs
@@ -344,5 +479,40 @@ export function testMoves(root, def, commit, measured, lock) {
     paired.add(id);
     moves.push({ from: id, to: row[0], count: 1, kind: 'table-row' });
   }
+  if (def.format === 'pytest-collect') foldedRows({ gone, came, paired, moves, parsed, was, is });
   return moves.length === 0 ? null : { excuse: paired, moves };
+}
+
+// NB-435: the tests that went, each paired with a row of a parametrized test of the same file whose body,
+// its values in place, reads as theirs.
+function foldedRows({ gone, came, paired, moves, parsed, was, is }) {
+  const used = new Set(moves.map((move) => move.to));
+  const groups = new Map();
+  for (const id of came) {
+    const item = parsed(id);
+    if (item === null || item.params === '' || used.has(id)) continue;
+    const key = `${item.file}\u0000${item.titles.join('\u0000')}`;
+    if (!groups.has(key)) groups.set(key, { item, ids: [], table: undefined, taken: new Set() });
+    groups.get(key).ids.push(id);
+  }
+  if (groups.size === 0) return;
+  for (const id of gone.filter((candidate) => !paired.has(candidate))) {
+    const item = parsed(id);
+    if (item === null || item.params !== '') continue;
+    const mine = [...groups.values()].filter((group) => group.item.file === item.file && group.ids.length > 0);
+    if (mine.length === 0) continue;
+    const old = was.plain(item);
+    if (old === null) continue;
+    for (const group of mine) {
+      group.table ??= is.rows(group.item);
+      const { table } = group;
+      if (table === null || table.others !== old.others || table.decorators !== old.decorators) continue;
+      const row = table.rows.findIndex((body, index) => body !== null && !group.taken.has(index) && body === old.body);
+      if (row === -1) continue;
+      group.taken.add(row);
+      paired.add(id);
+      moves.push({ from: id, to: group.ids.shift(), count: 1, kind: 'table-row' });
+      break;
+    }
+  }
 }

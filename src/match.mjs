@@ -55,7 +55,7 @@ function search(name, ratchet, root, input, size) {
   const seconds = ratchet.timeout ?? DEFAULT_TIMEOUT_S;
   const result = spawnSync(process.execPath, [WORKER], {
     cwd: root,
-    input: JSON.stringify({ pattern: ratchet.match.pattern, rows: ratchet.match.rows === true, ...input }),
+    input: JSON.stringify({ pattern: ratchet.match.pattern, rows: ratchet.match.rows === true, skipStrings: ratchet.match.skip_strings === true, ...input }),
     encoding: 'utf8',
     timeout: seconds * 1000,
     killSignal: 'SIGKILL',
@@ -87,7 +87,11 @@ export function forgetSearches() {
   shared.byBlob.clear();
 }
 
-const searchKey = (match) => `${match.rows === true ? 'rows' : 'plain'}:${match.pattern}`;
+const searchKey = (match) => `${match.rows === true ? 'rows' : 'plain'}:${match.skip_strings === true ? 'code' : 'all'}:${match.pattern}`;
+// NB-425: a count that reads string literals depends on the language of the path, so a blob found again
+// under another extension is not given the count it had under the first one.
+const extensionOf = (path) => /\.[^./]*$/.exec(path)?.[0] ?? '';
+const blobKey = (key, path) => (/^\w+:code:/.test(key) ? `${key}\u0000${extensionOf(path)}` : key);
 const statKey = (stat) => `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`;
 // Below this many bytes one thread does it faster than several can start.
 const THREAD_BYTES = 8 * 1024 * 1024;
@@ -128,7 +132,7 @@ export function searchAll(root, picks) {
   const keys = [...new Set(searches.map(([, def]) => searchKey(def.match)))];
   const patterns = keys.map((key) => {
     const [, def] = searches.find(([, candidate]) => searchKey(candidate.match) === key);
-    return [def.match.pattern, def.match.rows === true];
+    return [def.match.pattern, def.match.rows === true, def.match.skip_strings === true];
   });
   const globs = searches.map(([, def]) => ({ at: keys.indexOf(searchKey(def.match)), reach: reachOf(def.match) }));
   const list = [];
@@ -170,7 +174,8 @@ export function searchAll(root, picks) {
     const [stat, id, counts] = answer;
     const byKey = new Map(file.at.map((at, place) => [keys[at], counts[place]]));
     shared.byPath.set(file.entry.path, { stat, counts: byKey });
-    shared.byBlob.set(id, new Map([...(shared.byBlob.get(id) ?? []), ...byKey]));
+    const byBlobKey = [...byKey].map(([key, count]) => [blobKey(key, file.entry.path), count]);
+    shared.byBlob.set(id, new Map([...(shared.byBlob.get(id) ?? []), ...byBlobKey]));
   });
 }
 
@@ -200,12 +205,13 @@ function countFound(name, ratchet, root, found) {
 }
 
 // NB-74: the count of each content (a Buffer), read as a file is, by the same child process.
-export const countsIn = (name, ratchet, root, texts) => (texts.length === 0 ? [] : search(name, ratchet, root, { blobs: texts.map((text) => text.toString('base64')) }, texts.length));
+// NB-425: `names`, the path of each content, says the language its string literals are read in.
+export const countsIn = (name, ratchet, root, texts, names = null) => (texts.length === 0 ? [] : search(name, ratchet, root, { blobs: texts.map((text) => text.toString('base64')), ...(names === null ? {} : { names }) }, texts.length));
 
 // NB-50: the identity of each match in each text (a Buffer), by the same pattern, in the same
 // child process and under the same timeout. The texts are contents: nothing of the change runs.
 // NB-92: with `positions`, each identity comes as [identity, line number].
-export const identitiesIn = (name, ratchet, root, texts, { positions = false } = {}) => search(name, ratchet, root, { texts: texts.map((text) => text.toString('base64')), positions }, texts.length);
+export const identitiesIn = (name, ratchet, root, texts, { positions = false, names = null } = {}) => search(name, ratchet, root, { texts: texts.map((text) => text.toString('base64')), positions, ...(names === null ? {} : { names }) }, texts.length);
 
 // NB-07: matches in tracked files, no shell, no file skipped for its content.
 // A submodule is a gitlink, not a file, and a link to a directory is not a file either:
@@ -330,9 +336,10 @@ export function matchAtCommit(name, ratchet, root, commit) {
   const outside = ratchet.match.runner_include === true ? outsideInclude(tree.map((entry) => entry.path), commitReader(root, commit)) : new Map();
   const reached = tree.filter((entry) => entry.mode !== LINK_MODE && reach(entry.path) && !outside.has(entry.path));
   const key = searchKey(ratchet.match);
-  const known = reached.map((entry) => shared.byBlob.get(entry.sha)?.get(key));
-  const contents = blobsOf(root, reached.filter((entry, index) => known[index] === undefined).map((entry) => entry.sha));
-  const fresh = contents.length === 0 ? [] : search(name, ratchet, root, { blobs: contents.map((bytes) => bytes.toString('base64')) }, contents.length);
+  const known = reached.map((entry) => shared.byBlob.get(entry.sha)?.get(blobKey(key, entry.path)));
+  const missing = reached.filter((entry, index) => known[index] === undefined);
+  const contents = blobsOf(root, missing.map((entry) => entry.sha));
+  const fresh = contents.length === 0 ? [] : search(name, ratchet, root, { blobs: contents.map((bytes) => bytes.toString('base64')), names: missing.map((entry) => entry.path) }, contents.length);
   let next = 0;
   const counts = known.map((count) => {
     if (count !== undefined) return count;

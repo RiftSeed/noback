@@ -38,7 +38,7 @@ const narrowDef = (def) => ({ ...def, match: { ...def.match, pattern: def.match.
 
 // The narrow findings each file gained, as lines a person can read: path, line number and text.
 function addedLines(root, name, def, keys, now, before) {
-  const gained = gainedLines(name, narrowDef(def), root, keys.map((key, index) => [now[index], before[index]]));
+  const gained = gainedLines(name, narrowDef(def), root, keys.map((key, index) => [now[index], before[index], key]));
   const cut = (text) => (text.length > LINE_WIDTH ? `${text.slice(0, LINE_WIDTH - 3)}...` : text);
   return keys.flatMap((key, index) => gained[index].map(({ line, text }) => ({ file: key, line, text: cut(text) }))).slice(0, SHOWN_LINES);
 }
@@ -49,8 +49,8 @@ export function narrowRise(root, name, def, commit, keys) {
   if (!hasNarrow(def) || !commit || keys.length === 0) return null;
   const now = keys.map((key) => readNow(root, key));
   const before = keys.map((key) => showAt(root, commit, key) ?? EMPTY);
-  const all = countsIn(name, def, root, [...now, ...before]);
-  const narrow = countsIn(name, narrowDef(def), root, [...now, ...before]);
+  const all = countsIn(name, def, root, [...now, ...before], [...keys, ...keys]);
+  const narrow = countsIn(name, narrowDef(def), root, [...now, ...before], [...keys, ...keys]);
   const bare = all.map((count, index) => Math.max(0, count - narrow[index]));
   if (keys.some((key, index) => bare[index] > bare[keys.length + index])) return null;
   const measured = Object.fromEntries(keys.map((key, index) => [key, all[index]]));
@@ -137,7 +137,7 @@ function settledStep(root, base, working, name) {
   const rest = keys.filter((key) => !claimedKeys.includes(key));
   const narrow = rest.length === 0 ? { measured: {}, lines: [] } : narrowRise(root, name, def, base.commit, rest);
   if (narrow === null) return null;
-  const counted = countsIn(name, def, root, claimedKeys.map((key) => readNow(root, key)));
+  const counted = countsIn(name, def, root, claimedKeys.map((key) => readNow(root, key)), claimedKeys);
   const measured = { ...narrow.measured, ...Object.fromEntries(claimedKeys.map((key, index) => [key, counted[index]])) };
   if (keys.some((key) => own(now, key) > own(measured, key))) return null;
   const used = (lines?.claimed ?? []).filter((item) => claimedKeys.includes(item.file));
@@ -173,7 +173,7 @@ function removalStep(root, base, working, name, def) {
 // The findings `keys` gained since `commit`, as lines a person can read.
 function gainedOf(root, name, def, commit, keys) {
   const cut = (text) => (text.length > LINE_WIDTH ? `${text.slice(0, LINE_WIDTH - 3)}...` : text);
-  const gained = gainedLines(name, def, root, keys.map((key) => [readNow(root, key), showAt(root, commit, key) ?? EMPTY]));
+  const gained = gainedLines(name, def, root, keys.map((key) => [readNow(root, key), showAt(root, commit, key) ?? EMPTY, key]));
   return keys.flatMap((key, index) => gained[index].map(({ line, text }) => ({ file: key, line, text: cut(text) })));
 }
 

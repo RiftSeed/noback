@@ -37,7 +37,7 @@ export function movedOutside(root, base, name, before, after) {
   const left = renames.filter(([was, now]) => from.has(was) && !to.has(now));
   if (left.length === 0 || reachedBy(after, trackedPaths(root)).length === 0) return left;
   const texts = left.map(([was]) => showAt(root, base.commit, was) ?? Buffer.alloc(0));
-  const counts = countsIn(name, before, root, texts);
+  const counts = countsIn(name, before, root, texts, left.map(([was]) => was));
   return left.filter((move, index) => counts[index] > 0);
 }
 

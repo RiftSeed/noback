@@ -40,8 +40,10 @@ function stringList(value, where) {
 
 function validateMatch(raw, where) {
   requireObject(raw, where);
-  onlyKeys(raw, ['pattern', 'narrow', 'in', 'rows', 'runner_include'], where);
+  onlyKeys(raw, ['pattern', 'narrow', 'in', 'rows', 'runner_include', 'skip_strings'], where);
   if (raw.rows !== undefined && typeof raw.rows !== 'boolean') fail(`${where}: "rows" must be true or false`);
+  // NB-425: a match that starts inside a plain string literal is text, not counted.
+  if (raw.skip_strings !== undefined && typeof raw.skip_strings !== 'boolean') fail(`${where}: "skip_strings" must be true or false`);
   // NB-207: count only the test files that the include of their runner reaches, where it is read as data.
   if (raw.runner_include !== undefined && typeof raw.runner_include !== 'boolean') fail(`${where}: "runner_include" must be true or false`);
   validPattern(raw.pattern, `${where}: "pattern"`);
@@ -50,7 +52,7 @@ function validateMatch(raw, where) {
   const globs = stringList(raw.in, `${where}.in`);
   if (globs.some((glob) => glob === '!')) fail(`${where}: "in" has a glob that is only "!"`);
   if (!globs.some((glob) => !glob.startsWith('!'))) fail(`${where}: "in" needs at least one glob that does not start with "!"`);
-  return { pattern: raw.pattern, ...(raw.narrow === undefined ? {} : { narrow: raw.narrow }), in: globs, ...(raw.rows === undefined ? {} : { rows: raw.rows }), ...(raw.runner_include === undefined ? {} : { runner_include: raw.runner_include }) };
+  return { pattern: raw.pattern, ...(raw.narrow === undefined ? {} : { narrow: raw.narrow }), in: globs, ...(raw.rows === undefined ? {} : { rows: raw.rows }), ...(raw.runner_include === undefined ? {} : { runner_include: raw.runner_include }), ...(raw.skip_strings === undefined ? {} : { skip_strings: raw.skip_strings }) };
 }
 
 function validPattern(pattern, where) {

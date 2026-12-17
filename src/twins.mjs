@@ -70,6 +70,10 @@ function testsOf(path, text) {
 }
 
 // ---------------------------------------------------------------- the reader
+// NB-434: Round 18, track E2. 17 Dec 2026, replay of round 18: a CLI library deleted two tests that its files held
+// twice, with the same title and the same body, and each took a record on tests and assertions. A test deleted
+// from a file that held it twice at the base, the same name and text, and still holds it once, is a twin in
+// its own file: the approval settles it as NB-356 does.
 // A reader of the twins of tests deleted by the change against its base `commit`, within the files the
 // ratchet `def` reaches.
 export function twinReader(root, def, commit) {
@@ -88,7 +92,12 @@ export function twinReader(root, def, commit) {
     if (found.has(key)) return found.get(key);
     const test = baseTests(path).find((item) => item.line === line);
     let twin = null;
-    if (test !== undefined && test.name.length >= 3) {
+    const same = (item) => item.name === test?.name && item.body === test?.body;
+    if (test !== undefined && test.name.length >= 3 && baseTests(path).filter(same).length >= 2) {
+      const now = readNow(root, path);
+      if (now !== null && testsOf(path, now).some(same)) twin = path;
+    }
+    if (twin === null && test !== undefined && test.name.length >= 3) {
       const listed = gitOrNull(root, ['grep', '-l', '-z', '-F', '-I', '-e', test.name, commit, '--']) ?? '';
       const candidates = reachedBy(def, listed.split('\0').filter(Boolean).map((entry) => entry.slice(commit.length + 1)).filter((other) => other !== path && isTestFile(other))).slice(0, MAX_CANDIDATES);
       for (const other of candidates) {

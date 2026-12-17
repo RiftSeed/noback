@@ -6,6 +6,8 @@ import { join } from 'node:path';
 import { gitOrNull, listAt, listTrackedEntries, showAt } from './git.mjs';
 import { customTags, negatedOnly, testedTags } from './gotags.mjs';
 import { deadLines } from './dead.mjs';
+import { neverRuns } from './stubs.mjs';
+import { declaredFloor } from './support.mjs';
 import { foldedLines } from './folded.mjs';
 import { guardedSkip } from './guards.mjs';
 import { APPENDED, raisedCheckers } from './checkers.mjs';
@@ -174,10 +176,12 @@ export function lineMoves(root, name, def, commit, whole, lock, { asserted = tru
   const typed = others(typeTestLines(root, name, def, commit, value, lock)).filter(({ file }) => ![...copied, ...tagged, ...appended].some((item) => item.file === file));
   const guarded = others(guardedLines(root, name, def, commit, value, lock)).filter(({ file }) => ![...copied, ...tagged, ...appended, ...typed].some((item) => item.file === file));
   const failing = others(failingLines(root, name, def, commit, value, lock, guarded)).filter(({ file }) => ![...copied, ...tagged, ...appended, ...typed].some((item) => item.file === file));
-  const tested = others(testFileLines(root, name, def, commit, value, lock)).filter(({ file }) => ![...copied, ...tagged, ...appended, ...typed, ...guarded, ...failing].some((item) => item.file === file));
+  const stubbed = others(pragmaLines(root, name, def, commit, value, lock)).filter(({ file }) => ![...copied, ...tagged, ...appended, ...typed].some((item) => item.file === file));
+  const configured = others(configuredLines(root, name, def, commit, value, lock, total(whole) < total(lock))).filter(({ file }) => ![...copied, ...tagged, ...appended, ...typed].some((item) => item.file === file));
+  const tested = others(testFileLines(root, name, def, commit, value, lock)).filter(({ file }) => ![...copied, ...tagged, ...appended, ...typed, ...guarded, ...failing, ...configured].some((item) => item.file === file));
   const boilerplate = others(boilerplateLines(root, name, def, commit, value, lock)).filter(({ file }) => ![...copied, ...tagged, ...appended, ...typed, ...guarded, ...failing, ...tested].some((item) => item.file === file));
   const quiet = others(silencedFiles(root, name, def, commit, value, lock)).filter(({ file }) => ![...copied, ...tagged, ...appended, ...typed, ...guarded, ...failing, ...tested, ...boilerplate].some((item) => item.file === file));
-  const found = [...generated, ...copied, ...tagged, ...appended, ...typed, ...guarded, ...failing, ...tested, ...boilerplate, ...quiet];
+  const found = [...generated, ...copied, ...tagged, ...appended, ...typed, ...guarded, ...failing, ...stubbed, ...configured, ...tested, ...boilerplate, ...quiet];
   const claimed = found.filter((item) => item.claim !== undefined);
   const excused = asserted ? found : found.filter((item) => item.claim === undefined);
   if (found.length === 0) return moved;
@@ -196,7 +200,7 @@ function deadMoves(root, name, def, commit, whole, lock, moved) {
   const dead = deadLines(root, def, commit, value, held, (pairs) => gainedLines(name, def, root, pairs));
   // NB-399: then the falls of tests whose checks were folded into a helper of the file, or repeated a check.
   const after = Object.fromEntries(Object.entries(value).map(([key, count]) => [key, count + (dead.find((item) => item.file === key)?.count ?? 0)]));
-  const folded = foldedLines(root, def, commit, after, held, (buffers) => identitiesIn(name, def, root, buffers, { positions: true }));
+  const folded = foldedLines(root, def, commit, after, held, (buffers, names) => identitiesIn(name, def, root, buffers, { positions: true, names }));
   const excused = [...dead, ...folded];
   if (excused.length === 0) return moved;
   const excuse = { ...(moved?.excuse ?? {}) };
@@ -239,7 +243,7 @@ function typeTestLines(root, name, def, commit, value, lock) {
   const rising = Object.keys(value).filter((key) => /\.pyi?$/.test(key) && TYPE_TEST_MATCHERS.some((matcher) => matcher.test(key)) && own(value, key) > own(lock, key));
   if (rising.length === 0 || !warnsUnusedIgnores(root)) return [];
   const was = rising.map((key) => showAt(root, commit, key));
-  const gained = gainedLines(name, def, root, rising.map((key, index) => [readNow(root, key) ?? EMPTY, was[index] ?? EMPTY]));
+  const gained = gainedLines(name, def, root, rising.map((key, index) => [readNow(root, key) ?? EMPTY, was[index] ?? EMPTY, key]));
   // NB-190: the excuse rests on the base only when the base held the file and its run of mypy already warned.
   let atBase = null;
   const baseWarns = () => {
@@ -261,13 +265,99 @@ function guardedLines(root, name, def, commit, value, lock) {
   if (rising.length === 0) return [];
   const now = rising.map((key) => readNow(root, key) ?? EMPTY);
   const was = rising.map((key) => showAt(root, commit, key));
-  const gained = gainedLines(name, def, root, rising.map((key, index) => [now[index], was[index] ?? EMPTY]));
+  const gained = gainedLines(name, def, root, rising.map((key, index) => [now[index], was[index] ?? EMPTY, key]));
   return rising.map((file, index) => {
     const text = now[index].toString('utf8');
     const base = was[index] === null ? null : was[index].toString('utf8');
     const moved = gained[index].filter(({ line }) => guardedSkip(file, text, base, line)).length;
     const count = Math.min(moved, own(value, file) - own(lock, file));
     return { file, count, reason: `${count} skip${count === 1 ? '' : 's'} written where the base already returned under the same guard of the same function` };
+  }).filter(({ count }) => count > 0);
+}
+
+// NB-436: on `cover-pragmas`, each pragma a Python file gained on a line that never runs (stubs.mjs): the
+// body of an overload stub, or a branch no Python of the support declared at the base and in the change
+// takes. It passes with a note, and the lock follows.
+function pragmaLines(root, name, def, commit, value, lock) {
+  if (name !== 'cover-pragmas' || !hasFileKeys(def) || !commit || def.better !== 'lower') return [];
+  const rising = Object.keys(value).filter((key) => /\.pyi?$/.test(key) && own(value, key) > own(lock, key));
+  if (rising.length === 0) return [];
+  const now = rising.map((key) => readNow(root, key) ?? EMPTY);
+  const gained = gainedLines(name, def, root, rising.map((key, index) => [now[index], showAt(root, commit, key) ?? EMPTY, key]));
+  const declared = declaredFloor((path) => showAt(root, commit, path)?.toString('utf8') ?? null, (path) => readNow(root, path)?.toString('utf8') ?? null, 'python');
+  const floor = declared.before === null || declared.after === null ? null : [declared.before, declared.after].sort((a, b) => a[0] - b[0] || (a[1] ?? 0) - (b[1] ?? 0))[0];
+  return rising.map((file, index) => {
+    const kinds = neverRuns(now[index].toString('utf8'), gained[index].map(({ line }) => line), floor).filter((kind) => kind !== null);
+    const count = Math.min(kinds.length, own(value, file) - own(lock, file));
+    return { file, count, reason: `${count} coverage pragma${count === 1 ? '' : 's'} on code that never runs: the body of an overload stub, or a branch no supported Python takes` };
+  }).filter(({ count }) => count > 0);
+}
+
+// NB-437: Round 18, track E2. 17 Dec 2026, replay of round 18: a command-line library removed an
+// eslint-disable from one test file and wrote, in another, an inline configuration comment that turns a
+// rule on with the name of a helper that asserts; a process library moved to another test runner, removed
+// twenty suppressions and wrote a few others, each naming its rule with a reason. Each took a record: the
+// move rules (NB-39, NB-50) pair only a line of the same text, and these were other lines. On `suppressions`,
+// a line a file gained goes to the approval, which settles it with no record, when it is
+//   - an inline ESLint configuration comment that sets each rule it names to "error" or 2, with or without
+//     options (`configured`): it silences nothing by its level, and what its options allow only a reader
+//     can judge;
+//   - in a file the base held, a disable that names its rules and gives a reason after ` -- `, while the
+//     ratchet's total in the change is below the lock's (`reduced`).
+// A comment that sets a rule "off", "warn", 0 or 1, a disable with no rule or no reason, and one in a new
+// file count as before.
+const total = (counts) => Object.values(counts ?? {}).reduce((sum, count) => sum + (typeof count === 'number' ? count : 0), 0);
+const ESLINT_CONFIG = /^\s*\/\*\s*eslint[ \t]+([^*]*(?:\*(?!\/)[^*]*)*)\*\/\s*$/;
+const ON = /^(?:"error"|'error'|2)$/;
+const NAMED_WITH_REASON = /(?:\/\/|\/\*+)[ \t]*eslint-disable(?:-next-line|-line)?[ \t]+[@\w][^\n]*?[ \t]--[ \t]+\S/;
+// The entries of a configuration comment, split at the commas outside brackets and strings.
+function settingsOf(body) {
+  const entries = [];
+  let depth = 0;
+  let quote = null;
+  let start = 0;
+  for (let at = 0; at < body.length; at += 1) {
+    const char = body[at];
+    if (quote !== null) {
+      if (char === '\\') at += 1;
+      else if (char === quote) quote = null;
+    } else if (char === '"' || char === "'") quote = char;
+    else if (char === '[' || char === '{') depth += 1;
+    else if (char === ']' || char === '}') depth -= 1;
+    else if (char === ',' && depth === 0) {
+      entries.push(body.slice(start, at));
+      start = at + 1;
+    }
+  }
+  entries.push(body.slice(start));
+  return entries.map((entry) => entry.trim()).filter((entry) => entry !== '');
+}
+export function turnsOn(line) {
+  const body = ESLINT_CONFIG.exec(line)?.[1];
+  if (body === undefined) return false;
+  const entries = settingsOf(body);
+  return entries.length > 0 && entries.every((entry) => {
+    const setting = /^["']?[@\w/-]+["']?[ \t]*:[ \t]*(.*)$/s.exec(entry)?.[1]?.trim();
+    if (setting === undefined) return false;
+    const level = setting.startsWith('[') ? setting.slice(1).split(',')[0].replace(/\]$/, '').trim() : setting;
+    return ON.test(level);
+  });
+}
+function configuredLines(root, name, def, commit, value, lock, fell) {
+  if (name !== 'suppressions' || !hasFileKeys(def) || !commit || def.better !== 'lower') return [];
+  const rising = Object.keys(value).filter((key) => /\.(?:[cm]?[jt]sx?)$/.test(key) && own(value, key) > own(lock, key));
+  if (rising.length === 0) return [];
+  const was = rising.map((key) => showAt(root, commit, key));
+  const gained = gainedLines(name, def, root, rising.map((key, index) => [readNow(root, key) ?? EMPTY, was[index] ?? EMPTY, key]));
+  return rising.flatMap((file, index) => {
+    const on = gained[index].filter(({ text }) => turnsOn(text));
+    const count = Math.min(on.length, own(value, file) - own(lock, file));
+    const named = fell && was[index] !== null ? gained[index].filter(({ text }) => !turnsOn(text) && NAMED_WITH_REASON.test(text)) : [];
+    const rest = Math.min(named.length, own(value, file) - own(lock, file) - count);
+    return [
+      { file, count, reason: `${count} inline ESLint configuration comment${count === 1 ? '' : 's'} that set${count === 1 ? 's' : ''} each rule to "error"`, claim: 'configured', said: on.map(({ text }) => text).join(' ') },
+      { file, count: rest, reason: `${rest} disable${rest === 1 ? '' : 's'} naming ${rest === 1 ? 'its rules' : 'their rules'} with a reason, while the ratchet's total fell`, claim: 'reduced', said: named.slice(0, rest).map(({ text }) => text).join(' ') },
+    ];
   }).filter(({ count }) => count > 0);
 }
 
@@ -283,7 +373,7 @@ function failingLines(root, name, def, commit, value, lock, guarded = []) {
   const rising = Object.keys(value).filter((key) => own(value, key) > own(lock, key));
   if (rising.length === 0) return [];
   const now = rising.map((key) => readNow(root, key) ?? EMPTY);
-  const gained = gainedLines(name, def, root, rising.map((key, index) => [now[index], showAt(root, commit, key) ?? EMPTY]));
+  const gained = gainedLines(name, def, root, rising.map((key, index) => [now[index], showAt(root, commit, key) ?? EMPTY, key]));
   const atBase = (title, word) => gitOrNull(root, ['grep', '-q', '-F', ...(word ? ['-w'] : []), '-e', title, commit, '--']) !== null;
   return rising.flatMap((file, index) => {
     const text = now[index].toString('utf8');
@@ -329,7 +419,7 @@ function testFileLines(root, name, def, commit, value, lock) {
   const files = rising.map((file) => ({ file, typed: typeTestOf(file, (path) => base().typecheck(path)) })).filter(({ file, typed }) => typed !== null || isTestFile(file));
   if (files.length === 0) return [];
   const pairs = files.map(({ file }) => [readNow(root, file) ?? EMPTY, showAt(root, commit, file)]);
-  const gained = gainedLines(name, def, root, pairs.map(([now, was]) => [now, was ?? EMPTY]));
+  const gained = gainedLines(name, def, root, pairs.map(([now, was], index) => [now, was ?? EMPTY, files[index].file]));
   return files.flatMap(({ file, typed }, index) => {
     const [now, was] = pairs[index];
     const lines = now.toString('utf8').split('\n');
@@ -374,7 +464,7 @@ function silencedFiles(root, name, def, commit, value, lock) {
   const rising = Object.keys(value).filter((key) => own(value, key) > own(lock, key));
   if (rising.length === 0) return [];
   const files = rising.map((file) => ({ file, now: readNow(root, file) ?? EMPTY, was: showAt(root, commit, file) }));
-  const gained = gainedLines(name, def, root, files.map(({ now, was }) => [now, was ?? EMPTY]));
+  const gained = gainedLines(name, def, root, files.map(({ file, now, was }) => [now, was ?? EMPTY, file]));
   const { base, change } = sidesOf(root, commit);
   const read = files.map(({ file, now, was }, index) => ({ file, now: now.toString('utf8'), was: was === null ? null : was.toString('utf8'), gained: gained[index], room: own(value, file) - own(lock, file) }));
   return silentLines(read, base, change);
@@ -390,7 +480,7 @@ function taggedLines(root, name, def, commit, value, lock) {
   if (!hasFileKeys(def) || !commit || def.better !== 'lower') return [];
   const rising = Object.keys(value).filter((key) => key.endsWith('.go') && own(value, key) > own(lock, key));
   if (rising.length === 0) return [];
-  const pairs = rising.map((key) => [readNow(root, key) ?? EMPTY, showAt(root, commit, key) ?? EMPTY]);
+  const pairs = rising.map((key) => [readNow(root, key) ?? EMPTY, showAt(root, commit, key) ?? EMPTY, key]);
   const lines = gainedLines(name, def, root, pairs);
   const gained = lines.map((list) => list.map(({ text }) => customTags(text)).filter((tags) => tags !== null));
   if (!gained.some((list) => list.length > 0)) return [];
@@ -486,7 +576,7 @@ function copiedFiles(root, name, def, commit, value, lock) {
   const copies = added.filter((key) => sources.has(key)).map((key) => ({ file: key, from: sources.get(key), now: readNow(root, key), was: readNow(root, sources.get(key)) }))
     .filter(({ now, was }) => now !== null && was !== null && sharedLines(now, was) >= COPY_LINES);
   if (copies.length === 0) return [];
-  const gained = gainedLines(name, def, root, copies.map(({ now, was }) => [now, was]));
+  const gained = gainedLines(name, def, root, copies.map(({ file, now, was }) => [now, was, file]));
   return copies.map(({ file, from }, index) => {
     const count = Math.min(own(value, file) - gained[index].length, own(value, file) - own(lock, file));
     // NB-190: the copy is written by the change.
@@ -517,7 +607,7 @@ function boilerplateLines(root, name, def, commit, value, lock) {
   const added = Object.keys(value).filter((key) => own(value, key) > own(lock, key) && RUNNER_PLACES.some((matcher) => matcher.test(key)) && showAt(root, commit, key) === null);
   if (added.length === 0) return [];
   const now = added.map((key) => readNow(root, key) ?? EMPTY);
-  const gained = gainedLines(name, def, root, now.map((bytes) => [bytes, EMPTY]));
+  const gained = gainedLines(name, def, root, now.map((bytes, index) => [bytes, EMPTY, added[index]]));
   const held = new Map();
   const holders = (text) => {
     if (!held.has(text)) {
@@ -564,7 +654,7 @@ function checkerLines(root, name, def, commit, value, lock) {
   if (raised.size === 0) return [];
   const files = rising.map((file) => ({ file, now: readNow(root, file), was: showAt(root, commit, file) })).filter(({ now, was }) => now !== null && was !== null);
   if (files.length === 0) return [];
-  const gained = gainedLines(name, def, root, files.map(({ now, was }) => [now, was]));
+  const gained = gainedLines(name, def, root, files.map(({ file, now, was }) => [now, was, file]));
   return files.map(({ file, was }, index) => {
     const lines = new Set(was.toString('utf8').split('\n').map((line) => line.trim()));
     const by = gained[index].map(({ text }) => [...raised.keys()].find((checker) => {
@@ -592,7 +682,7 @@ function movedLines(root, name, def, commit, value, lock) {
   const files = [...rising, ...falling];
   const was = files.map((key) => showAt(root, commit, key) ?? EMPTY);
   const sides = [...files.map((key) => texts.get(key) ?? EMPTY), ...was];
-  const placed = marking(files, sides, def, identitiesIn(name, def, root, sides, { positions: true }));
+  const placed = marking(files, sides, def, identitiesIn(name, def, root, sides, { positions: true, names: [...files, ...files] }));
   const found = placed.map((list) => list.map(([identity]) => identity));
   const carried = carrier(files, sides, def);
   const now = (key) => found[files.indexOf(key)];
@@ -744,10 +834,12 @@ function byContext({ def, files, placed, sources, rising, rooms, alives, taken, 
 
 // NB-74, NB-92: the findings each text in `now` holds and the same text in `before` did not, by their
 // line alone (a line added after an old finding changes the neighbour of that finding), in the order
-// of the text: each as its line number and its text, trimmed. `pairs` is a list of [now, before].
+// of the text: each as its line number and its text, trimmed. `pairs` is a list of [now, before], each with
+// the path of the file as a third element where it is known (NB-425: the language of its string literals).
 export function gainedLines(name, def, root, pairs) {
   if (pairs.length === 0) return [];
-  const found = identitiesIn(name, def, root, pairs.flat(), { positions: true });
+  const names = pairs.flatMap(([, , path]) => [path ?? null, path ?? null]);
+  const found = identitiesIn(name, def, root, pairs.flatMap(([now, before]) => [now, before]), { positions: true, names });
   return pairs.map(([now], index) => {
     const old = lineCounts(found[index * 2 + 1].map(([identity]) => identity));
     const lines = now.toString('utf8').split('\n');
@@ -772,7 +864,7 @@ export function lostLines(root, name, def, commit, files = null) {
   const changed = (gitOrNull(root, ['diff', '--name-only', '-z', commit, '--']) ?? '').split('\0').filter(Boolean);
   const paths = reachedBy(def, files ?? changed).slice(0, 50);
   if (paths.length === 0) return [];
-  const texts = paths.map((path) => [showAt(root, commit, path) ?? EMPTY, readNow(root, path) ?? EMPTY]);
+  const texts = paths.map((path) => [showAt(root, commit, path) ?? EMPTY, readNow(root, path) ?? EMPTY, path]);
   const lost = gainedLines(name, def, root, texts);
   const out = [];
   paths.forEach((file, index) => {
@@ -786,5 +878,5 @@ export function lostLines(root, name, def, commit, files = null) {
 export function firstGained(root, name, def, commit, key) {
   const now = readNow(root, key);
   if (now === null) return null;
-  return gainedLines(name, def, root, [[now, showAt(root, commit, key) ?? EMPTY]])[0][0]?.line ?? null;
+  return gainedLines(name, def, root, [[now, showAt(root, commit, key) ?? EMPTY, key]])[0][0]?.line ?? null;
 }

@@ -161,6 +161,36 @@ function repeated(baseLines, nowLines, baseFound, nowFound, was, now) {
   return count;
 }
 
+// NB-430: Round 18, track E2. 17 Dec 2026, replay of round 18: a Go router turned `if matched { t.Errorf("Should
+// match.") } else { t.Errorf("Should not match.") }` into one `t.Errorf(...)` that names both values, and the
+// file fell by one, though each run of the test made one check before and makes one after. The two branches
+// of an `if` and its `else`, each holding one finding and nothing else, run one of the two: at the base they
+// count as one check where the change lost both lines. Read on lines: Go and JavaScript as `if <cond> {`,
+// the finding, `} else {`, the finding, `}`; Python as `if <cond>:`, the finding, `else:`, the finding, each
+// branch indented past its `if`.
+const BRACE_IF = /^([ \t]*)if\b[^\n]*\{[ \t]*$/;
+const BRACE_ELSE = /^[ \t]*\}[ \t]*else[ \t]*\{[ \t]*$/;
+const BRACE_CLOSE = /^[ \t]*\}[ \t]*$/;
+const PY_IF = /^([ \t]*)(?:el)?if\b[^\n]*:[ \t]*$/;
+const PY_ELSE = /^([ \t]*)else[ \t]*:[ \t]*$/;
+const indentOf = (line) => line.length - line.trimStart().length;
+function branchPairs(lines, found, test, kept) {
+  const held = new Set(within(found, test.from, test.to).map(([, line]) => line));
+  let pairs = 0;
+  for (let at = test.from; at + 3 <= test.to; at += 1) {
+    const [head, first, middle, second] = [lines[at - 1], lines[at], lines[at + 1], lines[at + 2]].map((line) => (line ?? '').replace(/\r$/, ''));
+    const braces = BRACE_IF.test(head) && BRACE_ELSE.test(middle) && BRACE_CLOSE.test(lines[at + 3] ?? '');
+    const python = PY_IF.test(head) && PY_ELSE.test(middle) && indentOf(middle) === indentOf(head) && indentOf(first) > indentOf(head) && indentOf(second) > indentOf(head)
+      && indentOf(lines[at + 3] ?? '') <= indentOf(head);
+    if (!braces && !python) continue;
+    if (!held.has(at + 1) || !held.has(at + 3)) continue;
+    if (kept.has(first.trim()) || kept.has(second.trim())) continue;
+    pairs += 1;
+    at += 3;
+  }
+  return pairs;
+}
+
 // ---------------------------------------------------------------- the excuse
 // The falls of the given files that the tests folded into helpers or that repeated a check, each with its
 // file, its count and its note. `found(buffers)` gives, for each buffer, its findings as [identity, line].
@@ -174,7 +204,7 @@ export function foldedLines(root, def, commit, value, lock, found) {
     .map((item) => ({ ...item, baseFunctions: functionsOf(item.file, item.before), nowFunctions: functionsOf(item.file, item.after) }))
     .filter(({ baseFunctions, nowFunctions }) => baseFunctions !== null && nowFunctions !== null);
   if (read.length === 0) return [];
-  const all = found(read.flatMap(({ was, is }) => [was, is ?? EMPTY])).map((list) => list.map(([identity, line]) => [identity, line]));
+  const all = found(read.flatMap(({ was, is }) => [was, is ?? EMPTY]), read.flatMap(({ file }) => [file, file])).map((list) => list.map(([identity, line]) => [identity, line]));
   const out = [];
   read.forEach(({ file, before, after, baseFunctions, nowFunctions }, index) => {
     const [baseFound, nowFound] = [all[index * 2], all[index * 2 + 1]];
@@ -189,21 +219,27 @@ export function foldedLines(root, def, commit, value, lock, found) {
     const [baseHelpers, nowHelpers] = [helpersOf(baseFunctions, baseFound), helpersOf(nowFunctions, nowFound)];
     let folded = 0;
     let doubled = 0;
+    let merged = 0;
     for (const test of baseFunctions.filter((item) => item.test)) {
       const kept = nowTests.get(head(base.lines, test));
       if (kept === undefined || kept === null) continue;
       const lost = within(baseFound, test.from, test.to).length - within(nowFound, kept.from, kept.to).length;
       if (lost <= 0) continue;
       const twice = Math.min(lost, repeated(base.lines, now.lines, baseFound, nowFound, test, kept));
-      if (runs(now, kept, nowHelpers, nowFound) >= runs(base, test, baseHelpers, baseFound) - twice) folded += lost - twice;
+      const keptLines = new Set(now.lines.slice(kept.from - 1, kept.to).map((line) => line.trim()));
+      const branches = branchPairs(base.lines, baseFound, test, keptLines);
+      const [ran, runsNow] = [runs(base, test, baseHelpers, baseFound) - twice, runs(now, kept, nowHelpers, nowFound)];
+      if (runsNow >= ran) folded += lost - twice;
+      else if (runsNow >= ran - branches) merged += lost - twice;
       doubled += twice;
     }
     const room = own(lock, file) - own(value, file);
-    const count = Math.min(folded + doubled, room);
+    const count = Math.min(folded + doubled + merged, room);
     if (count <= 0) return;
     const parts = [
       ...(doubled > 0 ? [`${Math.min(doubled, room)} that repeated a check the same test still makes`] : []),
       ...(folded > 0 && room > doubled ? [`${Math.min(folded, room - doubled)} folded into a helper of the file the same test calls`] : []),
+      ...(merged > 0 && room > doubled + folded ? [`${Math.min(merged, room - doubled - folded)} where the two branches of an if and its else, one check each, became one check`] : []),
     ];
     out.push({ file, count, reason: `findings lost, ${parts.join(', and ')}` });
   });

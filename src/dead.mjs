@@ -130,7 +130,7 @@ export function deadLines(root, def, commit, value, lock, lost) {
     if (helpers.length === 0 || (file.endsWith('.py') && collectsOthers())) continue;
     const removed = removedLines(root, commit, file);
     if (removed === null) continue;
-    const found = lost([[before, readNow(root, file) ?? EMPTY]])[0];
+    const found = lost([[before, readNow(root, file) ?? EMPTY, file]])[0];
     const names = new Set();
     let count = 0;
     for (const { line } of found) {

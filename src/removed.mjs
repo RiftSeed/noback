@@ -210,8 +210,8 @@ function spansOf(path, text) {
 // The findings of `before` that `now` does not hold, by their identity (match-worker), each at the first
 // line that is not blank from where its match starts (a pattern may start on the blank line above a
 // test), and the number `now` gained.
-function foundLost(root, name, def, before, now, removed) {
-  const [was, is] = identitiesIn(name, def, root, [before, now], { positions: true });
+function foundLost(root, name, def, before, now, removed, path = null) {
+  const [was, is] = identitiesIn(name, def, root, [before, now], { positions: true, names: [path, path] });
   const lines = before.toString('utf8').split('\n');
   const startOf = (number) => {
     let line = number;
@@ -240,7 +240,7 @@ function lossesIn(root, name, def, commit, path) {
   const before = showAt(root, commit, path) ?? EMPTY;
   const now = readNow(root, path) ?? EMPTY;
   const removed = removedLines(root, commit, path);
-  const { lost, gained } = foundLost(root, name, def, before, now, removed);
+  const { lost, gained } = foundLost(root, name, def, before, now, removed, path);
   if (lost.length === 0) return { path, lost: [], gained, commented: false };
   const baseComments = commentsOf(before.toString('utf8'));
   const fresh = [...commentsOf(now.toString('utf8'))].filter((line) => !baseComments.has(line));
@@ -470,7 +470,7 @@ function addsSkips(root, commit, changed, ratchets) {
     if (def === null || !def.match) return false;
     const paths = reachedBy(def, changed);
     if (paths.length === 0) return false;
-    const gained = gainedLines(key, def, root, paths.map((path) => [readNow(root, path) ?? EMPTY, showAt(root, commit, path) ?? EMPTY]));
+    const gained = gainedLines(key, def, root, paths.map((path) => [readNow(root, path) ?? EMPTY, showAt(root, commit, path) ?? EMPTY, path]));
     return gained.some((lines) => lines.length > 0);
   });
 }

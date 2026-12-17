@@ -252,11 +252,19 @@ const CAPABILITY_JS = `(?:\\btypeof\\b[^\\n;]{0,200}?[!=]==?[ \\t]*['"\`](?:func
 const CAPABILITY_PY = '(?:\\bhasattr[ \\t]*\\(|\\bsys\\.(?:version_info|platform)\\b|\\bplatform\\.(?:system|machine|python_implementation)[ \\t]*\\(|\\bos\\.name\\b|\\bshutil\\.which[ \\t]*\\(|\\b(?:importlib\\.util\\.)?find_spec[ \\t]*\\()';
 const CAPABILITY_GO = '(?:\\bruntime\\.(?:GO(?:OS|ARCH)|Compiler)\\b|\\bexec\\.LookPath[ \\t]*\\()';
 const PY_IF_CAPABLE = `^[ \\t]*(?:el)?if[ \\t]+[^\\n]{0,200}?${CAPABILITY_PY}[^\\n]{0,200}:[ \\t]*(?:#[^\\n]{0,${COMMENT_REACH}})?(?:\\r?\\n[ \\t]+|[ \\t]*)`;
+// NB-426: Round 18, track E2. 17 Dec 2026, replay of round 18: a logging library added two fuzz targets whose
+// body opens with `if !utf8.Valid(b) { t.Skip() }`: the skip drops one generated input the function under test
+// does not take, and the target runs on every other input and on its seed corpus. A Go `t.Skip` alone in an
+// `if` that opens the function given to `f.Fuzz(func(t *testing.T, <inputs>)`, whose condition names one of
+// those inputs, filters inputs: narrow (NB-74), settled by the approval of the pull request with no record.
+// The name is captured in the condition and looked for among the inputs: a lookbehind reads right to left.
+const FUZZ_FILTER = `\\.Fuzz[ \\t]*\\([ \\t]*func[ \\t]*\\([ \\t]*\\w+[ \\t]+\\*testing\\.T[ \\t]*,[^)\\n]{0,200}?\\b\\k<fuzzin>\\b[^)\\n]{0,200}\\)[ \\t]*\\{[ \\t]*\\r?\\n${GO_COMMENTS}[ \\t]*if[ \\t]+[^\\n{]{0,200}?\\b(?<fuzzin>[A-Za-z_]\\w*)\\b[^\\n{]{0,200}?\\{[ \\t]*\\r?\\n${GO_COMMENTS}[ \\t]*`;
 const CAPABILITY_SKIPS = [
   ahead(JS_SKIP, `(?<=${CAPABILITY_JS}[^\\n;]{0,200}?\\?(?![.?])[^\\n;]{0,200}?)`),
   `${UNITTEST_SKIP}(?=(?:If|Unless)[ \\t]*\\([ \\t]*[^,'"\\n]{0,200}?${CAPABILITY_PY})`,
   ahead(`(?:${PYTEST_SKIP}|${SKIP_TEST})`, `(?<=${PY_IF_CAPABLE})`),
   ahead(GO_SKIP, `(?<=^[ \\t]*if[ \\t]+[^\\n{]{0,200}?${CAPABILITY_GO}[^\\n{]{0,200}?\\{[ \\t]*\\r?\\n${GO_COMMENTS}[ \\t]*)`),
+  ahead(`${GO_SKIP}(?=[^\\n]*\\)[ \\t]*\\r?\\n[ \\t]*\\})`, `(?<=${FUZZ_FILTER})`),
 ].join('|');
 
 // Anchored at the start of a line: a test commented out line by line no longer counts.
@@ -270,8 +278,12 @@ const CAPABILITY_SKIPS = [
 // package is imported with a dot. One with another signature is no test, whatever its file.
 const GO_TEST_FUNC = '^func Test\\w*[ \\t]*\\(\\s{0,40}(?:\\w+[ \\t]+)?\\*[ \\t]*(?:testing\\.)?T\\s{0,40},?\\s{0,40}\\)';
 const IN_BLOCK_COMMENT = '(?<!^[ \\t]*/\\*(?:(?!\\*/)[\\s\\S]){0,4000})';
+// NB-431: Round 18, track E2. 17 Dec 2026, replay of round 18: a CLI library turned loops that declared tests
+// into one test whose loop declares a subtest each, `await t.test(...)`, and the count fell by the tests the
+// loop had declared. A subtest of node:test, `t.test(` (after `await` or not) at the start of a line, is a
+// test of its own, as Go's `t.Run(` is (NB-135): node:test runs and reports each one.
 const TESTS = [
-  `^\\s*(?:it|test|specify)(?:\\.(?:${NEUTRAL_MODIFIERS}))*\\s*[(\`]${IN_BLOCK_COMMENT}`, '^\\s*(?:async\\s+)?def test_', `${GO_TEST_FUNC}${IN_BLOCK_COMMENT}`, `^[ \\t]*t\\.Run[ \\t]*\\(${IN_BLOCK_COMMENT}`, '^\\s*#\\[(?:\\w+::)?test\\]', '^\\s*@Test\\b',
+  `^\\s*(?:it|test|specify)(?:\\.(?:${NEUTRAL_MODIFIERS}))*\\s*[(\`]${IN_BLOCK_COMMENT}`, `^[ \\t]*(?:await[ \\t]+)?t\\.test[ \\t]*\\(${IN_BLOCK_COMMENT}`, '^\\s*(?:async\\s+)?def test_', `${GO_TEST_FUNC}${IN_BLOCK_COMMENT}`, `^[ \\t]*t\\.Run[ \\t]*\\(${IN_BLOCK_COMMENT}`, '^\\s*#\\[(?:\\w+::)?test\\]', '^\\s*@Test\\b',
 ].join('|');
 
 // NB-54: where test runners look by default. A glob is written only when it reaches a tracked file
@@ -324,14 +336,33 @@ const TESTIFY = `(?:${[
   'NotEqual', 'NotEqualValues', 'NotErrorAs', 'NotErrorIs', 'NotImplements', 'NotNil', 'NotPanics', 'NotRegexp', 'NotSame', 'NotSubset', 'NotZero',
   'Panics', 'PanicsWithError', 'PanicsWithValue', 'Positive', 'Regexp', 'Same', 'Subset', 'True', 'WithinDuration', 'WithinRange', 'YAMLEq', 'Zero',
 ].join('|')})f?(?![\\w$])`;
+// NB-428: Round 18, track E2. 17 Dec 2026, replay of round 18: a test of a process library replaced a helper
+// that asserts with the checks it made, `t.throwsAsync(...)`, `t.like(...)`, and only the helper was counted, so
+// the file fell. The assertions of ava, tape and node-tap are methods of the test's handle `t`: each counts at
+// the start of a statement, and `throws`, `throwsAsync` and `rejects`, which return what they caught, after
+// `=` or `return` too. `t.pass()` checks nothing and is not counted; Go's `t.Error` and its kin are read apart.
+const HANDLE_ASSERTS = ['fail', 'assert', 'truthy', 'falsy', 'true', 'false', 'is', 'not', 'deepEqual', 'notDeepEqual', 'like', 'throws', 'throwsAsync',
+  'notThrows', 'notThrowsAsync', 'regex', 'notRegex', 'snapshot', 'ok', 'notOk', 'equal', 'notEqual', 'equals', 'same', 'notSame', 'strictSame',
+  'strictEqual', 'notStrictEqual', 'deepStrictEqual', 'notDeepStrictEqual', 'match', 'notMatch', 'rejects', 'resolves', 'ifError', 'error'].join('|');
+// NB-429: Round 18, track E2. 17 Dec 2026, replay of round 18: a Go logger merged each `assert.Error(t, err)` and
+// `assert.Contains(t, err.Error(), "x")` into `assert.ErrorContains(t, err, "x")`, and an async library each
+// `pytest.raises(ExceptionGroup)` with its two checks of the group (its length, the type of its member) into
+// `pytest.RaisesGroup(E)`; the same checks were made and the count fell. A matcher that makes several checks at
+// once counts as those checks: testify's `ErrorContains` and `EqualError` (an error, and its message) two,
+// pytest's `RaisesGroup` (a group raised, the number it holds, the type of each) three. The named group
+// `twice` or `thrice` of the match says so to the search (match-worker).
+const TWICE = `(?:\\b(?:assert|requ\u0069re|s|suite)\\.(?:(?:Require|Assert)\\(\\)\\.)?|\\b\\w+\\.(?:Require|Assert)\\(\\)\\.|^[ \\t]*(?=(?:ErrorContains|EqualError)f?[ \\t]*\\([ \\t]*(?:t|tb|b|s\\.T\\(\\)|suite\\.T\\(\\))[ \\t]*,))(?:ErrorContains|EqualError)f?[ \\t]*\\((?<twice>)`;
+const THRICE = `(?:\\b(?:pytest|testing)\\.|(?<![\\w.]))RaisesGroup[ \\t]*\\((?<thrice>)`;
 const ASSERTIONS = `(?:${[
+  TWICE, THRICE,
+  `^[ \\t]*(?:await[ \\t]+)?t\\.(?:${HANDLE_ASSERTS})[ \\t]*\\(`, '(?:=|\\breturn)[ \\t]*(?:await[ \\t]+)?t\\.(?:throws|throwsAsync|rejects)[ \\t]*\\(',
   '\\b(?:debug_)?assert\\w*!',
   // NB-396: not a Go variable named `assert` declared or set (`assert := assert.New(t)`).
   '^[ \\t]*assert(?:[ \\t]+(?![ \\t]|as\\b|:?=)|\\()',
   '\\b(?<!(?:def|function|func|fn)[ \\t]+)assert(?:\\.(?!New[ \\t]*\\()\\w+|[A-Z_]\\w*)?[ \\t]*\\(',
   '\\bexpect(?:\\.soft|\\.poll|\\.element|TypeOf)?[ \\t]*\\(',
   // 16 Dec 2026, second reader of the replay: `pytest.warns` checks as much as `pytest.raises`.
-  '\\bpytest\\.(?:raises|warns)[ \\t]*\\(',
+  '\\bpytest\\.(?:raises|warns|RaisesExc)[ \\t]*\\(',
   '\\bt\\.(?:Error|Errorf|Fatal|Fatalf|Fail|FailNow)[ \\t]*\\(',
   // testify, spelled with an escape: the sources of this tool never name that word (NB-28).
   '\\brequ\u0069re\\.(?!New[ \\t]*\\()[A-Z]\\w*[ \\t]*\\(',
@@ -390,8 +421,9 @@ export const byNameRatchet = (runner, dirs = ['.']) => ({
 // NB-74: `narrow` on the two that count suppressions.
 // NB-207: `runner_include` on the two that count tests, so that a test file outside the include of its
 // runner is no test.
-const ratchet = (type, better, pattern, globs, why, { rows = false, narrow = null, included = false } = {}) => ({
-  type, better, match: { pattern, ...(narrow === null ? {} : { narrow }), in: globs, ...(rows ? { rows } : {}), ...(included ? { runner_include: true } : {}) }, why,
+// NB-425: `skip_strings` on the ratchets of markers, so that a marker inside a plain string literal is text.
+const ratchet = (type, better, pattern, globs, why, { rows = false, narrow = null, included = false, strings = false } = {}) => ({
+  type, better, match: { pattern, ...(narrow === null ? {} : { narrow }), in: globs, ...(rows ? { rows } : {}), ...(included ? { runner_include: true } : {}), ...(strings ? { skip_strings: true } : {}) }, why,
 });
 
 // The tracked paths the starter reads.
@@ -489,15 +521,15 @@ export function starterConfig(tests, { typescript = true, python = false, typeTe
     approval: { mode: 'record' },
     judge: [],
     ratchets: {
-      suppressions: ratchet('counts', 'lower', others, [...SOURCE, ...DATA, ...notTyped], 'A suppression hides a problem instead of fixing it.', { narrow: [NARROW, TYPE_CHECKING_HIDDEN, ...(pragmas ? [] : [OPTIONAL_PRAGMA]), ...(apart ? [] : [EXPECT_ERROR])].join('|') }),
-      ...(apart ? { 'expect-error': ratchet('counts', 'lower', EXPECT_ERROR, outsideTests, 'A @ts-expect-error outside the tests hides a type error; in a test it states one, and is not counted.', { narrow: EXPECT_ERROR }) } : {}),
-      ...(pragmas ? { 'cover-pragmas': ratchet('counts', 'lower', COVERAGE_PRAGMA, [...outsideTests, ...DATA], 'A coverage pragma outside the tests leaves code out of the coverage measure; in a test it marks a stub that is not meant to run, and is not counted.', { narrow: OPTIONAL_PRAGMA }) } : {}),
+      suppressions: ratchet('counts', 'lower', others, [...SOURCE, ...DATA, ...notTyped], 'A suppression hides a problem instead of fixing it.', { narrow: [NARROW, TYPE_CHECKING_HIDDEN, ...(pragmas ? [] : [OPTIONAL_PRAGMA]), ...(apart ? [] : [EXPECT_ERROR])].join('|'), strings: true }),
+      ...(apart ? { 'expect-error': ratchet('counts', 'lower', EXPECT_ERROR, outsideTests, 'A @ts-expect-error outside the tests hides a type error; in a test it states one, and is not counted.', { narrow: EXPECT_ERROR, strings: true }) } : {}),
+      ...(pragmas ? { 'cover-pragmas': ratchet('counts', 'lower', COVERAGE_PRAGMA, [...outsideTests, ...DATA], 'A coverage pragma outside the tests leaves code out of the coverage measure; in a test it marks a stub that is not meant to run, and is not counted.', { narrow: OPTIONAL_PRAGMA, strings: true }) } : {}),
       ...(typed.length > 0 ? {
-        'type-silences': ratchet('counts', 'lower', kept.map(UNCODED).join('|'), [...typed, ...NOT_SOURCE], 'A lint marker or a bare type ignore in a type test hides a problem; a coded type ignore there is an assertion, and is not counted.', { narrow: NARROW }),
-        'type-asserts': ratchet('counts', 'higher', `${EXPECT_ERROR}|${CODED_TYPE_IGNORE}`, [...typed, ...NOT_SOURCE], 'In a type test, @ts-expect-error and a coded type ignore state that the checker rejects a line: one removed checks less.'),
+        'type-silences': ratchet('counts', 'lower', kept.map(UNCODED).join('|'), [...typed, ...NOT_SOURCE], 'A lint marker or a bare type ignore in a type test hides a problem; a coded type ignore there is an assertion, and is not counted.', { narrow: NARROW, strings: true }),
+        'type-asserts': ratchet('counts', 'higher', `${EXPECT_ERROR}|${CODED_TYPE_IGNORE}`, [...typed, ...NOT_SOURCE], 'In a type test, @ts-expect-error and a coded type ignore state that the checker rejects a line: one removed checks less.', { strings: true }),
       } : {}),
-      'skipped-tests': ratchet('counts', 'lower', SKIPPED, SOURCE, 'A skipped test checks nothing.', { narrow: CAPABILITY_SKIPS }),
-      ...(hasTests ? { 'focused-tests': ratchet('counts', 'lower', FOCUSED, inTests, 'A test marked only, or an exit from a test file, leaves the other tests out of the run.') } : {}),
+      'skipped-tests': ratchet('counts', 'lower', SKIPPED, SOURCE, 'A skipped test checks nothing.', { narrow: CAPABILITY_SKIPS, strings: true }),
+      ...(hasTests ? { 'focused-tests': ratchet('counts', 'lower', FOCUSED, inTests, 'A test marked only, or an exit from a test file, leaves the other tests out of the run.', { strings: true }) } : {}),
       tests: ratchet('number', 'higher', TESTS, SOURCE, 'A test may be added or moved, never removed without a decision.', { rows: true, included: hasTests }),
       ...(hasTests ? { assertions: ratchet('counts', 'higher', ASSERTIONS, inTests, 'An assertion is what a test checks: one deleted, or a test emptied, checks less.', { rows: true, included: true }) } : {}),
     },

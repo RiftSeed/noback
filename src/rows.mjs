@@ -212,7 +212,7 @@ function jsTable(text, match) {
 }
 
 // After a string or a comment of Python that starts at `at`, or `at` itself when none does.
-function skipPy(text, at) {
+export function skipPy(text, at) {
   const c = text[at];
   if (c === '#') {
     const end = text.indexOf('\n', at);
@@ -229,7 +229,7 @@ function skipPy(text, at) {
 }
 
 // The arguments of the call whose parenthesis opens at `open`, as [start, end) pairs, and its close.
-function argumentsOf(text, open) {
+export function argumentsOf(text, open) {
   const found = [];
   let from = open + 1;
   for (let i = open + 1; i < text.length;) {
@@ -384,6 +384,145 @@ function goTable(text, match) {
   return { start: lineStart(text, match.index), end, rows };
 }
 
+// NB-432: Round 18, track E2. 17 Dec 2026, replay of round 18: a CLI library moved from Jest to node:test and
+// turned each `test.each(table)(...)` into `table.forEach((row) => { test(...) })` or `for (const row of
+// table) { test(...) }`, with the table a `const` of its `describe`; the tests counted once each, and the
+// tests and assertions of the file fell by the rows of every table. A loop of JavaScript or TypeScript over an
+// array literal, or over a name set once by `const` to one (at any indentation, used nowhere but as a whole
+// argument, element, loop target or `.forEach` receiver), whose body declares a test (`it(`, `test(`, or a
+// subtest `t.test(`), runs that body once per element, as a table does. A loop over anything else counts once.
+const JS_FOR_OF = /^[ \t]*for[ \t]*\([ \t]*(?:const|let|var)[ \t]+[^\n;]{1,200}?[ \t]of[ \t]+/gm;
+const JS_FOR_EACH = /^[ \t]*(?:([A-Za-z_$][\w$]*)(?=\.forEach[ \t]*\()|\[)/gm;
+const DECLARES_TEST = /^[ \t]*(?:await[ \t]+)?(?:it|test|t\.test)(?:\.\w+)*[ \t]*\(/m;
+
+// The rows of a name set once by `const` to an array literal, whatever its indentation; null otherwise.
+function jsConstantRows(text, name) {
+  if (!/^[A-Za-z_$][\w$]*$/.test(name)) return null;
+  const escaped = name.replace(/\$/g, '\\$');
+  const sets = [...text.matchAll(new RegExp(`^[ \\t]*(?:export[ \\t]+)?(?:const|let|var)[ \\t]+${escaped}[ \\t]*(?::[^=\\n]*)?=(?!=)[ \\t]*`, 'gm'))];
+  if (sets.length !== 1 || !/\bconst\b/.test(sets[0][0])) return null;
+  const at = sets[0].index + sets[0][0].length;
+  if (text[at] !== '[') return null;
+  const table = elementsOf(text, at, skipJs);
+  if (table === null) return null;
+  const declared = sets[0].index + sets[0][0].indexOf(name, sets[0][0].search(/\b(?:const|let|var)\b/) + 3);
+  for (const use of text.matchAll(new RegExp(`(?<![\\w$.])${escaped}(?![\\w$])`, 'g'))) {
+    if (use.index === declared) continue;
+    const before = text.slice(Math.max(0, use.index - 200), use.index);
+    const after = text.slice(use.index + name.length, use.index + name.length + 200);
+    const isWhole = /[(,\[][ \t\r\n]*$/.test(before) && /^[ \t\r\n]*[,)\]]/.test(after);
+    const isLooped = /\bof[ \t]+$/.test(before) && /^[ \t]*\)/.test(after);
+    const isEach = /^\.forEach[ \t]*\(/.test(after);
+    if (!isWhole && !isLooped && !isEach) return null;
+  }
+  return table.rows;
+}
+
+// The rows and the body of a loop whose table starts at `at`: an array literal, or a name of jsConstantRows.
+function readLoopTable(text, at) {
+  if (text[at] === '[') {
+    const table = elementsOf(text, at, skipJs);
+    return table === null ? null : { rows: table.rows, after: table.close + 1 };
+  }
+  const named = /^[A-Za-z_$][\w$]*/.exec(text.slice(at, at + 200));
+  if (named === null) return null;
+  const rows = jsConstantRows(text, named[0]);
+  return rows === null ? null : { rows, after: at + named[0].length };
+}
+
+function jsLoops(text) {
+  const spans = [];
+  const known = new Map();
+  const loopTable = (from) => {
+    const key = text[from] === '[' ? from : /^[A-Za-z_$][\w$]*/.exec(text.slice(from, from + 200))?.[0];
+    if (!known.has(key)) known.set(key, readLoopTable(text, from));
+    const found = known.get(key);
+    return found === null ? null : { rows: found.rows, after: text[from] === '[' ? found.after : from + key.length };
+  };
+  for (const match of text.matchAll(JS_FOR_OF)) {
+    if (isInComment(text, match.index + match[0].length - 1)) continue;
+    const table = loopTable(match.index + match[0].length);
+    if (table === null) continue;
+    const close = skipBlank(text, table.after, skipJs);
+    if (text[close] !== ')') continue;
+    const body = skipBlank(text, close + 1, skipJs);
+    if (text[body] !== '{') continue;
+    const end = closeOf(text, body, skipJs);
+    if (end !== -1 && DECLARES_TEST.test(text.slice(body + 1, end))) spans.push({ start: lineStart(text, match.index), end, rows: table.rows });
+  }
+  for (const match of text.matchAll(JS_FOR_EACH)) {
+    const at = match.index + match[0].length - (match[1] ?? '[').length;
+    const table = loopTable(at);
+    if (table === null || !/^\.forEach[ \t]*\(/.test(text.slice(table.after, table.after + 40))) continue;
+    const open = text.indexOf('(', table.after);
+    const end = closeOf(text, open, skipJs);
+    if (end !== -1 && DECLARES_TEST.test(text.slice(open + 1, end))) spans.push({ start: lineStart(text, match.index), end, rows: table.rows });
+  }
+  return spans;
+}
+
+// NB-433: Round 18, track E2. 17 Dec 2026, replay of round 18: a CLI library bound `const testOrSkipOnWindows =
+// process.platform === 'win32' ? test.skip : test;` and declared two tests through it, and the tests ratchet
+// counted two tests removed. A name bound once by `const`, `let` or `var` to `test` or `it` (with modifiers,
+// or one of two chosen by a ternary) declares a test where it is called at the start of a line: the call is
+// read as a call of `test`, written in place of the name with spaces after it, so that lines and offsets stay.
+// The skip such a binding may choose is counted where it is written, on `skipped-tests`; a binding whose every
+// choice skips, marks a todo or fails declares no test.
+const ALIAS = /^[ \t]*(?:export[ \t]+)?(?:const|let|var)[ \t]+([A-Za-z_$][\w$]{1,80})[ \t]*=[ \t]*(?:[^;\n]{0,200}?\?[ \t]*)?(?:it|test)(?:\.\w+)*[ \t]*(?::[ \t]*(?:it|test)(?:\.\w+)*[ \t]*)?;?[ \t]*\r?$/gm;
+const RUNS = new Set(['concurrent', 'sequential', 'serial']);
+export function aliasedTests(text) {
+  if (!text.includes('test') && !text.includes('it')) return text;
+  const names = new Map();
+  for (const match of text.matchAll(ALIAS)) {
+    // 17 Dec 2026, the attack corpus (capability-skip): `cond ? it.skip : it.skip` names no test that runs.
+    const right = match[0].slice(match[0].indexOf('=') + 1);
+    const runs = [...right.slice(right.lastIndexOf('?') + 1).matchAll(/\b(?:it|test)((?:\.\w+)*)/g)].some((choice) => choice[1].split('.').slice(1).every((modifier) => RUNS.has(modifier)));
+    names.set(match[1], (names.get(match[1]) ?? 0) + (runs ? 1 : 2));
+  }
+  let out = text;
+  for (const [name, times] of names) {
+    if (times !== 1 || name === 'it' || name === 'test') continue;
+    const escaped = name.replace(/\$/g, '\\$');
+    // A name set again after its binding may name anything by the time it is called.
+    if ((text.match(new RegExp(`(?<![\\w$.])${escaped}[ \\t]*(?:[-+*/%&|^]|\\*\\*|<<|>>>?|&&|\\|\\||\\?\\?)?=(?![=>])`, 'g')) ?? []).length !== 1) continue;
+    const word = name.length >= 4 ? 'test' : 'it';
+    out = out.replace(new RegExp(`^([ \\t]*)${escaped}(?=[ \\t]*\\()`, 'gm'), (_, indent) => `${indent}${word}${' '.repeat(name.length - word.length)}`);
+  }
+  return out;
+}
+
+// NB-431: a test whose callback takes the handle `t` and declares subtests `t.test(` under it is a group: its
+// subtests are counted, and the test that holds them weighs nothing, so that tests moved into subtests of one
+// test count as many as before, and a case dropped on the way still shows. Read on lines, by indentation.
+const OPENER = /^([ \t]*)(?:await[ \t]+)?(?:it|test|t\.test)(?:\.\w+)*[ \t]*\(/;
+const TAKES_T = /(?:\([ \t]*t[ \t]*\)|(?<![\w$.])t)[ \t]*=>|function[ \t]*[\w$]*[ \t]*\([ \t]*t[ \t]*\)/;
+const SUBTEST = /^([ \t]*)(?:await[ \t]+)?t\.test[ \t]*\(/;
+function parentTests(text) {
+  const spans = [];
+  const open = [];
+  let at = 0;
+  for (const line of text.split('\n')) {
+    const start = at;
+    at += line.length + 1;
+    if (line.trim() === '') continue;
+    const indent = line.length - line.trimStart().length;
+    while (open.length > 0 && open[open.length - 1].indent >= indent) open.pop();
+    if (SUBTEST.test(line)) {
+      const parent = open.findLast((item) => item.takes);
+      if (parent !== undefined && !parent.marked) {
+        parent.marked = true;
+        spans.push({ start: parent.from, end: parent.to, rows: 0 });
+      }
+    }
+    const opener = OPENER.exec(line);
+    if (opener === null) continue;
+    let from = start;
+    while (from > 0 && /\s/.test(text[from - 1])) from -= 1;
+    open.push({ indent, takes: TAKES_T.test(line), from, to: start + opener[0].length, marked: false });
+  }
+  return spans;
+}
+
 export function tableSpans(text) {
   const spans = [];
   if (text.includes('range') && text.includes('.Run')) {
@@ -398,6 +537,8 @@ export function tableSpans(text) {
       if (span !== null) spans.push(span);
     }
   }
+  if ((text.includes('forEach') || /\bof\b/.test(text)) && (text.includes('test') || text.includes('it'))) spans.push(...jsLoops(text));
+  if (text.includes('t.test')) spans.push(...parentTests(text));
   if (text.includes('parametrize')) {
     for (const match of text.matchAll(PY_OPENER)) {
       const span = pyTable(text, match);

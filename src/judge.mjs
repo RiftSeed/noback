@@ -958,7 +958,7 @@ function typeTestLoosenings(root, base) {
       const folder = typeTestFolder(glob, path);
       return folder !== null && !atBase.some((file) => file.startsWith(`${folder}/`));
     }));
-    const counts = countsIn(name, def, root, fresh.map((path) => readFileSync(join(root, path))));
+    const counts = countsIn(name, def, root, fresh.map((path) => readFileSync(join(root, path))), fresh);
     fresh.forEach((path, index) => {
       if (counts[index] > 0) found.set(path, [...(found.get(path) ?? []), `${counts[index]} ${name}`]);
     });
