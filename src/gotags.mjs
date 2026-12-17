@@ -28,6 +28,21 @@ export function customTags(line) {
   return [...new Set(tags.map(([, , tag]) => tag))];
 }
 
+// NB-398: Round 17, track B. 17 Dec 2026, replay of round 17: a package copied into a Go module kept its
+// constraints `//go:build !js && !appengine && !safe && !disableunsafe` and `!cgo || !testcgo`, and each was
+// counted as a test taken out of the run. A constraint whose every tag that does not pick the platform is
+// written only right after `!` holds when no tag is set, as in a plain `go test`: whether the file is built
+// then rests on the platform alone. True for such a line with at least one custom tag; a tag written
+// once without `!`, or under a `!` before a parenthesis, makes it false.
+export function negatedOnly(line) {
+  const found = CONSTRAINT.exec(String(line).trim());
+  if (found === null) return false;
+  const custom = customTags(line);
+  if (custom === null || custom.length === 0) return false;
+  const text = found[1] ?? '';
+  return custom.every((tag) => [...text.matchAll(/(!?)[ \t]*([A-Za-z0-9_.]+)/g)].filter(([, , name]) => name === tag).every(([, not]) => not === '!'));
+}
+
 // The tags the build constraints of the tracked .go files name, at `commit` or in the working tree.
 export function constraintTags(root, commit = null) {
   const args = ['grep', '-h', '-I', '-E', '-e', '^//go:build([[:space:]]|$)', '-e', '^//[[:space:]]*\\+build([[:space:]]|$)', ...(commit === null ? [] : [commit]), '--', '*.go'];

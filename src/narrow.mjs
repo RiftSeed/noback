@@ -92,6 +92,10 @@ const CLAIMS = [
   ['failing', 'the change adds tests marked to fail, known failures it documents'],
   // NB-341: a new test that skips itself on a condition, with its reason.
   ['conditional', 'the change adds tests that skip themselves on a condition, each with its reason'],
+  // NB-405: a new Go test that skips after deferring a check: the skip is what it checks.
+  ['deferred', 'the change adds tests that skip after deferring a check, the skip being what they check'],
+  // NB-406: a new test file that repeats a line test files of the base hold in the same position.
+  ['boilerplate', 'the change adds test files that repeat lines test files of the base hold in the same position'],
   // NB-253: a type test new in the change, in a folder the base did not hold.
   ['typed', 'the change says these files are type tests, where a @ts-expect-error fails once its error is gone'],
 ];

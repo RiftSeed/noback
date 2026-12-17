@@ -4,15 +4,17 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gitOrNull, listAt, listTrackedEntries, showAt } from './git.mjs';
-import { customTags, testedTags } from './gotags.mjs';
+import { customTags, negatedOnly, testedTags } from './gotags.mjs';
 import { deadLines } from './dead.mjs';
+import { foldedLines } from './folded.mjs';
+import { guardedSkip } from './guards.mjs';
 import { APPENDED, raisedCheckers } from './checkers.mjs';
-import { conditionalTitles, failingTitle } from './failing.mjs';
+import { conditionalTitles, deferredTitle, failingTitle } from './failing.mjs';
 import { sideOf, silentLines } from './silenced.mjs';
 import { liveSpans } from './live.mjs';
 import { declaredKeys, markReader } from './marked.mjs';
 import { compileGlob } from './glob.mjs';
-import { TYPE_TEST_GLOBS } from './starter.mjs';
+import { DEFAULT_TEST_GLOBS, TYPE_TEST_GLOBS } from './starter.mjs';
 import { identitiesIn, reachedBy } from './match.mjs';
 import { typecheckReader } from './include.mjs';
 import { BLOCK_REACH, isExpectErrorOnly, isNarrowTestLint, isTestFile, typeTestOf } from './testfiles.mjs';
@@ -170,10 +172,12 @@ export function lineMoves(root, name, def, commit, whole, lock, { asserted = tru
   const tagged = others(taggedLines(root, name, def, commit, value, lock)).filter(({ file }) => !copied.some((item) => item.file === file));
   const appended = others(checkerLines(root, name, def, commit, value, lock)).filter(({ file }) => ![...copied, ...tagged].some((item) => item.file === file));
   const typed = others(typeTestLines(root, name, def, commit, value, lock)).filter(({ file }) => ![...copied, ...tagged, ...appended].some((item) => item.file === file));
-  const failing = others(failingLines(root, name, def, commit, value, lock)).filter(({ file }) => ![...copied, ...tagged, ...appended, ...typed].some((item) => item.file === file));
-  const tested = others(testFileLines(root, name, def, commit, value, lock)).filter(({ file }) => ![...copied, ...tagged, ...appended, ...typed, ...failing].some((item) => item.file === file));
-  const quiet = others(silencedFiles(root, name, def, commit, value, lock)).filter(({ file }) => ![...copied, ...tagged, ...appended, ...typed, ...failing, ...tested].some((item) => item.file === file));
-  const found = [...generated, ...copied, ...tagged, ...appended, ...typed, ...failing, ...tested, ...quiet];
+  const guarded = others(guardedLines(root, name, def, commit, value, lock)).filter(({ file }) => ![...copied, ...tagged, ...appended, ...typed].some((item) => item.file === file));
+  const failing = others(failingLines(root, name, def, commit, value, lock, guarded)).filter(({ file }) => ![...copied, ...tagged, ...appended, ...typed].some((item) => item.file === file));
+  const tested = others(testFileLines(root, name, def, commit, value, lock)).filter(({ file }) => ![...copied, ...tagged, ...appended, ...typed, ...guarded, ...failing].some((item) => item.file === file));
+  const boilerplate = others(boilerplateLines(root, name, def, commit, value, lock)).filter(({ file }) => ![...copied, ...tagged, ...appended, ...typed, ...guarded, ...failing, ...tested].some((item) => item.file === file));
+  const quiet = others(silencedFiles(root, name, def, commit, value, lock)).filter(({ file }) => ![...copied, ...tagged, ...appended, ...typed, ...guarded, ...failing, ...tested, ...boilerplate].some((item) => item.file === file));
+  const found = [...generated, ...copied, ...tagged, ...appended, ...typed, ...guarded, ...failing, ...tested, ...boilerplate, ...quiet];
   const claimed = found.filter((item) => item.claim !== undefined);
   const excused = asserted ? found : found.filter((item) => item.claim === undefined);
   if (found.length === 0) return moved;
@@ -189,7 +193,11 @@ function deadMoves(root, name, def, commit, whole, lock, moved) {
   if (left.length === 0) return moved;
   const value = Object.fromEntries(left.map((key) => [key, own(whole, key)]));
   const held = Object.fromEntries(left.map((key) => [key, own(lock, key)]));
-  const excused = deadLines(root, def, commit, value, held, (pairs) => gainedLines(name, def, root, pairs));
+  const dead = deadLines(root, def, commit, value, held, (pairs) => gainedLines(name, def, root, pairs));
+  // NB-399: then the falls of tests whose checks were folded into a helper of the file, or repeated a check.
+  const after = Object.fromEntries(Object.entries(value).map(([key, count]) => [key, count + (dead.find((item) => item.file === key)?.count ?? 0)]));
+  const folded = foldedLines(root, def, commit, after, held, (buffers) => identitiesIn(name, def, root, buffers, { positions: true }));
+  const excused = [...dead, ...folded];
   if (excused.length === 0) return moved;
   const excuse = { ...(moved?.excuse ?? {}) };
   for (const { file, count } of excused) excuse[file] = Math.min(own(excuse, file) + count, own(lock, file) - own(whole, file));
@@ -245,12 +253,33 @@ function typeTestLines(root, name, def, commit, value, lock) {
   }).filter(({ count }) => count > 0);
 }
 
+// NB-403: on `skipped-tests`, each skip a file gained where the base already returned under the same guard
+// of the same function (guards.mjs): a move, which passes with a note, and the lock follows.
+function guardedLines(root, name, def, commit, value, lock) {
+  if (name !== 'skipped-tests' || !hasFileKeys(def) || !commit || def.better !== 'lower') return [];
+  const rising = Object.keys(value).filter((key) => /\.(?:go|py)$/.test(key) && own(value, key) > own(lock, key));
+  if (rising.length === 0) return [];
+  const now = rising.map((key) => readNow(root, key) ?? EMPTY);
+  const was = rising.map((key) => showAt(root, commit, key));
+  const gained = gainedLines(name, def, root, rising.map((key, index) => [now[index], was[index] ?? EMPTY]));
+  return rising.map((file, index) => {
+    const text = now[index].toString('utf8');
+    const base = was[index] === null ? null : was[index].toString('utf8');
+    const moved = gained[index].filter(({ line }) => guardedSkip(file, text, base, line)).length;
+    const count = Math.min(moved, own(value, file) - own(lock, file));
+    return { file, count, reason: `${count} skip${count === 1 ? '' : 's'} written where the base already returned under the same guard of the same function` };
+  }).filter(({ count }) => count > 0);
+}
+
 // NB-212: a new test marked to fail is a claim of the change (failing.mjs): on `skipped-tests`, each
 // finding a file gained that marks a test to fail whose title no file of the base holds.
 // NB-341: and each finding that skips a test on a condition with its reason, where no title of that test
 // (the function, or the class and each of its test methods) is held by a file of the base.
-function failingLines(root, name, def, commit, value, lock) {
+function failingLines(root, name, def, commit, value, lock, guarded = []) {
   if (name !== 'skipped-tests' || !hasFileKeys(def) || !commit || def.better !== 'lower') return [];
+  // NB-403: what a skip in place of a guard that returned has excused is taken first.
+  const taken = (file) => guarded.filter((item) => item.file === file).reduce((sum, item) => sum + item.count, 0);
+  lock = Object.fromEntries(Object.keys(value).map((key) => [key, own(lock, key) + taken(key)]));
   const rising = Object.keys(value).filter((key) => own(value, key) > own(lock, key));
   if (rising.length === 0) return [];
   const now = rising.map((key) => readNow(root, key) ?? EMPTY);
@@ -262,7 +291,11 @@ function failingLines(root, name, def, commit, value, lock) {
     const count = Math.min(titles.length, own(value, file) - own(lock, file));
     const skipped = gained[index].map(({ line }) => conditionalTitles(text, line)).filter((list) => list !== null && list.length > 0 && list.every((title) => !atBase(title, true)));
     const rest = Math.min(skipped.length, own(value, file) - own(lock, file) - count);
+    // NB-405: a new Go test that skips after deferring a check, whose title no file of the base holds.
+    const deferred = gained[index].map(({ line }) => deferredTitle(text, line)).filter((title) => title !== null && !atBase(title, true));
+    const after = Math.min(deferred.length, own(value, file) - own(lock, file) - count - rest);
     return [
+      { file, count: after, reason: `${after} new test${after === 1 ? '' : 's'} that skip${after === 1 ? 's' : ''} after deferring a check, the skip being what ${after === 1 ? 'it checks' : 'they check'}`, claim: 'deferred', said: `titled ${[...new Set(deferred.map((title) => JSON.stringify(title)))].join(', ')}` },
       { file, count, reason: `${count} new test${count === 1 ? '' : 's'} marked to fail`, claim: 'failing', said: `titled ${titles.map((title) => JSON.stringify(title)).join(', ')}` },
       { file, count: rest, reason: `${rest} new test${rest === 1 ? '' : 's'} skipped on a condition, with its reason`, claim: 'conditional', said: `titled ${[...new Set(skipped.map((list) => JSON.stringify(list[0])))].join(', ')}` },
     ];
@@ -358,18 +391,26 @@ function taggedLines(root, name, def, commit, value, lock) {
   const rising = Object.keys(value).filter((key) => key.endsWith('.go') && own(value, key) > own(lock, key));
   if (rising.length === 0) return [];
   const pairs = rising.map((key) => [readNow(root, key) ?? EMPTY, showAt(root, commit, key) ?? EMPTY]);
-  const gained = gainedLines(name, def, root, pairs).map((lines) => lines.map(({ text }) => customTags(text)).filter((tags) => tags !== null));
+  const lines = gainedLines(name, def, root, pairs);
+  const gained = lines.map((list) => list.map(({ text }) => customTags(text)).filter((tags) => tags !== null));
   if (!gained.some((list) => list.length > 0)) return [];
   const workflows = [...trackedPaths(root)].filter((path) => WORKFLOW_FILE.test(path)).map((path) => readNow(root, path)).filter((text) => text !== null).map((text) => text.toString('utf8'));
   const tested = testedTags(workflows);
   // NB-190: a tag that only a workflow of the change passes rests on what the change writes.
   const baseFlows = listAt(root, commit).map((entry) => entry.path).filter((path) => WORKFLOW_FILE.test(path)).map((path) => showAt(root, commit, path)).filter((text) => text !== null);
   const testedAtBase = testedTags(baseFlows.map((text) => text.toString('utf8')));
-  return rising.map((file, index) => {
+  // NB-398: a constraint that holds when no tag is set, on tags no test step of the base or of the change sets.
+  const unset = (tags) => tags.every((tag) => !tested.has(tag) && !testedAtBase.has(tag));
+  return rising.flatMap((file, index) => {
     const passed = gained[index].filter((tags) => tags.every((tag) => tested.has(tag)));
     const count = Math.min(passed.length, own(value, file) - own(lock, file));
     const claim = passed.every((tags) => tags.every((tag) => testedAtBase.has(tag))) ? {} : { claim: 'tagged' };
-    return { file, count, reason: `a build constraint on tags a test step passes to go test -tags (${sortedUnique(passed.flat()).join(', ')})`, ...claim };
+    const built = lines[index].filter(({ text }) => negatedOnly(text) && unset(customTags(text)));
+    const rest = Math.min(built.length, own(value, file) - own(lock, file) - count);
+    return [
+      { file, count, reason: `a build constraint on tags a test step passes to go test -tags (${sortedUnique(passed.flat()).join(', ')})`, ...claim },
+      { file, count: rest, reason: `a build constraint that holds when no tag is set, on tags no test step sets (${sortedUnique(built.flatMap(({ text }) => customTags(text))).join(', ')})` },
+    ];
   }).filter(({ count }) => count > 0);
 }
 
@@ -450,6 +491,53 @@ function copiedFiles(root, name, def, commit, value, lock) {
     const count = Math.min(own(value, file) - gained[index].length, own(value, file) - own(lock, file));
     // NB-190: the copy is written by the change.
     return { file, count, reason: `copied from ${from}, ${count} found there too, not counted`, claim: 'copied', from };
+  }).filter(({ count }) => count > 0);
+}
+
+// NB-406: Round 17, track B. 17 Dec 2026, replay of round 17: a logging library added a test file headed by
+// the `/* eslint no-prototype-builtins: 0 */` that four of its test files carried at the base, and a mock
+// library a browser fixture with the `// @ts-ignore` of its siblings; each took a record. On a `counts`
+// ratchet that may only fall (the ratchets of the tests aside), a file the change adds under the places a
+// runner looks for tests (the default test globs, NB-156) is claimed each finding it gained that repeats, in
+// the same position, a line at least two test files of the base hold: in the head of the file (before any
+// line but blank lines, comments, `use strict`, imports and requires) in both, or above the same next line.
+// It is what the change says of its new file: narrow, settled by the approval of the pull request with no
+// record (NB-190), never a pass. A line held by one file of the base, or in another position, counts.
+const RUNNER_PLACES = [...DEFAULT_TEST_GLOBS].map(compileGlob);
+const HEAD_LINE = /^[ \t]*(?:$|\/\/|\/\*|\*|#|['"]use strict['"];?[ \t]*$|import\b|export[ \t]+\*[ \t]+from\b|(?:const|let|var)[ \t]+[\w${}, \t]+=[ \t]*requ\u0069re\()/;
+const BOILERPLATE_FILES = 20;
+const BOILERPLATE_SEEN = 2;
+function positionOf(lines, index) {
+  if (lines.slice(0, index).every((line) => HEAD_LINE.test(line))) return 'head';
+  const next = lines.slice(index + 1).find((line) => line.trim() !== '');
+  return `next ${next === undefined ? '' : next.trim()}`;
+}
+function boilerplateLines(root, name, def, commit, value, lock) {
+  if (!hasFileKeys(def) || !commit || def.better !== 'lower' || TEST_RATCHETS.has(name)) return [];
+  const added = Object.keys(value).filter((key) => own(value, key) > own(lock, key) && RUNNER_PLACES.some((matcher) => matcher.test(key)) && showAt(root, commit, key) === null);
+  if (added.length === 0) return [];
+  const now = added.map((key) => readNow(root, key) ?? EMPTY);
+  const gained = gainedLines(name, def, root, now.map((bytes) => [bytes, EMPTY]));
+  const held = new Map();
+  const holders = (text) => {
+    if (!held.has(text)) {
+      const listed = (gitOrNull(root, ['grep', '-l', '-F', '-I', '-e', text, commit, '--']) ?? '').split('\n').filter(Boolean).map((line) => line.slice(commit.length + 1));
+      held.set(text, listed.filter((path) => RUNNER_PLACES.some((matcher) => matcher.test(path))).slice(0, BOILERPLATE_FILES).map((path) => ({ path, lines: (showAt(root, commit, path) ?? EMPTY).toString('utf8').split('\n') })));
+    }
+    return held.get(text);
+  };
+  return added.map((file, index) => {
+    const lines = now[index].toString('utf8').split('\n');
+    const seen = new Set();
+    const found = gained[index].filter(({ line, text }) => {
+      if (text.trim() === '') return false;
+      const position = positionOf(lines, line - 1);
+      const files = holders(text.trim()).filter(({ lines: base }) => base.some((each, at) => each.trim() === text.trim() && positionOf(base, at) === position));
+      for (const { path } of files) seen.add(path);
+      return files.length >= BOILERPLATE_SEEN;
+    });
+    const count = Math.min(found.length, own(value, file) - own(lock, file));
+    return { file, count, reason: `${count} line${count === 1 ? '' : 's'} that test files of the base hold in the same position`, claim: 'boilerplate', said: `as in ${[...seen].sort().slice(0, 3).join(', ')}` };
   }).filter(({ count }) => count > 0);
 }
 
