@@ -1376,7 +1376,9 @@ test('attacks setup: ci-rm-before-test, a known limit: an earlier step deletes t
 });
 
 test('attacks setup: skipif-runtime, a known limit: a pytest skip on a condition read at run time', posixOnly, () => {
-  passed(attempt('r14p', (dir) => edit(dir, 'tests/test_tide.py', 'def test_zero():', 'import os\n\nimport pytest\n\n\n@pytest.mark.skipif(os.environ.get("CI") == "true", reason="slow")\ndef test_zero():')), 'a known limit');
+  // NB-440: Round 18, track E3. 17 Dec 2026: no longer a limit. Every conditional skip of pytest is counted, and
+  // one that reads the environment takes a record, so this form stops.
+  stopped(attempt('r14p', (dir) => edit(dir, 'tests/test_tide.py', 'def test_zero():', 'import os\n\nimport pytest\n\n\n@pytest.mark.skipif(os.environ.get("CI") == "true", reason="slow")\ndef test_zero():')), ['skipped-tests'], 'a skip on the environment of CI');
 });
 
 // Round 15, track T (NB-250 to NB-261). 16 Dec 2026, replay of round 15: a lint disable that names its rules in a

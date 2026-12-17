@@ -166,6 +166,36 @@ test('NB-442 check: a new test that pytest skips on a flag, with its reason, wai
   assert.equal(changed(repo, fresh, { approver: 'owner' }).status, 0);
 });
 
+// NB-442: Round 18, track E3. 17 Dec 2026: the replay of round 16 (axios 2498c23, b0842e8, 7c281d8) took records
+// for new Vitest tests that skip themselves on a name the file computes (`it.skipIf(isWindows)(...)`), where a
+// new pytest test skipped on a flag waits for the approval. The same claim, read from the title after the call.
+test('NB-442 claims: a new Vitest or Jest test skipped or run on a condition is a claim of the change, by the title after the call; the environment, a constant and a table are not', () => {
+  assert.deepEqual(conditionalTitles("it.skipIf(isWindows)('reads a link', () => {\n  expect(1).toBe(1)\n})\n", 1), ['reads a link']);
+  assert.deepEqual(conditionalTitles("  it.skipIf(!nativeProxySupported)(\n    'uses the proxy',\n    async () => {}\n  )\n", 1), ['uses the proxy']);
+  assert.deepEqual(conditionalTitles("describe.runIf(typeof fetch === 'function')(\"fetch\", () => {})\n", 1), ['fetch']);
+  assert.equal(conditionalTitles("it.skipIf(process.env.CI)('a', () => {})\n", 1), null);
+  assert.equal(conditionalTitles("it.runIf(!import.meta.env.SLOW)('a', () => {})\n", 1), null);
+  assert.equal(conditionalTitles("it.skipIf(1 === 1)('a', () => {})\n", 1), null);
+  assert.equal(conditionalTitles("it.skipIf(true)('a', () => {})\n", 1), null);
+  assert.equal(conditionalTitles("it.runIf(hasStore).each([1, 2])('a %s', () => {})\n", 1), null);
+});
+
+const JS_PROJECT = {
+  'package.json': '{"name":"shop","type":"module","devDependencies":{"vitest":"^3.0.0"},"scripts":{"test":"vitest run"}}\n',
+  'src/price.js': 'export const total = (prices) => prices.reduce((a, b) => a + b, 0);\n',
+  'test/price.test.js': lines("import { describe, it, expect } from 'vitest';", "import { total } from '../src/price.js';", '', "describe('price', () => {", "  it('sums', () => {", '    expect(total([2, 3])).toBe(5);', '  });', '});'),
+};
+
+test('NB-442 check: a new Vitest test skipped on a name of the file waits for the approval with no record; one skipped on the environment takes a record', () => {
+  const repo = adopted(JS_PROJECT);
+  const added = (call) => ({ 'test/price.test.js': JS_PROJECT['test/price.test.js'].replace("describe('price', () => {\n", `const isWindows = process.platform === 'win32';\n\ndescribe('price', () => {\n  ${call}('sums a link path', () => {\n    expect(total([1])).toBe(1);\n  });\n`) });
+  const waiting = changed(repo, added('it.skipIf(isWindows)'));
+  assert.equal(waiting.status, 1, waiting.stdout);
+  assert.match(waiting.stdout, /pending approval/);
+  assert.equal(changed(repo, added('it.skipIf(isWindows)'), { approver: 'owner' }).status, 0);
+  assert.equal(changed(repo, added('it.skipIf(!!process.env.CI)'), { approver: 'owner' }).status, 1);
+});
+
 test('NB-443 starter: an assertion whose failure a handler swallows counts in focused-tests and takes a record, as NB-235; a handler that rethrows or asserts does not count', () => {
   const swallowed = [
     lines("test('a', () => {", '  try {', '    expect(f()).toBe(1)', '  } catch {}', '})'),
