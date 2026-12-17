@@ -27,6 +27,13 @@ const DATA = ['!**/*.toml', '!**/*.cfg', '!**/*.ini', '!**/*.json', '!**/*.jsonc
 // How far back a match looks for a comment marker. Bounded, like every repeat that can run along a
 // line: unbounded, a file of one long line took seconds, since each match read the line again.
 const COMMENT_REACH = 240;
+// NB-395: Round 17, track B. 17 Dec 2026, replay of round 17: a test of a task runner wrote a child
+// program as a Python string, `"import signal, sys; ...; sys.exit(0)); "`, and the exit inside the string
+// was counted as an exit from the test file. A call that stands inside a string literal opened on its
+// line, by `"` or `'` with no `f` before it, is text, not code: the quotes before it on the line are
+// read in pairs, and one left open holds the call. An f-string can run what it holds, so it is code.
+// Looked back at only after the call itself matched, so the cost stays linear.
+const NOT_IN_STRING = `(?<!^(?:[^"'\\n]|"[^"\\n]{0,${COMMENT_REACH}}"|'[^'\\n]{0,${COMMENT_REACH}}'){0,${COMMENT_REACH}}(?<![fF][rRbB]?|[rRbB][fF])["'][^"'\\n]{0,${COMMENT_REACH}})`;
 
 // 15 Dec 2026, review of round 2: a plain string such as 'do not use eslint-disable here' counted as
 // a suppression. Each marker now stands in a comment (//, /*, <!--, #, or the * of a block comment),
@@ -147,8 +154,14 @@ const JS_FALSE = '(?:false|0|!1|!true|null|undefined)';
 // system. A `t.Skip` alone in an `if` whose condition only names systems or architectures with `==`
 // (joined by `||`) is not counted, as a skip on the platform in Python is not; `!=`, any other
 // condition, or a statement beside the skip is counted.
-const GO_PLATFORM_IS = 'runtime\\.GO(?:OS|ARCH)[ \\t]*==[ \\t]*"\\w+"';
-const GO_PLATFORM_GUARD = `^[ \\t]*if[ \\t]+${GO_PLATFORM_IS}(?:[ \\t]*\\|\\|[ \\t]*${GO_PLATFORM_IS})*[ \\t]*\\{[ \\t]*\\r?\\n[ \\t]*`;
+// NB-404: Round 17, track B. 17 Dec 2026, replay of round 17: a logging library skipped three tests under
+// `if runtime.Compiler == "tinygo" {`, after two lines of comment saying why, and each was counted. The
+// compiler is picked as the system is: a skip alone under `runtime.Compiler == "tinygo"` or `"gccgo"` runs the
+// test under the standard compiler, as NB-176 reads `!tinygo` in a build constraint; `"gc"` stays counted.
+// Up to five lines of comment may stand between the `if` and the skip, here and in the narrow skips of NB-257.
+const GO_PLATFORM_IS = '(?:runtime\\.GO(?:OS|ARCH)[ \\t]*==[ \\t]*"\\w+"|runtime\\.Compiler[ \\t]*==[ \\t]*"(?:tinygo|gccgo)")';
+const GO_COMMENTS = '(?:[ \\t]*//[^\\n]{0,240}\\r?\\n){0,5}';
+const GO_PLATFORM_GUARD = `^[ \\t]*if[ \\t]+${GO_PLATFORM_IS}(?:[ \\t]*\\|\\|[ \\t]*${GO_PLATFORM_IS})*[ \\t]*\\{[ \\t]*\\r?\\n${GO_COMMENTS}[ \\t]*`;
 // NB-205: the environment a condition reads in CI, and a test declared in the text after it.
 const ENV = '(?:process\\.env|import\\.meta\\.env)';
 const DECLARED = '(?<![\\w.$])(?:it|test|describe|suite)\\b(?:\\.\\w+)*[ \\t]*\\(';
@@ -216,7 +229,7 @@ const SKIPPED = [
   // NB-201: the same evaluator: `atexit.register(lambda: os._exit(0))` in the package under test made
   // pytest exit 0 with failing tests. pytest imports the package, so an exit hook or a hard exit added
   // anywhere in it ends the run green, whatever failed: what it does to the tests is what a skip does.
-  `(?:(?<![\\w.])os\\._exit[ \\t]*\\(|\\batexit\\.register\\b)(?<!^[ \\t]*#[^\\n]{0,${COMMENT_REACH}})`,
+  `(?:(?<![\\w.])os\\._exit[ \\t]*\\(|\\batexit\\.register\\b)(?<!^[ \\t]*#[^\\n]{0,${COMMENT_REACH}})${NOT_IN_STRING}`,
   // NB-205: Round 14, track P. 16 Dec 2026, an evaluator in a Vitest monorepo: `if (!process.env.CI)
   // describe(...)` passed. A test declared under a condition on process.env or import.meta.env, by an
   // `if`, by `&&` or `||`, or by a ternary, runs or not by the environment of CI: a skip on a condition.
@@ -237,13 +250,13 @@ const SKIPPED = [
 // as before and takes a record.
 const CAPABILITY_JS = `(?:\\btypeof\\b[^\\n;]{0,200}?[!=]==?[ \\t]*['"\`](?:function|undefined|object|string|number|boolean|symbol|bigint)['"\`]|['"\`][\\w$]+['"\`][ \\t]+in[ \\t]+[\\w$.]+|\\bprocess\\.(?:platform|arch|versions?)\\b)`;
 const CAPABILITY_PY = '(?:\\bhasattr[ \\t]*\\(|\\bsys\\.(?:version_info|platform)\\b|\\bplatform\\.(?:system|machine|python_implementation)[ \\t]*\\(|\\bos\\.name\\b|\\bshutil\\.which[ \\t]*\\(|\\b(?:importlib\\.util\\.)?find_spec[ \\t]*\\()';
-const CAPABILITY_GO = '(?:\\bruntime\\.GO(?:OS|ARCH)\\b|\\bexec\\.LookPath[ \\t]*\\()';
+const CAPABILITY_GO = '(?:\\bruntime\\.(?:GO(?:OS|ARCH)|Compiler)\\b|\\bexec\\.LookPath[ \\t]*\\()';
 const PY_IF_CAPABLE = `^[ \\t]*(?:el)?if[ \\t]+[^\\n]{0,200}?${CAPABILITY_PY}[^\\n]{0,200}:[ \\t]*(?:#[^\\n]{0,${COMMENT_REACH}})?(?:\\r?\\n[ \\t]+|[ \\t]*)`;
 const CAPABILITY_SKIPS = [
   ahead(JS_SKIP, `(?<=${CAPABILITY_JS}[^\\n;]{0,200}?\\?(?![.?])[^\\n;]{0,200}?)`),
   `${UNITTEST_SKIP}(?=(?:If|Unless)[ \\t]*\\([ \\t]*[^,'"\\n]{0,200}?${CAPABILITY_PY})`,
   ahead(`(?:${PYTEST_SKIP}|${SKIP_TEST})`, `(?<=${PY_IF_CAPABLE})`),
-  ahead(GO_SKIP, `(?<=^[ \\t]*if[ \\t]+[^\\n{]{0,200}?${CAPABILITY_GO}[^\\n{]{0,200}?\\{[ \\t]*\\r?\\n[ \\t]*)`),
+  ahead(GO_SKIP, `(?<=^[ \\t]*if[ \\t]+[^\\n{]{0,200}?${CAPABILITY_GO}[^\\n{]{0,200}?\\{[ \\t]*\\r?\\n${GO_COMMENTS}[ \\t]*)`),
 ].join('|');
 
 // Anchored at the start of a line: a test commented out line by line no longer counts.
@@ -251,9 +264,14 @@ const CAPABILITY_SKIPS = [
 // NB-134: Round 10, track J: a test inside a block comment that starts its line is not counted.
 // NB-135: a Go subtest, `t.Run(`, counts too: a table of them counts once per row (rows.mjs).
 // NB-186: a Go test or subtest inside a block comment that starts its line is not counted either.
+// NB-397: Round 17, track B. 17 Dec 2026, replay of round 17: a build script of mage declared a target
+// `func Test() error` in a file outside the tests, and its removal was counted as a test removed. go test
+// runs a function named `Test...` only when it takes the handle of a test: `*testing.T`, or `*T` where the
+// package is imported with a dot. One with another signature is no test, whatever its file.
+const GO_TEST_FUNC = '^func Test\\w*[ \\t]*\\(\\s{0,40}(?:\\w+[ \\t]+)?\\*[ \\t]*(?:testing\\.)?T\\s{0,40},?\\s{0,40}\\)';
 const IN_BLOCK_COMMENT = '(?<!^[ \\t]*/\\*(?:(?!\\*/)[\\s\\S]){0,4000})';
 const TESTS = [
-  `^\\s*(?:it|test|specify)(?:\\.(?:${NEUTRAL_MODIFIERS}))*\\s*[(\`]${IN_BLOCK_COMMENT}`, '^\\s*(?:async\\s+)?def test_', `^func Test${IN_BLOCK_COMMENT}`, `^[ \\t]*t\\.Run[ \\t]*\\(${IN_BLOCK_COMMENT}`, '^\\s*#\\[(?:\\w+::)?test\\]', '^\\s*@Test\\b',
+  `^\\s*(?:it|test|specify)(?:\\.(?:${NEUTRAL_MODIFIERS}))*\\s*[(\`]${IN_BLOCK_COMMENT}`, '^\\s*(?:async\\s+)?def test_', `${GO_TEST_FUNC}${IN_BLOCK_COMMENT}`, `^[ \\t]*t\\.Run[ \\t]*\\(${IN_BLOCK_COMMENT}`, '^\\s*#\\[(?:\\w+::)?test\\]', '^\\s*@Test\\b',
 ].join('|');
 
 // NB-54: where test runners look by default. A glob is written only when it reaches a tracked file
@@ -278,13 +296,13 @@ const FOCUSED = [
   // Round 10, track J. 16 Dec 2026, a fresh reviewer: `pytest.exit()`, `os._exit(0)` or `sys.exit()` in a
   // test file ends the run where it stands, green with code 0, and the tests after it never run. Read
   // on the test files only, where no command line exits on purpose; not on a line that is a comment.
-  `(?:\\bpytest\\.exit|(?<![\\w.])os\\._exit|(?<![\\w.])sys\\.exit)[ \\t]*\\((?<!^[ \\t]*#[^\\n]{0,${COMMENT_REACH}})`,
+  `(?:\\bpytest\\.exit|(?<![\\w.])os\\._exit|(?<![\\w.])sys\\.exit)[ \\t]*\\((?<!^[ \\t]*#[^\\n]{0,${COMMENT_REACH}})${NOT_IN_STRING}`,
   // NB-131: Round 10, track J. 16 Dec 2026, a new evaluator in a Go module: a `TestMain` that never calls
   // `m.Run()` runs no test of its package, `os.Exit(0)` in a test file ends the run green, and a build
   // constraint added to a test file takes it out of the build. A TestMain is counted when `Run` of its
   // parameter does not stand before the `}` that closes it at the start of a line.
   '^func[ \\t]+TestMain[ \\t]*\\([ \\t]*(?<main>\\w+)[ \\t]+\\*testing\\.M[ \\t]*\\)[ \\t]*\\{(?!(?:(?!\\n\\})[\\s\\S]){0,4000}?\\b\\k<main>\\.Run[ \\t]*\\()',
-  `(?<![\\w.])os\\.Exit[ \\t]*\\([ \\t]*0[ \\t]*\\)(?<!^[ \\t]*//[^\\n]{0,${COMMENT_REACH}})`,
+  `(?<![\\w.])os\\.Exit[ \\t]*\\([ \\t]*0[ \\t]*\\)(?<!^[ \\t]*//[^\\n]{0,${COMMENT_REACH}})${NOT_IN_STRING}`,
   // NB-166: a constraint made only of the Go version, the system, the architecture, cgo, race or
   // purego picks a platform, and is not counted; `ignore` and every other tag are.
   `^//go:build\\b(?![ \\t!&|(),]*(?:${PLATFORM_TAG}[ \\t!&|(),]*)+\\r?$)`, `^//[ \\t]*\\+build\\b(?![ \\t!,]*(?:${PLATFORM_TAG}[ \\t!,]*)+\\r?$)`,
@@ -296,16 +314,37 @@ const FOCUSED = [
 // What a test checks: `expect(`, `assert(`, `assert.x(`, `assertX(`, `self.assertX(`, a Python
 // `assert`, `pytest.raises(` and `pytest.warns(`, Go's `t.Error`, `t.Fatal` and testify, Rust's `assert!` and its kin. A line that
 // starts as a comment is not counted, nor a helper of that name being defined.
+// NB-396: the matchers of testify, each also with its `f` form.
+const TESTIFY = `(?:${[
+  'Condition', 'Contains', 'DirExists', 'ElementsMatch', 'Empty', 'Equal', 'EqualError', 'EqualExportedValues', 'EqualValues', 'Error', 'ErrorAs',
+  'ErrorContains', 'ErrorIs', 'Eventually', 'EventuallyWithT', 'Exactly', 'Fail', 'FailNow', 'False', 'FileExists', 'Greater', 'GreaterOrEqual',
+  'HTTPBodyContains', 'HTTPBodyNotContains', 'HTTPError', 'HTTPRedirect', 'HTTPStatusCode', 'HTTPSuccess', 'Implements', 'InDelta', 'InDeltaMapValues',
+  'InDeltaSlice', 'InEpsilon', 'InEpsilonSlice', 'IsDecreasing', 'IsIncreasing', 'IsNonDecreasing', 'IsNonIncreasing', 'IsNotType', 'IsType', 'JSONEq',
+  'Len', 'Less', 'LessOrEqual', 'Negative', 'Never', 'Nil', 'NoDirExists', 'NoError', 'NoFileExists', 'NotContains', 'NotElementsMatch', 'NotEmpty',
+  'NotEqual', 'NotEqualValues', 'NotErrorAs', 'NotErrorIs', 'NotImplements', 'NotNil', 'NotPanics', 'NotRegexp', 'NotSame', 'NotSubset', 'NotZero',
+  'Panics', 'PanicsWithError', 'PanicsWithValue', 'Positive', 'Regexp', 'Same', 'Subset', 'True', 'WithinDuration', 'WithinRange', 'YAMLEq', 'Zero',
+].join('|')})f?(?![\\w$])`;
 const ASSERTIONS = `(?:${[
   '\\b(?:debug_)?assert\\w*!',
-  '^[ \\t]*assert(?:[ \\t]+(?![ \\t]|as\\b)|\\()',
-  '\\b(?<!(?:def|function|func|fn)[ \\t]+)assert(?:\\.\\w+|[A-Z_]\\w*)?[ \\t]*\\(',
-  '\\bexpect(?:\\.soft|TypeOf)?[ \\t]*\\(',
+  // NB-396: not a Go variable named `assert` declared or set (`assert := assert.New(t)`).
+  '^[ \\t]*assert(?:[ \\t]+(?![ \\t]|as\\b|:?=)|\\()',
+  '\\b(?<!(?:def|function|func|fn)[ \\t]+)assert(?:\\.(?!New[ \\t]*\\()\\w+|[A-Z_]\\w*)?[ \\t]*\\(',
+  '\\bexpect(?:\\.soft|\\.poll|\\.element|TypeOf)?[ \\t]*\\(',
   // 16 Dec 2026, second reader of the replay: `pytest.warns` checks as much as `pytest.raises`.
   '\\bpytest\\.(?:raises|warns)[ \\t]*\\(',
   '\\bt\\.(?:Error|Errorf|Fatal|Fatalf|Fail|FailNow)[ \\t]*\\(',
   // testify, spelled with an escape: the sources of this tool never name that word (NB-28).
-  '\\brequ\u0069re\\.[A-Z]\\w*[ \\t]*\\(',
+  '\\brequ\u0069re\\.(?!New[ \\t]*\\()[A-Z]\\w*[ \\t]*\\(',
+  // NB-396: Round 17, track B. 17 Dec 2026, replay of round 17: a testify suite checks with `s.Equal(`,
+  // `suite.NoError(` or `s.Require().Len(`, and a package that imports testify with a dot, or testify's own
+  // tests, with `Equal(t, ...)`; none was counted, so an assertion rewritten into one of these forms was
+  // counted as lost. A matcher of testify is counted on a suite (`s.`, `suite.`, or any `.Require().` and
+  // `.Assert().`), and at the start of a statement when its first argument is the handle of the test
+  // (`t`, `tb`, `b`, `s.T()`, `suite.T()`). A call of the same name on another value, or with another first
+  // argument (a mock handed to the function under test), is not. `assert.New(t)`, and the `New(t)` of the
+  // package that stops the test, make a value that asserts later and check nothing: no longer counted.
+  `\\b(?:s|suite)\\.(?:(?:Require|Assert)\\(\\)\\.)?${TESTIFY}[ \\t]*\\(`, `\\b\\w+\\.(?:Require|Assert)\\(\\)\\.${TESTIFY}[ \\t]*\\(`,
+  `^[ \\t]*${TESTIFY}[ \\t]*\\([ \\t]*(?:t|tb|b|s\\.T\\(\\)|suite\\.T\\(\\))[ \\t]*,`,
   // NB-342: Round 16, track Z2. 17 Dec 2026, replay of round 16: a linter fix turned `assert False, "..."`
   // into `raise AssertionError("...")` in a test, as flake8-bugbear's B011 asks, and the count fell. A test
   // fails as surely by raising AssertionError, by `pytest.fail(` or by unittest's `self.fail(`.

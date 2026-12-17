@@ -145,6 +145,33 @@ function pastCast(text, at) {
   return at;
 }
 
+// NB-400: Round 17, track B. 17 Dec 2026, replay of round 17: a task runner moved the cases of a
+// parametrize into a module constant (`_SEPARATORS = [pytest.param(...), ...]`, then
+// `@pytest.mark.parametrize("separator", _SEPARATORS)`), and each test that used it counted once instead of
+// once per case. A table named by a constant of the same file is read as the literal it is set to: a name
+// set once at column 0 (in JavaScript and TypeScript a `const`, exported or not) to a list or a tuple, whose
+// every other use in the file is a whole argument of a call or an element of a list (never indexed, sliced,
+// mutated or set again). Anything else counts once, as before.
+function constantRows(text, name, skip) {
+  if (!/^[A-Za-z_$][\w$]*$/.test(name)) return null;
+  const escaped = name.replace(/\$/g, '\\$');
+  const sets = [...text.matchAll(new RegExp(`^(?:export[ \\t]+)?(?:(?:const|let|var)[ \\t]+)?${escaped}[ \\t]*(?::[^=\\n]*)?=(?!=)[ \\t]*`, 'gm'))];
+  if (sets.length !== 1) return null;
+  const set = sets[0];
+  if (skip === skipJs && !/^(?:export[ \t]+)?const\b/.test(set[0])) return null;
+  const at = set.index + set[0].length;
+  if (text[at] !== '[' && text[at] !== '(') return null;
+  const table = elementsOf(text, at, skip);
+  if (table === null) return null;
+  for (const use of text.matchAll(new RegExp(`(?<![\\w$.])${escaped}(?![\\w$])`, 'g'))) {
+    if (use.index === set.index + set[0].indexOf(name) && use.index >= set.index && use.index < at) continue;
+    const before = text.slice(Math.max(0, use.index - 200), use.index);
+    const after = text.slice(use.index + name.length, use.index + name.length + 200);
+    if (!/[(,\[][ \t\r\n]*$/.test(before) || !/^[ \t\r\n]*(?:as[ \t]+[^,)\n]+)?[,)\]]/.test(after)) return null;
+  }
+  return table.rows;
+}
+
 // `it.each([...])(name, body)` or `it.each\`...\`(name, body)`: rows, and the span up to the close of the body call.
 function jsTable(text, match) {
   if (isInComment(text, match.index)) return null;
@@ -159,6 +186,17 @@ function jsTable(text, match) {
     after = end + 1;
   } else {
     const first = skipBlank(text, open + 1, skipJs);
+    const named = /^[A-Za-z_$][\w$]*/.exec(text.slice(first, first + 200));
+    const shutNamed = named === null ? -1 : pastCast(text, skipBlank(text, first + named[0].length, skipJs));
+    if (named !== null && text[shutNamed] === ')') {
+      rows = constantRows(text, named[0], skipJs);
+      if (rows === null) return null;
+      after = shutNamed + 1;
+      const call = skipBlank(text, after, skipJs);
+      if (text[call] !== '(') return null;
+      const end = closeOf(text, call, skipJs);
+      return end === -1 ? null : { start: lineStart(text, match.index), end, rows };
+    }
     if (text[first] !== '[') return null;
     const table = elementsOf(text, first, skipJs);
     if (table === null) return null;
@@ -229,7 +267,7 @@ function argvaluesRows(text, args) {
   const [start, end] = picked;
   const skipName = named === undefined ? 0 : KEYWORD.exec(text.slice(start, end))[0].length;
   const at = skipBlank(text, start + skipName, skipPy);
-  if (text[at] !== '[' && text[at] !== '(') return null;
+  if (text[at] !== '[' && text[at] !== '(') return constantRows(text, text.slice(at, end).trim(), skipPy);
   const table = elementsOf(text, at, skipPy);
   return table === null || text.slice(table.close + 1, end).trim() !== '' ? null : table.rows;
 }
