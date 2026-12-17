@@ -95,6 +95,7 @@ Passes with a note:
 - A skipped test moved with its test to another file (NB-310).
 - A Go `t.Skip` alone in an `if` that only names systems or architectures with `==` is not counted (NB-184).
 - A `skipif` or `skipIf` on a constant false condition, such as `skipif(False)`, is not counted (NB-440).
+- A skip that only compares the system with the name of a real one, such as `skipif(sys.platform == "win32")` or `it.skipIf(process.platform === "win32")`, is not counted (NB-441).
 
 Stops (needs a record):
 - A `.skip`, `.todo`, `xit`, `it.skip`, `@pytest.mark.skip` or `xfail` added to a test (NB-14, NB-100).
@@ -107,7 +108,7 @@ Stops (needs a record):
 - A skip with no condition, or on a condition that is not about the runtime, such as a flag of the project, a variable of the environment, a CI variable or an expression of constants (`1 == 1`), on a test, a class, `pytestmark` or a Vitest or Jest group (`describe.skipIf(...)`, `describe.runIf(...)`) (NB-257, NB-440).
 
 Settled by the approval in mode `review`:
-- A skip on what the runtime provides: `typeof` of a feature, `process.platform`, `sys.platform`, `sys.version_info`, `hasattr(`, `shutil.which(`, a module that may be `None`, `runtime.GOOS` (NB-257, NB-441).
+- A skip on what the runtime provides: `typeof` of a feature, `process.platform`, `sys.platform` beside another condition, `sys.version_info`, `hasattr(`, `shutil.which(`, a module that may be `None`, `runtime.GOOS` (NB-257, NB-441).
 - A test the change adds that skips itself on a condition and states its reason, where its title is absent from the base (NB-341).
 
 ## focused-tests

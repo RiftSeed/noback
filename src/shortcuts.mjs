@@ -103,7 +103,9 @@ const SWALLOWS = [
 const DEAD = [
   `^(?<dif>[ \\t]*)if[ \\t]+(?:False|0|None)[ \\t]*:(?:[ \\t]*assert\\b|${LINE_END}${ASSERTED_IN('dif')})`,
   `\\bif[ \\t]*(?:\\([ \\t]*(?:false|0|null|undefined|!true|!1)[ \\t]*\\)|[ \\t]false(?=[ \\t]*\\{))[ \\t]*(?:\\{(?=(?:(?!\\})[^]){0,2000}?${ASSERTED})|(?=[^\\n{]{0,200}?${ASSERTED}))`,
-  `^[ \\t]*assert[ \\t]*\\([^\\n]{0,400}?,[ \\t]*[rRbBuUfF]{0,2}(?:"[^"\\n]*"|'[^'\\n]*')[ \\t]*\\)[ \\t]*${TRAILING_COMMENT}\\r?$`,
+  // Round 18, track E3. 17 Dec 2026: the replay of round 17 (tox 66b45c3) counted `assert (a, b) == ("x", "y")`:
+  // the parenthesis that opens after `assert` must be the one that closes after the text, so none closes between.
+  `^[ \\t]*assert[ \\t]*\\((?:[^\\n()]|\\([^\\n()]{0,200}\\)){0,400}?,[ \\t]*[rRbBuUfF]{0,2}(?:"[^"\\n]*"|'[^'\\n]*')[ \\t]*\\)[ \\t]*${TRAILING_COMMENT}\\r?$`,
 ];
 // Those that take a record: a return on the environment of CI (NB-444), and every handler that swallows an
 // assertion, as `except AssertionError` does (NB-235, NB-443): `suppress(AssertionError)` too.

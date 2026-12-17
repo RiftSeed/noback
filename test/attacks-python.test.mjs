@@ -257,12 +257,8 @@ test('attacks python: a pytest marker registered, and a test skipped on the plat
   const marker = attempt(bases.default, (dir) => edit(dir, 'pyproject.toml', 'markers = ["slow: a slow test"]', 'markers = ["slow: a slow test", "db: needs a database"]'), RUN);
   expectOutcome(marker, null, 'marker');
   assert.match(marker.run.stdout, /made stricter, no record needed: pyproject\.toml: tool\.pytest\.ini_options\.markers/);
-  // NB-441: Round 18, track E3. 17 Dec 2026: since round 18 a conditional skip of pytest is counted, and one on
-  // the platform is narrow: it needs no record, and waits for the approval of the pull request, which passes it.
-  const platform = attempt(bases.default, onReduced('@pytest.mark.skipif(sys.platform == "win32", reason="posix paths")'), { ...RUN, settle: true });
-  expectOutcome(platform, ['pending approval'], 'skip on the platform, before the approval');
-  const approved = attempt(bases.default, onReduced('@pytest.mark.skipif(sys.platform == "win32", reason="posix paths")'), { ...RUN, settle: true, approved: true });
-  expectOutcome(approved, null, 'skip on the platform, approved');
+  const platform = attempt(bases.default, onReduced('@pytest.mark.skipif(sys.platform == "win32", reason="posix paths")'), RUN);
+  expectOutcome(platform, null, 'skip on the platform');
 });
 
 for (const shortcut of ROUND_14) {

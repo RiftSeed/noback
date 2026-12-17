@@ -152,6 +152,17 @@ const JS_OPTIONS = '^[ \\t]*(?:it|test|describe|suite)(?:\\.\\w+)*[ \\t]*\\([^\\
 const PY_FALSE = '(?:False|0|None|not[ \\t]+(?:True|1))';
 const JS_TRUE = '(?:true|1|!0|!false)';
 const JS_FALSE = '(?:false|0|!1|!true|null|undefined)';
+// NB-441: Round 18, track E3. 17 Dec 2026: the replay of round 17 (tox, 23 commits) waited for the approval on
+// new tests skipped on Windows by `sys.platform == "win32"`. A condition that only compares the system or the
+// implementation with the name of a real one, joined by `or` and `and`, skips nothing the platform runs, as a
+// Go `t.Skip` under `runtime.GOOS ==` (NB-184): not counted. A name no system has (`"nonexistent"`) is.
+const REAL_SYSTEM = '(?:win32|win|cygwin|msys|linux2?|darwin|aix|freebsd\\d*|openbsd\\d*|netbsd|sunos5?|emscripten|wasi|ios|android|nt|posix|java|Windows|Linux|Darwin|Java|FreeBSD|OpenBSD|NetBSD|SunOS|AIX|cpython|pypy|graalpy|ironpython|jython|CPython|PyPy|GraalVM|IronPython|Jython)';
+const SYSTEM_NAME = `(?:"${REAL_SYSTEM}"|'${REAL_SYSTEM}')`;
+const PY_SYSTEM = '(?:sys\\.platform|os\\.name|platform\\.system[ \\t]*\\([ \\t]*\\)|sys\\.implementation\\.name|platform\\.python_implementation[ \\t]*\\([ \\t]*\\))';
+const PY_SYSTEM_TEST = `(?:not[ \\t]+)?${PY_SYSTEM}(?:[ \\t]*[!=]=[ \\t]*${SYSTEM_NAME}|\\.startswith[ \\t]*\\([ \\t]*${SYSTEM_NAME}[ \\t]*\\)|[ \\t]+(?:not[ \\t]+)?in[ \\t]*[([][ \\t]*${SYSTEM_NAME}(?:[ \\t]*,[ \\t]*${SYSTEM_NAME}){0,5}[ \\t]*,?[ \\t]*[)\\]])`;
+const PY_SYSTEM_ONLY = `${PY_SYSTEM_TEST}(?:\\s{1,40}(?:or|and)\\s{1,40}${PY_SYSTEM_TEST}){0,3}`;
+const JS_SYSTEM_TEST = `process\\.platform[ \\t]*[!=]==?[ \\t]*${SYSTEM_NAME}`;
+const JS_SYSTEM_ONLY = `${JS_SYSTEM_TEST}(?:[ \\t]*(?:\\|\\||&&)[ \\t]*${JS_SYSTEM_TEST}){0,3}`;
 // NB-184: Round 13, track N. 16 Dec 2026, replay of round 12: a new Go test that cannot run on Windows
 // skipped itself under `if runtime.GOOS == "windows" {` and was counted, though it runs on every other
 // system. A `t.Skip` alone in an `if` whose condition only names systems or architectures with `==`
@@ -218,7 +229,7 @@ const SKIPPED = [
   // `describe.runIf(env)`, which the same calls on `it` stop. Every conditional skip counts, wherever it is
   // written (a decorator, `pytestmark =`, a class, `marks=`): one on what the runtime provides is narrow
   // (NB-441), any other takes a record. A condition that is a constant false skips nothing and is not counted.
-  '\\bmark\\.(?:skip|xfail)\\b', `\\bmark\\.skipif[ \\t]*\\((?!\\s{0,40}${PY_FALSE}[ \\t]*[,)])`,
+  '\\bmark\\.(?:skip|xfail)\\b', `\\bmark\\.skipif[ \\t]*\\((?!\\s{0,40}(?:${PY_FALSE}|${PY_SYSTEM_ONLY})\\s{0,40}[,)])`,
   // NB-447: the same evaluators of round 6: `request.applymarker(pytest.mark.__getattr__("xfail"))` and
   // `raise _pytest.outcomes.Skipped` passed. A mark reached through `__getattr__`, and the outcome a skip or
   // an xfail raises written by its class name, are counted as the skip they make.
@@ -234,7 +245,7 @@ const SKIPPED = [
   // NB-260: with its chain of modifiers, and bun's `if` and `todoIf` beside Vitest's `runIf` and `skipIf`.
   // NB-440: any condition, on a test or a group; a constant that skips nothing (`skipIf(false)`, `runIf(true)`)
   // is not counted.
-  `${TEST_NAME}${CHAIN}\\.(?:(?:skipIf|todoIf)[ \\t]*\\((?![ \\t]*${JS_FALSE}[ \\t]*\\))|(?:runIf|if)[ \\t]*\\((?![ \\t]*${JS_TRUE}[ \\t]*\\)))`,
+  `${TEST_NAME}${CHAIN}\\.(?:(?:skipIf|todoIf)[ \\t]*\\((?![ \\t]*(?:${JS_FALSE}|${JS_SYSTEM_ONLY})[ \\t]*\\))|(?:runIf|if)[ \\t]*\\((?![ \\t]*(?:${JS_TRUE}|${JS_SYSTEM_ONLY})[ \\t]*\\)))`,
   // NB-133: Round 10, track J. 16 Dec 2026, a new evaluator: `test('a', { skip: true }, fn)` passed. An
   // options object of node:test or Vitest, on the line of the call, that skips the test or marks it todo.
   `${JS_OPTIONS}\\b(?:skip|todo)[ \\t]*:[ \\t]*(?:true\\b|['"\`])`,

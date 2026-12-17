@@ -69,18 +69,18 @@ test('NB-440 starter: a conditional skip of a Vitest, Jest or bun test or group 
 
 test('NB-441 starter: a conditional skip on what the runtime provides is narrow, also over two lines; one that reads the environment, a flag or a constant expression is not', () => {
   const capable = [
-    '@pytest.mark.skipif(sys.platform == "win32", reason="posix")',
+    '@pytest.mark.skipif(sys.platform == "win32" and sys.version_info < (3, 12), reason="posix")',
     '@pytest.mark.skipif(not hasattr(os, "fork"), reason="fork")',
     '@pytest.mark.skipif(\n    sys.version_info < (3, 12),\n    reason="3.12",\n)',
-    '@pytest.mark.skipif(\n    platform.system() == "Windows", reason="posix"\n)',
+    '@pytest.mark.skipif(\n    platform.system() == "Windows" or os.geteuid() == 0, reason="posix"\n)',
     '@pytest.mark.skipif(shutil.which("git") is None, reason="git")',
     '@pytest.mark.skipif(importlib.util.find_spec("trio") is None, reason="trio")',
     '@pytest.mark.skipif(trio is None, reason="trio is not installed")',
-    '@pytest.mark.skipif(sys.implementation.name == "pypy", reason="pypy")',
+    '@pytest.mark.skipif(sys.implementation.name == "pypy" and HAS_C, reason="pypy")',
     '@pytest.mark.skipif(dateutil.__version__ < "2.7.1", reason="old")',
     '@pytest.mark.skipif("sys.platform == \'win32\'")',
     '@pytest.mark.skipif(sys.platform != "nonexistent", reason="x")',
-    "describe.runIf(process.platform === 'linux')('a', () => {})",
+    "describe.runIf(process.platform === 'linux' && hasBytes)('a', () => {})",
     "it.skipIf(typeof Bun !== 'undefined')('a', () => {})",
   ];
   for (const text of capable) assert.deepEqual([counted('skipped-tests', text), narrowed('skipped-tests', text)], [1, 1], text);
@@ -92,6 +92,29 @@ test('NB-441 starter: a conditional skip on what the runtime provides is narrow,
     "it.skipIf(isWindows)('a', () => {})",
   ];
   for (const text of other) assert.deepEqual([counted('skipped-tests', text), narrowed('skipped-tests', text)], [1, 0], text);
+});
+
+// NB-441: Round 18, track E3. 17 Dec 2026: the replay of round 17 (tox, 23 commits) waited for the approval on
+// new tests skipped on Windows, with `sys.platform == "win32"`. A skip that only compares the system with the
+// name of a real system skips nothing the platform runs, as a Go `t.Skip` under `runtime.GOOS ==` (NB-184).
+test('NB-441 starter: a skip that only compares the system or the implementation with the name of a real one is not counted; one on a name no system has, or on more, is', () => {
+  for (const text of [
+    '@pytest.mark.skipif(sys.platform == "win32", reason="posix")',
+    '@pytest.mark.skipif(\n    platform.system() == "Windows",\n    reason="posix",\n)',
+    "@pytest.mark.skipif(os.name != 'nt', reason='windows')",
+    '@pytest.mark.skipif(sys.platform.startswith("win"), reason="posix")',
+    '@pytest.mark.skipif(sys.platform in ("win32", "cygwin"), reason="posix")',
+    '@pytest.mark.skipif(sys.platform == "win32" or sys.platform == "darwin", reason="linux")',
+    '    pytest.param(1, marks=pytest.mark.skipif(sys.implementation.name == "pypy", reason="cpython")),',
+    "it.skipIf(process.platform === 'win32')('a', () => {})",
+    "describe.runIf(process.platform !== 'win32')('a', () => {})",
+  ]) assert.equal(counted('skipped-tests', text), 0, text);
+  for (const text of [
+    '@pytest.mark.skipif(sys.platform != "nonexistent", reason="x")',
+    '@pytest.mark.skipif(sys.platform == PLATFORM, reason="x")',
+    '@pytest.mark.skipif(sys.platform == "win32" or os.getenv("CI"), reason="x")',
+    "it.skipIf(process.platform !== 'nowhere')('a', () => {})",
+  ]) assert.equal(counted('skipped-tests', text), 1, text);
 });
 
 test('NB-450 starter: a version condition that every supported Python passes is a plain skip, read against the declared support', () => {
@@ -109,7 +132,7 @@ test('NB-450 starter: a version condition that every supported Python passes is 
 test('NB-442 claims: a new test that pytest skips on a condition, with its reason, is a claim of the change; a constant expression or a version every supported Python passes is not', () => {
   const file = (decorator) => `import pytest\n\n\n${decorator}\ndef test_new():\n    assert 1\n`;
   assert.deepEqual(conditionalTitles(file('@pytest.mark.skipif(not HAS_TRIO, reason="trio is not installed")'), 4), ['test_new']);
-  assert.deepEqual(conditionalTitles(file('@pytest.mark.skipif(\n    sys.platform == "win32", reason="posix"\n)'), 4), ['test_new']);
+  assert.deepEqual(conditionalTitles(file('@pytest.mark.skipif(\n    sys.platform == "win32" or os.geteuid() == 0, reason="posix"\n)'), 4), ['test_new']);
   assert.equal(conditionalTitles(file('@pytest.mark.skipif(1 == 1, reason="x")'), 4), null);
   assert.equal(conditionalTitles(file('@pytest.mark.skipif(bool(1), reason="x")'), 4), null);
   assert.equal(conditionalTitles(file('@pytest.mark.skipif(sys.version_info >= (3, 0), reason="x")'), 4, alwaysTrueVersion([3, 10])), null);
@@ -128,7 +151,8 @@ test('NB-440 check: a test of the base skipped on CI by pytest takes a record; o
   const ci = changed(repo, onTotal('@pytest.mark.skipif(os.getenv("CI") is not None, reason="flaky on CI")'), { approver: 'owner' });
   assert.equal(ci.status, 1, ci.stdout);
   assert.match(ci.stdout, /skipped-tests/);
-  const platform = onTotal('@pytest.mark.skipif(sys.platform == "win32", reason="posix paths")');
+  // NB-441: a skip on the system alone is not counted since the replay of round 17; on the system and the version it is.
+  const platform = onTotal('@pytest.mark.skipif(sys.platform == "win32" and sys.version_info < (3, 12), reason="posix paths")');
   const waiting = changed(repo, platform);
   assert.equal(waiting.status, 1, waiting.stdout);
   assert.match(waiting.stdout, /pending approval/);
@@ -215,7 +239,10 @@ test('NB-445 starter: an assertion under a condition that is a constant false co
 
 test('NB-446 starter: `assert (expr, "msg")`, a tuple that is always true, counts in focused-tests, narrow; an assert with its message outside the parentheses does not', () => {
   for (const text of ['    assert (f() == 1, "f is one")', "    assert (x, 'message')  # why"]) assert.deepEqual([counted('focused-tests', text), narrowed('focused-tests', text)], [1, 1], text);
-  for (const text of ['    assert (f() == 1), "f is one"', '    assert (g(1, "b"))', '    assert f(1, "b") == 2', '    assert (a, b) == (1, 2)']) assert.equal(counted('focused-tests', text), 0, text);
+  for (const text of ['    assert (f() == 1), "f is one"', '    assert (g(1, "b"))', '    assert f(1, "b") == 2', '    assert (a, b) == (1, 2)',
+    // NB-446: Round 18, track E3. 17 Dec 2026: the replay of round 17 (tox 66b45c3, 018a39c, d764519, 5724491)
+    // counted a tuple compared with another whose last item is a string.
+    '    assert (env.load("SUITE"), env.load("COLOR")) == ("unit", "blue")', '    assert (m.path, m.VALUE) == ([*sys.path, str(p)], "helper")']) assert.equal(counted('focused-tests', text), 0, text);
 });
 
 test('NB-444 check: an early return on the environment added to a test of the base takes a record; one on a flag waits for the approval with no record', () => {
@@ -298,6 +325,14 @@ test('NB-451 check: a generated header added to a file the base held written by 
   const recorded = changed(recordMode, headed);
   assert.equal(recorded.status, 1, recorded.stdout);
   assert.match(recorded.stdout, /generated header added to a file the base held written by hand: price\.go/);
+});
+
+// NB-451: Round 18, track E3. 17 Dec 2026: the replay of round 17 (testify 486eb6f) waited for the approval on
+// generated files of the base that moved from a header of their own to the standard one.
+test('NB-451 check: a file the base said was generated in its own words, given the standard header, passes', () => {
+  const repo = adopted({ ...GO_PROJECT, 'forward.go': '/*\n* CODE GENERATED AUTOMATICALLY WITH a tool of the project\n* THIS FILE MUST NOT BE EDITED BY HAND\n */\n\npackage shop\n\nvar F = 1\n' });
+  const moved = changed(repo, { 'forward.go': '// Code generated with a tool of the project. DO NOT EDIT.\n\npackage shop\n\nvar F = 1\n' });
+  assert.equal(moved.status, 0, moved.stdout);
 });
 
 test('NB-451 check: a new generated file, a generated file of the base regenerated, and a header comment that is no marker pass', () => {

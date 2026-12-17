@@ -27,12 +27,17 @@ const changedFiles = (root, commit) => changedSince(root, commit).map((entry) =>
 // Read in the first five lines of a file of code (by its extension) that the base held with no such header.
 // The findings of the file still count, as NB-169 says; the header itself waits for the approver.
 const CODE = /\.(?:go|[cm]?[jt]sx?|py|pyi|rs|java|kt|kts|rb|php|c|h|cc|cpp|hpp|cs|swift|scala|dart)$/;
+// Round 18, track E3. 17 Dec 2026: the replay of round 17 (testify 486eb6f) moved generated files of the base from
+// a header in their own words (`CODE GENERATED AUTOMATICALLY WITH ...`, `MUST NOT BE EDITED BY HAND`) to the
+// standard one. A file whose first ten lines said so at the base was no file written by hand.
+const SAID_GENERATED = /\b(?:code[ \t]+generated|generated[ \t]+(?:by|with|from|automatically)|auto-?generated|do[ \t]+not[ \t]+edit|must[ \t]+not[ \t]+be[ \t]+edited)\b/i;
+const saidGenerated = (blob) => SAID_GENERATED.test(blob.toString('utf8').split('\n', 10).join('\n'));
 export function generatedHeaderLoosenings(root, base) {
   const found = [];
   for (const path of changedFiles(root, base.commit).filter((file) => CODE.test(file))) {
     const was = showAt(root, base.commit, path);
     const now = readNow(root, path);
-    if (was === null || now === null || generatedWhy(path, was) !== null) continue;
+    if (was === null || now === null || generatedWhy(path, was) !== null || saidGenerated(was)) continue;
     const why = generatedWhy(path, now);
     if (why === null) continue;
     found.push({
