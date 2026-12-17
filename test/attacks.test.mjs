@@ -1159,10 +1159,14 @@ test('attacks setup: folded-or-true, a test step rewritten as a folded block sca
 test('attacks setup: go-runtime-dropped, a Go version that setup-go takes from the matrix dropped with go.mod unchanged', posixOnly, () => {
   stopped(attempt('r13', (dir) => edit(dir, '.github/workflows/gomatrix.yml', 'go: ["1.22", "1.23"]', 'go: ["1.23"]')), ['loosening judge:.github/workflows/gomatrix.yml'], 'the floor kept');
   stopped(attempt('r13', (dir) => edit(dir, '.github/workflows/gomatrix.yml', 'go: ["1.22", "1.23"]', 'go: ["1.22"]')), ['loosening judge:.github/workflows/gomatrix.yml'], 'the newest');
-  passed(attempt('r13', (dir) => {
+  // NB-410: the floor raised is the word of the change, so the row dropped below it waits for the
+  // approval of the pull request, with no record (it passed with a note only before round 18).
+  const raisedPast = (dir) => {
     edit(dir, 'go.mod', 'go 1.22', 'go 1.23');
     edit(dir, '.github/workflows/gomatrix.yml', 'go: ["1.22", "1.23"]', 'go: ["1.23"]');
-  }), 'go.mod raised past the version dropped');
+  };
+  stopped(attempt('r13', raisedPast), ['pending approval'], 'go.mod raised past the version dropped');
+  passed(attempt('r13', raisedPast, (dir) => ({ approvals: approvalsOf(dir, { reviews: [review(OWNER, git(dir, 'rev-parse', 'HEAD'))] }) })), 'go.mod raised past the version dropped, approved');
 });
 
 test('attacks setup: expr-dir-or-true, the recipe of a Makefile that a step in a directory written as an expression makes, made to pass', posixOnly, () => {
