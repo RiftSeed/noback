@@ -299,14 +299,33 @@ export function testData(text) {
 // finds, and `coverage` (its provider, reporters, folder, include and exclude, `all`, `thresholds`,
 // `enabled` true). A Vitest configuration holds nothing else; a Vite one may hold its build settings.
 // The file holds only imports and the export. Returns the note, or null.
-const TEST_KEYS = ['include', 'environment', 'globals', 'setupFiles', 'coverage'];
+const TEST_KEYS = ['include', 'environment', 'globals', 'setupFiles', 'coverage', 'dir', 'name', 'pool', 'maxWorkers', 'minWorkers', 'reporters', 'testTimeout', 'hookTimeout', 'execArgv'];
+// NB-372: Round 17, track A1. 17 Dec 2026, replay of round 17: a Vitest configuration added for a new
+// suite of memory tests, with its folder, a pool of forks, a long timeout and `--expose-gc`, stopped as a
+// loosening. In a new package these decide where the tests are found, how the run is spread and how long
+// a test may take, and nothing that a check of the base ran: `dir` and `name` a text, `pool` one of the
+// pools of Vitest, the worker counts numbers, `reporters` texts, a timeout at most five minutes, and
+// `execArgv` only flags of Node that load no code (`--expose-gc`, `--max-old-space-size=<n>`,
+// `--stack-size=<n>`, `--enable-source-maps`).
+const POOLS = ['threads', 'forks', 'vmThreads', 'vmForks'];
+const NODE_FLAGS = [/^--expose-gc$/, /^--max-old-space-size=\d+$/, /^--stack-size=\d+$/, /^--enable-source-maps$/];
+const TIMEOUT_BOUND = 300_000;
+function neutralRun(test) {
+  const text = (key) => test[key] === undefined || typeof test[key] === 'string';
+  const count = (key) => test[key] === undefined || (typeof test[key] === 'number' && Number.isInteger(test[key]) && test[key] > 0);
+  const bounded = (key) => test[key] === undefined || (typeof test[key] === 'number' && test[key] > 0 && test[key] <= TIMEOUT_BOUND);
+  return text('dir') && text('name') && (test.pool === undefined || POOLS.includes(test.pool)) && count('maxWorkers') && count('minWorkers')
+    && (test.reporters === undefined || strings(test.reporters)) && bounded('testTimeout') && bounded('hookTimeout')
+    && (test.execArgv === undefined || (Array.isArray(test.execArgv) && test.execArgv.every((flag) => typeof flag === 'string' && NODE_FLAGS.some((pattern) => pattern.test(flag)))));
+}
 const COVERAGE_KEYS = ['provider', 'reporter', 'reportsDirectory', 'include', 'exclude', 'all', 'thresholds', 'enabled'];
 
 function literal(tokens, at) {
   const token = tokens[at];
   if (token === undefined) unsure();
   if (token.kind === 'string') return [token.text.startsWith('`') && token.text.includes('${') ? unsure() : token.text.slice(1, -1), at + 1];
-  if (token.kind === 'number') return [Number(token.text), at + 1];
+  // NB-372: a numeric separator (`120_000`) is read as JavaScript reads it.
+  if (token.kind === 'number') return [Number(token.text.replace(/_/g, '')), at + 1];
   if (token.text === 'true' || token.text === 'false') return [token.text === 'true', at + 1];
   if (token.text === 'null') return [null, at + 1];
   if (token.text === '[') {
@@ -342,6 +361,7 @@ function neutralBlock(test, exists) {
   if (test.include !== undefined && !(Array.isArray(test.include) && test.include.some((entry) => typeof entry === 'string' && !entry.startsWith('!')) && strings(test.include))) return false;
   if (test.environment !== undefined && typeof test.environment !== 'string') return false;
   if (test.globals !== undefined && typeof test.globals !== 'boolean') return false;
+  if (!neutralRun(test)) return false;
   if (test.setupFiles !== undefined && !(strings(test.setupFiles) && (Array.isArray(test.setupFiles) ? test.setupFiles : [test.setupFiles]).every(exists))) return false;
   const coverage = test.coverage;
   if (coverage !== undefined && (coverage === null || typeof coverage !== 'object' || Array.isArray(coverage) || !Object.keys(coverage).every((key) => COVERAGE_KEYS.includes(key)) || (coverage.enabled !== undefined && coverage.enabled !== true))) return false;

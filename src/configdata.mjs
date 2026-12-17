@@ -29,7 +29,27 @@ export function parseJsonc(text) {
       out += char;
     }
   }
-  return JSON.parse(out.replace(/,(\s*[\]}])/g, '$1').replace(/^﻿/, ''));
+  return JSON.parse(withoutTrailingCommas(out).replace(/^﻿/, ''));
+}
+
+// NB-368: a comma before a closing bracket is taken out outside strings only, so that a string that
+// holds `,]` reads as written.
+function withoutTrailingCommas(text) {
+  let out = '';
+  for (let i = 0; i < text.length; i += 1) {
+    if (text[i] === '"') {
+      const end = stringEnd(text, i);
+      out += text.slice(i, end);
+      i = end - 1;
+    } else if (text[i] === ',') {
+      let next = i + 1;
+      while (next < text.length && /\s/.test(text[next])) next += 1;
+      if (text[next] !== ']' && text[next] !== '}') out += ',';
+    } else {
+      out += text[i];
+    }
+  }
+  return out;
 }
 
 function stringEnd(text, start) {

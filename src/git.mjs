@@ -42,9 +42,22 @@ export function gitOrNull(cwd, args, { buffer = false } = {}) {
 }
 
 // NB-324: whether a tracked text file of the commit names the word (any case), as git grep reads it.
-export function mentionedAt(root, commit, word) {
+// NB-373: whether a tracked text file, at `commit` or in the working tree (null), has a line that
+// matches the extended regular expression `pattern`.
+export function linesMatch(root, commit, pattern) {
   try {
-    runGit(root, ['grep', '-q', '-w', '-I', '-i', '-F', '-e', word, commit, '--'], false);
+    runGit(root, ['grep', '-q', '-I', '-E', '-e', pattern, ...(commit === null ? [] : [commit]), '--'], false);
+    return true;
+  } catch (error) {
+    if (error.status === 1) return false;
+    throw new NobackError(`git grep failed: ${reason(error)}`, { cause: error });
+  }
+}
+
+// NB-375: `skip` names paths left out of the search (the files of Noback itself, which name every tool).
+export function mentionedAt(root, commit, word, skip = []) {
+  try {
+    runGit(root, ['grep', '-q', '-w', '-I', '-i', '-F', '-e', word, commit, '--', '.', ...skip.map((path) => `:(exclude,literal)${path}`)], false);
     return true;
   } catch (error) {
     if (error.status === 1) return false;
