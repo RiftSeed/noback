@@ -11,7 +11,10 @@ import { approvedBy, cli, commitAll, git, makeRepo, write } from './helpers.mjs'
 const read = (repo, path) => readFileSync(join(repo, path), 'utf8');
 const EXAMPLES = 'import attrs\n\n\na: list[int] = attrs.field(factory=list)  # pyright: ignore[reportUnknownVariableType]\nb: int = "x"  # type: ignore[assignment]\nc = attrs.make_class("C", [])  # type: ignore\nd = 1  # noqa: E501\n';
 const TYPES = "import { expectTypeOf } from 'vitest'\nimport { total } from './total'\n\n// @ts-expect-error a string is no number\ntotal('1', 2)\n// eslint-disable-next-line no-console\nconsole.log(expectTypeOf(total(1, 2)).toEqualTypeOf<number>())\n";
+// Round 16, track Z2: the project runs mypy and pyright, since a suppression of a tool it does not run is not
+// counted (NB-339).
 const PROJECT = {
+  'requirements-dev.txt': 'mypy\npyright\n',
   'package.json': JSON.stringify({ name: 'shop', scripts: { test: 'vitest run' }, devDependencies: { vitest: '3.0.0', typescript: '5.0.0' } }, null, 2),
   'src/total.ts': 'export const total = (a: number, b: number) => a + b\n',
   'src/total.test.ts': "import { expect, test } from 'vitest'\nimport { total } from './total'\n\ntest('total', () => {\n  expect(total(1, 2)).toBe(3)\n})\n",

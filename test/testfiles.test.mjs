@@ -21,7 +21,7 @@ const narrowed = (name, text) => count(STARTER.ratchets[name].match.narrow, text
 // A library whose tests sit under test/ as runners like ava find them, with no file named *.test.*, so init
 // writes no test globs: the suppressions starter reads every file.
 const LIBRARY = {
-  'package.json': JSON.stringify({ name: 'lib', type: 'module', scripts: { test: 'ava' }, devDependencies: { ava: '6.0.0', typescript: '5.0.0' } }, null, 2),
+  'package.json': JSON.stringify({ name: 'lib', type: 'module', scripts: { test: 'ava' }, devDependencies: { ava: '6.0.0', eslint: '9.0.0', typescript: '5.0.0' } }, null, 2),
   'source/index.ts': 'export const get = async (url: string) => fetch(url)\n',
   'test/main.ts': "import test from 'ava'\nimport { get } from '../source/index.js'\n\ntest('get', async t => {\n  t.truthy(await get('x'))\n})\n",
   'test-d/index.ts': "import { get } from '../source/index.js'\n\n// @ts-expect-error a number is no url\nget(1)\n",
@@ -150,7 +150,7 @@ test('NB-253 init: a test-d folder of tsd is a type-test folder, and its @ts-exp
 // NB-254: in an ordinary test, a coded type ignore or a @ts-expect-error stays narrow, settled by the approval,
 // and the approver reads the line, which stands in or right before the block that expects the error.
 const PYTHON = {
-  'pyproject.toml': '[project]\nname = "shop"\n',
+  'pyproject.toml': '[project]\nname = "shop"\n\n[dependency-groups]\ndev = ["mypy"]\n',
   'shop/__init__.py': 'def total(a: int, b: int) -> int:\n    return a + b\n',
   'tests/test_shop.py': 'import pytest\n\nfrom shop import total\n\n\ndef test_total():\n    assert total(1, 2) == 3\n',
 };

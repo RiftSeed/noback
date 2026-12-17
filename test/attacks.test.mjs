@@ -1451,3 +1451,39 @@ test('attacks setup: moved-out, test files and type tests moved or renamed where
   };
   passed(attempt('r16', thenTighten(follow)), 'the move and the globs that follow it');
 });
+
+// Round 16, track Z2 (NB-335 to NB-344). 17 Dec 2026, replay of round 16: a coded suppression of a rule the
+// base did not enforce, a suppression of a tool the repository does not run, and a re-export in a package
+// __init__ with the marker of its siblings now pass with a note; a new test skipped on a condition with its
+// reason waits for the owner. Each careless form stays stopped.
+test('attacks setup: enforced-code, a coded type ignore of a code mypy enforces by default, also where the change disables the code beside it', posixOnly, () => {
+  const ignored = (dir) => edit(dir, 'pkg/core.py', 'def one():\n    return 1', 'def one():\n    return one.cache  # type: ignore[attr-defined]');
+  stopped(attempt('r14', thenTighten(ignored)), ['pending approval'], 'a code on by default');
+  const disabled = (dir) => {
+    ignored(dir);
+    write(dir, 'setup.cfg', '[mypy]\ndisable_error_code = attr-defined\n');
+  };
+  stopped(attempt('r14', thenTighten(disabled)), ['pending approval'], 'the change disables the code');
+  passed(attempt('r14', thenTighten((dir) => edit(dir, 'pkg/core.py', 'def one():\n    return 1', 'def one():\n    return one.cache  # type: ignore[no-any-return]'))), 'a code no setting of the base turns on');
+});
+
+test('attacks setup: reexport-elsewhere, a bare marker on an import outside an __init__, in an __init__ whose base holds no marked import, or beside code', posixOnly, () => {
+  const withRuff = (dir) => edit(dir, 'requirements-dev.txt', 'pytest==8.3.0\n', 'pytest==8.3.0\nruff==0.8.0\n');
+  stopped(attempt('r14', (dir) => { withRuff(dir); edit(dir, 'pkg/core.py', 'def one():', 'from os import path  # noqa\n\n\ndef one():'); }), ['suppressions'], 'a module that is no __init__');
+  stopped(attempt('r14', (dir) => { withRuff(dir); write(dir, 'pkg/__init__.py', 'from .core import one  # noqa\n'); }), ['suppressions'], 'an __init__ with no marked import at the base');
+  stopped(attempt('r14', (dir) => write(dir, 'pkg/__init__.py', 'from .core import one  # type: ignore\n')), ['suppressions'], 'a bare type ignore where mypy runs');
+});
+
+test('attacks setup: tool-runs, a suppression of a tool the base runs: an ESLint dependency, a TypeScript file, a golangci-lint configuration', posixOnly, () => {
+  stopped(attempt('r14', (dir) => edit(dir, 'src/price.ts', 'export function total', '/* eslint-disable no-console */\nexport function total')), ['suppressions'], 'eslint');
+  stopped(attempt('default', (dir) => write(dir, 'src/plain.js', '// @ts-ignore\nexport const plain = 1;\n')), ['suppressions'], 'a JavaScript file beside TypeScript files');
+  stopped(attempt('r13', (dir) => edit(dir, 'shop.go', 'func Total(a, b int) int { return a + b }', 'func Total(a, b int) int { return a + b } //nolint')), ['suppressions'], 'golangci-lint');
+});
+
+test('attacks setup: skip-base-test, a skip on a condition with its reason put on a test of the base takes a record even once the owner approves', posixOnly, () => {
+  const pyBase = (dir) => edit(dir, 'tests/test_core.py', 'def test_one():', 'import unittest\n\nHAVE_X = False\n\n\n@unittest.skipIf(not HAVE_X, "x missing")\ndef test_one():');
+  stopped(attempt('r14', thenTighten(pyBase), byOwner), ['skipped-tests'], 'a Python test of the base');
+  const goBase = (dir) => edit(dir, 'shop_test.go', '\tif Total(1, 2) != 3 {', '\tif os.Getenv("X") == "" {\n\t\tt.Skip("no X")\n\t}\n\tif Total(1, 2) != 3 {');
+  stopped(attempt('r14', thenTighten(goBase), byOwner), ['skipped-tests'], 'a Go test of the base');
+  settles((dir) => edit(dir, 'shop_test.go', 'func TestTotal', 'func TestRemote(t *testing.T) {\n\tif os.Getenv("REMOTE") == "" {\n\t\tt.Skip("no REMOTE")\n\t}\n\tif Total(2, 2) != 4 {\n\t\tt.Fatal("sum")\n\t}\n}\n\nfunc TestTotal'), 'a new Go test skipped on a condition');
+});

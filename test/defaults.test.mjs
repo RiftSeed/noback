@@ -254,6 +254,8 @@ test('NB-105 formats: the listing of pytest run with -qq or -v is refused with w
 // Round 12, track M. 16 Dec 2026, replay of round 11: a held-out project marks the bodies of test stubs
 // never called with `# pragma: no cover`, and eight changes of 200 stopped on it as suppressions.
 const STUBBED = {
+  // Round 16 track Z2: a suppression for a tool the repository does not run is not counted (NB-339), so the fixture runs ruff and mypy.
+  'requirements-dev.txt': 'ruff\nmypy\n',
   'src/hooks.py': 'def call(hook):\n    try:\n        return hook()\n    except KeyError:  # pragma: no cover\n        raise\n',
   'tests/test_hooks.py': 'from hooks import call\n\nclass Plugin:\n    def hook(self):\n        pass  # pragma: no cover\n\ndef test_call():\n    assert call(lambda: 1) == 1  # type: ignore[arg-type]\n',
 };

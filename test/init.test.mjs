@@ -145,7 +145,9 @@ test('NB-47 init: an invalid login, or a write that fails half way, leaves no fi
 });
 
 test('NB-47 init: from init to a pull request, a step back waits for the approver and passes with the approval', () => {
-  const repo = source();
+  // Round 16, track Z2: the project checks its JavaScript with TypeScript, since a suppression of a tool it
+  // does not run is not counted (NB-339).
+  const repo = makeRepo({ 'src/a.js': 'export const a = 1;\n', 'test/a.test.js': 'test("one", () => {});\n', 'tsconfig.json': '{ "compilerOptions": { "checkJs": true } }\n' });
   assert.equal(cli(repo, ['init', '--approver', 'alice', '--github']).status, 0);
   commitAll(repo, 'hold quality with noback');
   git(repo, 'checkout', '-q', '-b', 'feature');

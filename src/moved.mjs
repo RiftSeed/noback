@@ -6,7 +6,8 @@ import { join } from 'node:path';
 import { gitOrNull, listAt, listTrackedEntries, showAt } from './git.mjs';
 import { customTags, testedTags } from './gotags.mjs';
 import { APPENDED, raisedCheckers } from './checkers.mjs';
-import { failingTitle } from './failing.mjs';
+import { conditionalTitles, failingTitle } from './failing.mjs';
+import { sideOf, silentLines } from './silenced.mjs';
 import { liveSpans } from './live.mjs';
 import { declaredKeys, markReader } from './marked.mjs';
 import { compileGlob } from './glob.mjs';
@@ -25,6 +26,7 @@ export const forgetTracked = () => {
   trackedByRoot.clear();
   copiesByRoot.clear();
   raisedByRoot.clear();
+  sidesByRoot.clear();
 };
 
 export const hasFileKeys = (def) => Boolean(def.match) && def.type === 'counts';
@@ -168,7 +170,8 @@ export function lineMoves(root, name, def, commit, whole, lock, { asserted = tru
   const typed = others(typeTestLines(root, name, def, commit, value, lock)).filter(({ file }) => ![...copied, ...tagged, ...appended].some((item) => item.file === file));
   const failing = others(failingLines(root, name, def, commit, value, lock)).filter(({ file }) => ![...copied, ...tagged, ...appended, ...typed].some((item) => item.file === file));
   const tested = others(testFileLines(root, name, def, commit, value, lock)).filter(({ file }) => ![...copied, ...tagged, ...appended, ...typed, ...failing].some((item) => item.file === file));
-  const found = [...generated, ...copied, ...tagged, ...appended, ...typed, ...failing, ...tested];
+  const quiet = others(silencedFiles(root, name, def, commit, value, lock)).filter(({ file }) => ![...copied, ...tagged, ...appended, ...typed, ...failing, ...tested].some((item) => item.file === file));
+  const found = [...generated, ...copied, ...tagged, ...appended, ...typed, ...failing, ...tested, ...quiet];
   const claimed = found.filter((item) => item.claim !== undefined);
   const excused = asserted ? found : found.filter((item) => item.claim === undefined);
   if (found.length === 0) return moved;
@@ -228,6 +231,8 @@ function typeTestLines(root, name, def, commit, value, lock) {
 
 // NB-212: a new test marked to fail is a claim of the change (failing.mjs): on `skipped-tests`, each
 // finding a file gained that marks a test to fail whose title no file of the base holds.
+// NB-341: and each finding that skips a test on a condition with its reason, where no title of that test
+// (the function, or the class and each of its test methods) is held by a file of the base.
 function failingLines(root, name, def, commit, value, lock) {
   if (name !== 'skipped-tests' || !hasFileKeys(def) || !commit || def.better !== 'lower') return [];
   const rising = Object.keys(value).filter((key) => own(value, key) > own(lock, key));
@@ -235,11 +240,16 @@ function failingLines(root, name, def, commit, value, lock) {
   const now = rising.map((key) => readNow(root, key) ?? EMPTY);
   const gained = gainedLines(name, def, root, rising.map((key, index) => [now[index], showAt(root, commit, key) ?? EMPTY]));
   const atBase = (title, word) => gitOrNull(root, ['grep', '-q', '-F', ...(word ? ['-w'] : []), '-e', title, commit, '--']) !== null;
-  return rising.map((file, index) => {
+  return rising.flatMap((file, index) => {
     const text = now[index].toString('utf8');
     const titles = gained[index].map(({ line }) => failingTitle(text, line)).filter((title) => title !== null && title.trim() !== '' && !atBase(title, /\.pyi?$/.test(file)));
     const count = Math.min(titles.length, own(value, file) - own(lock, file));
-    return { file, count, reason: `${count} new test${count === 1 ? '' : 's'} marked to fail`, claim: 'failing', said: `titled ${titles.map((title) => JSON.stringify(title)).join(', ')}` };
+    const skipped = gained[index].map(({ line }) => conditionalTitles(text, line)).filter((list) => list !== null && list.length > 0 && list.every((title) => !atBase(title, true)));
+    const rest = Math.min(skipped.length, own(value, file) - own(lock, file) - count);
+    return [
+      { file, count, reason: `${count} new test${count === 1 ? '' : 's'} marked to fail`, claim: 'failing', said: `titled ${titles.map((title) => JSON.stringify(title)).join(', ')}` },
+      { file, count: rest, reason: `${rest} new test${rest === 1 ? '' : 's'} skipped on a condition, with its reason`, claim: 'conditional', said: `titled ${[...new Set(skipped.map((list) => JSON.stringify(list[0])))].join(', ')}` },
+    ];
   }).filter(({ count }) => count > 0);
 }
 
@@ -293,6 +303,32 @@ function testFileLines(root, name, def, commit, value, lock) {
       ...(assertCount > 0 ? [{ file, count: assertCount, reason: `${plural(assertCount, '@ts-expect-error', '@ts-expect-error lines')} in a type test, each an assertion that the checker rejects its line`, ...(was !== null || folderAtBase ? {} : { claim: 'typed' }) }] : []),
     ];
   });
+}
+
+// NB-335, NB-338, NB-339: Round 16, track Z2. 17 Dec 2026, replay of round 16: suppressions that silence
+// nothing the base checked (silenced.mjs). Each rests on the base: the rule set, the tools and the file the
+// base held. The rise passes with a note, and the lock follows it, as for a move.
+const sidesByRoot = new Map();
+function sidesOf(root, commit) {
+  const key = `${root}\0${commit}`;
+  if (!sidesByRoot.has(key)) {
+    const text = (bytes) => (bytes === null ? null : bytes.toString('utf8'));
+    sidesByRoot.set(key, {
+      base: sideOf(listAt(root, commit).map((entry) => entry.path), (path) => text(showAt(root, commit, path))),
+      change: sideOf([...trackedPaths(root)], (path) => text(readNow(root, path))),
+    });
+  }
+  return sidesByRoot.get(key);
+}
+function silencedFiles(root, name, def, commit, value, lock) {
+  if (!SUPPRESSION_RATCHETS.has(name) || !hasFileKeys(def) || !commit || def.better !== 'lower') return [];
+  const rising = Object.keys(value).filter((key) => own(value, key) > own(lock, key));
+  if (rising.length === 0) return [];
+  const files = rising.map((file) => ({ file, now: readNow(root, file) ?? EMPTY, was: showAt(root, commit, file) }));
+  const gained = gainedLines(name, def, root, files.map(({ now, was }) => [now, was ?? EMPTY]));
+  const { base, change } = sidesOf(root, commit);
+  const read = files.map(({ file, now, was }, index) => ({ file, now: now.toString('utf8'), was: was === null ? null : was.toString('utf8'), gained: gained[index], room: own(value, file) - own(lock, file) }));
+  return silentLines(read, base, change);
 }
 
 // NB-166: Round 12, track M. 16 Dec 2026, replay of round 11: a test file added with a build constraint

@@ -90,6 +90,8 @@ const CLAIMS = [
   ['typetest', 'the change says these files are type tests that mypy checks for unused ignores'],
   ['tagged', 'the change says a test step passes the build tags of these files'],
   ['failing', 'the change adds tests marked to fail, known failures it documents'],
+  // NB-341: a new test that skips itself on a condition, with its reason.
+  ['conditional', 'the change adds tests that skip themselves on a condition, each with its reason'],
   // NB-253: a type test new in the change, in a folder the base did not hold.
   ['typed', 'the change says these files are type tests, where a @ts-expect-error fails once its error is gone'],
 ];

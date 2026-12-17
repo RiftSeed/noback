@@ -168,7 +168,7 @@ test('NB-311 marker moves: a Rust test moved to another file with its #[ignore] 
 const SUPPRESSED = (name, ignored) => lines(`from pkg.mod import load`, '', '', 'def show():', `    ${name} = load()`, `    print(${name}.value)${ignored ? '  # type: ignore[union-attr]' : ''}`);
 
 test('NB-313 marker moves: a coded type ignore moved onto another statement, the same but for a renamed local, is one removed and one added, waiting for the approval; the same statement moved with it passes', () => {
-  const files = { 'pkg/__init__.py': '', 'pkg/mod.py': 'def load():\n    return None\n', 'pkg/a.py': SUPPRESSED('a', true), 'pkg/b.py': SUPPRESSED('b', false), 'tests/test_mod.py': 'def test_one():\n    assert 1 == 1\n' };
+  const files = { 'requirements-dev.txt': 'mypy\n', 'pkg/__init__.py': '', 'pkg/mod.py': 'def load():\n    return None\n', 'pkg/a.py': SUPPRESSED('a', true), 'pkg/b.py': SUPPRESSED('b', false), 'tests/test_mod.py': 'def test_one():\n    assert 1 == 1\n' };
   const repo = adopted(files);
   // A narrow suppression added waits for the approval of the pull request (NB-74), as any new one does.
   const added = moved(repo, { 'pkg/a.py': SUPPRESSED('a', false), 'pkg/b.py': SUPPRESSED('b', true) });

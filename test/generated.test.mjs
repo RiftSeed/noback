@@ -5,8 +5,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { approvedBy, cli, commitAll, git, makeRepo, write } from './helpers.mjs';
 
+// Round 16, track Z2: the project runs ESLint, since a suppression of a tool it does not run is not counted (NB-339).
 const PROJECT = {
-  'package.json': JSON.stringify({ name: 'shop', scripts: { test: 'vitest run' }, devDependencies: { vitest: '3.0.0' } }, null, 2),
+  'package.json': JSON.stringify({ name: 'shop', scripts: { test: 'vitest run' }, devDependencies: { eslint: '9.0.0', vitest: '3.0.0' } }, null, 2),
   'src/total.ts': 'export const total = (a: number, b: number) => a + b\n',
   'src/util.ts': '// eslint-disable-next-line\nexport const log = (text: string) => console.log(text)\n',
   'src/total.test.ts': "import { expect, test } from 'vitest'\nimport { total } from './total'\n\ntest('total', () => {\n  expect(total(1, 2)).toBe(3)\n})\n",
