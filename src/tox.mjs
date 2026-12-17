@@ -69,7 +69,10 @@ export function toxEnvs(text) {
     labels.get(name).add(env);
   };
   const tox = ini.tox ?? {};
-  for (const entry of listOf(tox.env_list ?? tox.envlist)) for (const name of expandNames(entry)) envs.add(name);
+  // NB-284: the default list, which `tox` with no selection runs.
+  const list = new Set();
+  for (const entry of listOf(tox.env_list ?? tox.envlist)) for (const name of expandNames(entry)) list.add(name);
+  for (const name of list) envs.add(name);
   for (const line of String(tox.labels ?? '').split('\n')) {
     const pair = /^([^=]+)=(.*)$/.exec(line.trim());
     if (pair !== null) for (const entry of listOf(pair[2])) for (const name of expandNames(entry)) label(pair[1].trim(), name);
@@ -80,7 +83,26 @@ export function toxEnvs(text) {
     for (const name of names) envs.add(name);
     for (const entry of listOf(keys.labels)) for (const name of names) label(entry, name);
   }
-  return { envs, labels };
+  return { envs, labels, list };
+}
+
+// NB-281: the command lines tox runs for one environment named on the command line: those its own
+// section writes, else those of `[testenv]`; null when the file cannot be read, when no section and no
+// list names the environment, or when a line takes its text from another section (`{[x]commands}`).
+export function toxCommands(text, name) {
+  let ini;
+  try {
+    ini = parseIni(text);
+  } catch {
+    return null;
+  }
+  const own = Object.entries(ini).find(([section]) => section.startsWith('testenv:') && expandNames(section.slice('testenv:'.length)).includes(name))?.[1];
+  const listed = toxEnvs(text)?.list.has(name) ?? false;
+  if (own === undefined && !listed) return null;
+  const base = ini.testenv ?? {};
+  const pick = (key) => (own !== undefined && Object.hasOwn(own, key) ? own[key] : base[key]);
+  const out = COMMAND_KEYS.filter((key) => key !== 'allowlist_externals').flatMap((key) => lines(pick(key)));
+  return out.some((line) => line.includes('{[')) ? null : out;
 }
 
 const VERSION_FACTOR = /^(?:py|pypy)?\d+(?:\.\d+)*t?$/;

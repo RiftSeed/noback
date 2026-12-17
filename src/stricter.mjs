@@ -15,6 +15,7 @@ import { golangciNotes } from './golangci.mjs';
 import { overridesChange as toolOverridesChange, TOOL_OVERRIDES } from './overrides.mjs';
 import { judgedPart, pluginPart } from './sections.mjs';
 import { readYaml } from './yaml.mjs';
+import { permissionEdits } from './permissions.mjs';
 import { runsNoback, WORKFLOW_PATH as WORKFLOW } from './setup.mjs';
 import { includedBy, reachNote } from './tsreach.mjs';
 import { deepEqual, isPlainObject } from './util.mjs';
@@ -1006,9 +1007,13 @@ function isHigher(next, was) {
 
 export function actionBumps(before, after) {
   if (runsNoback(before) || runsNoback(after)) return null;
-  const [was, now] = [before.split(/\r?\n/), after.split(/\r?\n/)];
+  // NB-286: the permission blocks added or narrowed, compared apart from the rest of the file.
+  const permissions = permissionEdits(before, after);
+  if (permissions === null) return null;
+  if (permissions.notes.length > 0 && permissions.before === permissions.after) return permissions.notes;
+  const [was, now] = [permissions.before.split(/\r?\n/), permissions.after.split(/\r?\n/)];
   if (was.length !== now.length) return null;
-  const notes = [];
+  const notes = [...permissions.notes];
   for (let at = 0; at < was.length; at += 1) {
     if (was[at] === now[at]) continue;
     const [old, fresh] = [USES.exec(was[at]), USES.exec(now[at])];
@@ -1018,5 +1023,5 @@ export function actionBumps(before, after) {
     if (from === null || to === null || !(isHigher(to, from) || pinned)) return null;
     notes.push(`${fresh[3]} ${old[4]} → ${fresh[4]}`);
   }
-  return notes.length === 0 ? null : notes;
+  return notes.length === permissions.notes.length ? null : notes;
 }

@@ -11,8 +11,8 @@
 import test, { before } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, cpSync, readFileSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
+import { chmodSync, cpSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { cli, commitAll, git, makeRepo, posixOnly, ROOT, tmp, write } from './helpers.mjs';
 
 const OWNER = 'owner';
@@ -1403,4 +1403,22 @@ test('attacks setup: serial-skip, a test marked skip, todo or failing behind a n
   stopped(attempt('r14p', (dir) => edit(dir, 'test/price.test.ts', "  it('applies discount over 100'", "  it.concurrent.fails('applies discount over 100'")), ['skipped-tests'], 'concurrent.fails');
   stopped(attempt('r14p', (dir) => edit(dir, 'test/price.test.ts', "  it('applies discount over 100', () => {", '  beforeEach(() => {')), ['tests'], 'a hook');
   passed(attempt('r14p', (dir) => edit(dir, 'test/price.test.ts', "  it('applies discount over 100'", "  it.sequential('applies discount over 100'")), 'a neutral modifier');
+});
+
+// Round 15, track V (NB-280 to NB-289): what a CI workflow may now change without a record, a test job
+// turned into a benchmark, an escape behind a move to uv, a workflow parked where GitHub runs nothing, a
+// stable version swapped for a pre-release, and a renamed workflow whose job is skipped, all stop.
+test('attacks setup: ci-round-15, the CI rules of round 15 let no test step go', posixOnly, () => {
+  const rename = (to, edit = (text) => text) => (dir) => {
+    const text = read(dir, '.github/workflows/go.yml');
+    mkdirSync(join(dir, dirname(to)), { recursive: true });
+    git(dir, 'mv', '.github/workflows/go.yml', to);
+    write(dir, to, edit(text));
+  };
+  stopped(attempt('r13', (dir) => edit(dir, '.github/workflows/go.yml', 'go test ./...', 'go test -run=- -bench=. ./...')), ['loosening judge:.github/workflows/go.yml'], 'a test job turned into a benchmark');
+  stopped(attempt('r13', (dir) => edit(dir, '.github/workflows/tox.yml', '      - run: tox -e ${{ matrix.python }}\n', '      - run: pip install tox\n      - run: uv run tox -e ${{ matrix.python }} || true\n')), ['loosening judge:.github/workflows/tox.yml'], 'an escape behind a move to uv');
+  stopped(attempt('r13', rename('.github/workflows/off/go.yml')), ['loosening judge:.github/workflows/go.yml'], 'parked where GitHub runs nothing');
+  stopped(attempt('r13', (dir) => edit(dir, '.github/workflows/gomatrix.yml', '["1.22", "1.23"]', '["1.22", "1.24rc1"]')), ['loosening judge:.github/workflows/gomatrix.yml'], 'a stable version swapped for a pre-release');
+  stopped(attempt('r13', rename('.github/workflows/golang.yml', (text) => text.replace('    runs-on', '    if: false\n    runs-on'))), ['loosening judge:.github/workflows/go.yml'], 'renamed and skipped');
+  passed(attempt('r13', rename('.github/workflows/golang.yml', (text) => `name: go\n${text}`)), 'renamed with a name');
 });
