@@ -951,6 +951,7 @@
       "NB-314 marker moves: a skipped describe moved into a describe of another file, reindented, and a skipped one-line test moved and wrapped, pass",
       "NB-314 marker moves: a test file renamed with its skip, and a skipped test moved with its body edited but its name kept, pass",
       "NB-315 moved out: a file deleted outright, or renamed inside the globs, is no move out",
+      "NB-315 moved out: a file with no finding moved out while the ratchet still reaches other files passes, one with a finding stops",
       "NB-315 moved out: a ratchet whose files held no finding still stops when they leave its globs, as the held-out replay showed",
       "NB-315 moved out: a record on the judge covers the move, and binds the files the ratchet reaches",
       "NB-315 moved out: a type test renamed outside the globs of its ratchet is a loosening that names where it went and how to follow it",
