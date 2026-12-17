@@ -8,6 +8,7 @@ import { customTags, testedTags } from './gotags.mjs';
 import { APPENDED, raisedCheckers } from './checkers.mjs';
 import { failingTitle } from './failing.mjs';
 import { liveSpans } from './live.mjs';
+import { declaredKeys, markReader } from './marked.mjs';
 import { compileGlob } from './glob.mjs';
 import { TYPE_TEST_GLOBS } from './starter.mjs';
 import { identitiesIn, reachedBy } from './match.mjs';
@@ -104,7 +105,10 @@ const holds = (better, value, lock) => (better === 'lower' ? totalOf(value) <= t
 // line, whatever comment follows the marker, so only code before the marker on the same line does.
 // A bare or commented `// @ts-ignore` deleted here and written there above other code is no move.
 const lineOf = (identity) => identity.slice(0, identity.indexOf('\n'));
-const saysMore = (identity, better) => (better === 'higher' ? !identity.endsWith('\n0') : identity.endsWith('\n2'));
+// The third part of an identity; where lower is better a fourth, what the finding marks, follows (NB-310).
+const saidOf = (identity) => identity.split('\n')[2];
+const saysMore = (identity, better) => (better === 'higher' ? saidOf(identity) !== '0' : saidOf(identity) === '2');
+const markOf = (identity) => identity.split('\n')[3] ?? '';
 function lineCounts(list) {
   const counts = new Map();
   for (const identity of list) counts.set(lineOf(identity), (counts.get(lineOf(identity)) ?? 0) + 1);
@@ -112,13 +116,14 @@ function lineCounts(list) {
 }
 
 // The source and the key of its `left` that a finding new in `to` takes by its line alone, or null.
-function byLineAlone(identity, counts, sources, better) {
+// NB-310: where lower is better, only one that marks the same thing, carried from that source to `to`.
+function byLineAlone(identity, counts, sources, better, carried) {
   if (!saysMore(identity, better)) return null;
   const line = lineOf(identity);
   if (counts.now.get(line) !== 1 || counts.before.has(line)) return null;
   for (const source of sources) {
-    if (source.room <= 0 || source.counts.before.get(line) !== 1 || source.counts.now.has(line)) continue;
-    const key = [...source.left].find(([candidate, count]) => count > 0 && lineOf(candidate) === line)?.[0];
+    if (source.room <= 0 || source.counts.before.get(line) !== 1 || source.counts.now.has(line) || !carried(source.from, identity)) continue;
+    const key = [...source.left].find(([candidate, count]) => count > 0 && lineOf(candidate) === line && markOf(candidate) === markOf(identity))?.[0];
     if (key !== undefined) return { source, key };
   }
   return null;
@@ -446,8 +451,10 @@ function movedLines(root, name, def, commit, value, lock) {
   if (falling.length === 0) return null;
   const files = [...rising, ...falling];
   const was = files.map((key) => showAt(root, commit, key) ?? EMPTY);
-  const placed = identitiesIn(name, def, root, [...files.map((key) => texts.get(key) ?? EMPTY), ...was], { positions: true });
+  const sides = [...files.map((key) => texts.get(key) ?? EMPTY), ...was];
+  const placed = marking(files, sides, def, identitiesIn(name, def, root, sides, { positions: true }));
   const found = placed.map((list) => list.map(([identity]) => identity));
+  const carried = carrier(files, sides, def);
   const now = (key) => found[files.indexOf(key)];
   const before = (key) => found[files.length + files.indexOf(key)];
   const live = (key) => liveIdentities(key, def.better, texts.get(key), was[files.indexOf(key)], placed[files.indexOf(key)], before(key));
@@ -474,8 +481,8 @@ function movedLines(root, name, def, commit, value, lock) {
     alives.set(to, alive);
     for (const [identity, count] of minus(now(to), before(to))) {
       for (let times = 0; times < count && rooms.get(to) > 0; times += 1) {
-        const paired = sources.find((candidate) => candidate.room > 0 && (candidate.left.get(identity) ?? 0) > 0);
-        const found = paired === undefined ? byLineAlone(identity, counts, sources, def.better) : { source: paired, key: identity };
+        const paired = sources.find((candidate) => candidate.room > 0 && (candidate.left.get(identity) ?? 0) > 0 && carried(candidate.from, to, identity));
+        const found = paired === undefined ? byLineAlone(identity, counts, sources, def.better, (from) => carried(from, to, identity)) : { source: paired, key: identity };
         if (found === null || (alive !== null && (alive.get(identity) ?? 0) <= 0)) break;
         if (alive !== null) alive.set(identity, alive.get(identity) - 1);
         const { source, key } = found;
@@ -485,8 +492,40 @@ function movedLines(root, name, def, commit, value, lock) {
       }
     }
   }
-  byContext({ def, files, placed, sources, rising, rooms, alives, taken, take });
+  byContext({ def, files, placed, sources, rising, rooms, alives, taken, take, carried });
   return moves.size === 0 ? null : { excuse, moves: [...moves.values()] };
+}
+
+// NB-310: Round 15, track X. 17 Dec 2026, track W of round 15: a skip taken off one test and put on another
+// test in another file paired by its line alone, the total held, and the test that ran was skipped. Where
+// lower is better a finding marks something (marked.mjs), written as a fourth part of its identity and of
+// its context, so that the identity, the line alone (NB-91) and the statement before (NB-295) pair only
+// findings that mark the same thing. A declaration must also move with its marker: it stood in the file
+// the finding left more often at the base than now, and in the file it reached more often now than at the
+// base. A marker of its file never moves between two files that stay (NB-312).
+function marking(files, sides, def, placed) {
+  if (def.better !== 'lower') return placed;
+  return placed.map((list, index) => {
+    const read = markReader(files[index % files.length], sides[index].toString('utf8'));
+    return list.map(([identity, line, context, column]) => {
+      const mark = read(line, column ?? 0, identity);
+      return [`${identity}\n${mark}`, line, context === null ? null : { ...context, key: `${context.key}\u0001${mark}` }, column];
+    });
+  });
+}
+function carrier(files, sides, def) {
+  if (def.better !== 'lower') return () => true;
+  const keys = new Map();
+  const countOf = (key, side, mark) => {
+    const index = (side === 'before' ? files.length : 0) + files.indexOf(key);
+    if (!keys.has(index)) keys.set(index, declaredKeys(key, sides[index].toString('utf8')));
+    return keys.get(index).get(mark) ?? 0;
+  };
+  return (from, to, identity) => {
+    const mark = markOf(identity);
+    if (!mark.startsWith('D ')) return mark.startsWith('S ');
+    return countOf(from, 'before', mark) > countOf(from, 'now', mark) && countOf(to, 'now', mark) > countOf(to, 'before', mark);
+  };
 }
 
 // NB-295: the number of places each line stands at, whatever the weight of each place.
@@ -517,7 +556,9 @@ function itemsMinus(a, b) {
 // line must say more than the match, and the finding is received inside a test declaration (NB-126); where
 // lower is better only a call that acts where it stands is so paired (`t.Skip(...)`), never a marker in a
 // comment or above a line, which silences the line after it.
-function byContext({ def, files, placed, sources, rising, rooms, alives, taken, take }) {
+// NB-310: where lower is better, then, a lost finding and a gained one of the same line that mark the same
+// declaration, carried with them: decorators reordered on a test moved to another file.
+function byContext({ def, files, placed, sources, rising, rooms, alives, taken, take, carried }) {
   const at = (key, side) => placed[(side === 'before' ? files.length : 0) + files.indexOf(key)];
   const gained = new Map(rising.map((to) => [to, itemsMinus(at(to, 'now'), at(to, 'before'))]));
   const lost = new Map(sources.map((source) => [source.from, itemsMinus(at(source.from, 'before'), at(source.from, 'now'))]));
@@ -538,17 +579,25 @@ function byContext({ def, files, placed, sources, rising, rooms, alives, taken, 
     if (pair[1] !== -1) theirs.splice(pair[1], 1);
   }
   const usable = ([identity, , context]) => context !== null && (def.better === 'higher' ? saysMore(identity, 'higher') : context.call);
-  for (const to of rising) {
-    const alive = alives.get(to);
-    for (const item of gained.get(to)) {
-      if (rooms.get(to) <= 0) break;
-      if (!usable(item) || (alive !== null && (alive.get(item[0]) ?? 0) <= 0)) continue;
-      const source = sources.find((candidate) => candidate.room > 0 && lost.get(candidate.from).some((other) => usable(other) && other[2].key === item[2].key));
-      if (source === undefined) continue;
-      const list = lost.get(source.from);
-      list.splice(list.findIndex((other) => usable(other) && other[2].key === item[2].key), 1);
-      if (alive !== null) alive.set(item[0], alive.get(item[0]) - 1);
-      take(source, to);
+  const byStatement = (item, other) => usable(item) && usable(other) && other[2].key === item[2].key;
+  const byMark = (item, other) => markOf(item[0]).startsWith('D ') && markOf(other[0]) === markOf(item[0]) && lineOf(other[0]) === lineOf(item[0]);
+  for (const matches of def.better === 'lower' ? [byStatement, byMark] : [byStatement]) {
+    for (const to of rising) {
+      const alive = alives.get(to);
+      const mine = gained.get(to);
+      for (let index = 0; index < mine.length; index += 1) {
+        const item = mine[index];
+        if (rooms.get(to) <= 0) break;
+        if (alive !== null && (alive.get(item[0]) ?? 0) <= 0) continue;
+        const source = sources.find((candidate) => candidate.room > 0 && carried(candidate.from, to, item[0]) && lost.get(candidate.from).some((other) => matches(item, other)));
+        if (source === undefined) continue;
+        const list = lost.get(source.from);
+        list.splice(list.findIndex((other) => matches(item, other)), 1);
+        mine.splice(index, 1);
+        index -= 1;
+        if (alive !== null) alive.set(item[0], alive.get(item[0]) - 1);
+        take(source, to);
+      }
     }
   }
 }

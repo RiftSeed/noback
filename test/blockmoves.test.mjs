@@ -67,9 +67,11 @@ const GO_ECHO = [
   'func TestListen(t *testing.T) {', '\tfor _, tt := range cases {', '\t\tif !hasIPv6 && isV6(tt.address) {',
   '\t\t\tt.Skip("no IPv6 for " + tt.address)', '\t\t\tcontinue', '\t\t}', '\t\tlisten(t, tt.address)', '\t}', '}', '',
 ].join('\n');
+// NB-310: Round 15, track X. 17 Dec 2026: a skip moves with the test it marks, so the test keeps its name on
+// the way; renamed as well, it is one skip removed and one added (below).
 const GO_SERVER = [
   'package echo', '', 'import "testing"', '',
-  'func TestServerListen(t *testing.T) {', '\tfor _, tc := range cases {', '\t\tt.Run(tc.name, func(t *testing.T) {',
+  'func TestListen(t *testing.T) {', '\tfor _, tc := range cases {', '\t\tt.Run(tc.name, func(t *testing.T) {',
   '\t\t\tif !hasIPv6 && isV6(tc.address) {', '\t\t\t\tt.Skip("no IPv6 for " + tc.address)', '\t\t\t}', '\t\t\tlisten(t, tc.address)', '\t\t})', '\t}', '}', '',
 ].join('\n');
 const GO = { 'go.mod': 'module example.com/echo\n\ngo 1.22\n', 'echo.go': 'package echo\n\nvar cases = 1\n', 'echo_test.go': `${GO_ECHO}\nfunc TestOther(t *testing.T) {\n\tt.Log("x")\n}\n`, 'server_test.go': 'package echo\n' };
@@ -83,6 +85,9 @@ test('NB-295 moves: a skip moved into a subtest of another test file with its lo
   const slipped = moved(repo, { 'echo_test.go': 'package echo\n\nimport "testing"\n\nfunc TestOther(t *testing.T) {\n\tt.Log("x")\n}\n', 'server_test.go': elsewhere });
   assert.equal(slipped.status, 1, slipped.stdout);
   assert.match(slipped.stdout, /skipped-tests/);
+  const renamed = moved(repo, { 'echo_test.go': 'package echo\n\nimport "testing"\n\nfunc TestOther(t *testing.T) {\n\tt.Log("x")\n}\n', 'server_test.go': GO_SERVER.replace('func TestListen(', 'func TestServerListen(') });
+  assert.equal(renamed.status, 1, renamed.stdout);
+  assert.match(renamed.stdout, /✖ skipped-tests\n/);
 });
 
 test('NB-295 moves: a marker on a line of its own moved above other code after the same statement is still a slip, since it silences the line after it', () => {

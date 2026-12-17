@@ -295,7 +295,8 @@ function identities(encoded) {
     const identity = `${normalised(text.slice(from, to))}\n${next}\n${said}`;
     const before = block === null && positions && !isInComment(text, match.index) ? previousStatement(text, start) : '';
     const context = before === '' || !SAYS_MORE.test(before) ? null : { key: contextKey(before, text.slice(from, to)), call: CALL_STATEMENT.test(text.slice(from, to).trimStart()) };
-    const item = positions ? [identity, numberOf(match.index), context] : identity;
+    // NB-310: and the column the match starts at on its line, to read what a marker marks (marked.mjs).
+    const item = positions ? [identity, numberOf(match.index), context, match.index - start] : identity;
     for (let taken = weight(startOf(match)); taken > 0; taken -= 1) found.push(item);
   }
   return found;
