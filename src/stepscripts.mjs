@@ -8,6 +8,8 @@
 // A script rewritten is read by the rules of NB-110; a script added passes, one removed is a loosening.
 import { posix } from 'node:path';
 import { chainedChecks } from './chain.mjs';
+import { hookMoves } from './hooks.mjs';
+import { unwrapped } from './wrappers.mjs';
 import { overridesChange, TOOL_OVERRIDES } from './overrides.mjs';
 import { rewriteChange } from './rewrite.mjs';
 import { workspaceList } from './stricter.mjs';
@@ -73,9 +75,12 @@ export function stepScripts(manifests, workflows, judged) {
 export function scriptsChange(path, before, after, context) {
   const out = { loosened: [], stricter: [] };
   const [was, now] = [new Map(before), new Map(after)];
+  // NB-327: commands moved between a script and its hooks, every one still run.
+  const hooks = hookMoves(was, now);
+  if (hooks !== null) out.stricter.push(hooks.note);
   for (const key of [...new Set([...was.keys(), ...now.keys()])].sort()) {
     const [old, fresh] = [was.get(key) ?? null, now.get(key) ?? null];
-    if (JSON.stringify(old) === JSON.stringify(fresh)) continue;
+    if (JSON.stringify(old) === JSON.stringify(fresh) || hooks?.keys.has(key)) continue;
     // NB-208: the overrides of the test tools.
     if (key === TOOL_OVERRIDES) {
       const change = overridesChange(old, fresh);
@@ -118,6 +123,11 @@ export function scriptsChange(path, before, after, context) {
     const command = testCommand(old, []);
     if (command === null) {
       out.loosened.push(`${key} changed, and it runs no command the judge reads`);
+      continue;
+    }
+    // NB-326: the same commands through a wrapper that only formats or launches them.
+    if (unwrapped(old) === unwrapped(fresh)) {
+      out.stricter.push(`${key}: runs the same commands through a wrapper`);
       continue;
     }
     if (escapes(fresh) && !escapes(old)) out.loosened.push(`${key}: made to pass whatever happens`);

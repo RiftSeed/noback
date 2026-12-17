@@ -14,6 +14,7 @@ import { argsChange, rewriteChange, withoutInstalls } from './rewrite.mjs';
 import { runsNoCheck } from './jobkind.mjs';
 import { isPreRelease, supersedes } from './prerelease.mjs';
 import { readYaml } from './yaml.mjs';
+import { unwrapped } from './wrappers.mjs';
 
 // The commands that run tests, type checks or lints, as words of a `run:` script.
 const COMMAND = String.raw`(?<![\w./-])(?:(?:npx|pnpx|bunx|pnpm\s+exec|yarn\s+exec)\s+)?(?:vitest|jest|mocha|ava|tap|tsc|vue-tsc|eslint|biome|oxlint|pytest|tox|nox|mypy|ruff|pyright|flake8|pylint)(?![\w./-])`;
@@ -435,6 +436,8 @@ function runtimeMayGo(row, before, after, runtime) {
   const reads = runtime.reads.filter((read) => (axis !== null ? read.axis === axis[1] : read.key === null && isMap(entry) && Object.hasOwn(entry, read.axis)));
   const left = (read) => [...(after.axes[read.axis] ?? []), ...after.include.filter((item) => isMap(item) && Object.hasOwn(item, read.axis)).map((item) => item[read.axis])]
     .map((value) => runtimeVersion(read, value)).filter((version) => version !== null);
+  const had = (read) => [...(before.axes[read.axis] ?? []), ...before.include.filter((item) => isMap(item) && Object.hasOwn(item, read.axis)).map((item) => item[read.axis])]
+    .map((value) => runtimeVersion(read, value)).filter((version) => version !== null);
   const kept = (read) => {
     const version = runtimeVersion(read, axis !== null ? entry : entry[read.axis]);
     if (version === null) return null;
@@ -443,11 +446,49 @@ function runtimeMayGo(row, before, after, runtime) {
     const stated = floor.after ?? floor.before ?? null;
     if (stated === null) return null;
     if (compareVersions(version, stated) < 0) return true;
-    return left(read).some((other) => compareVersions(other, stated) >= 0 && compareVersions(other, version) <= 0) ? null : false;
+    if (left(read).some((other) => compareVersions(other, stated) >= 0 && compareVersions(other, version) <= 0)) return null;
+    // NB-321: a window of the newest releases that never held the floor moves up: NB-117 decides.
+    if (slides(had(read), left(read), stated)) {
+      runtime.slid?.push(row);
+      return null;
+    }
+    return false;
   };
   const verdicts = reads.map(kept).filter((verdict) => verdict !== null);
   if (verdicts.length === 0) return null;
   return verdicts.every(Boolean);
+}
+
+// NB-321: Round 16, track Z1. 17 Dec 2026, replay of round 16: a Go library tested the three newest
+// releases of Go (1.18 to 1.20) while go.mod said `go 1.16`, moved them to 1.19 to 1.21, and stopped
+// under NB-178, which keeps the oldest supported version tested: here the base never tested it. A
+// version at or above the floor may leave when no value of the base gave the floor itself or anything
+// older (every one was newer than the floor), and the change gives at least as many versions, its newest
+// at least as new. A floor the base tested stays held: a version dropped while the floor names it stops.
+function slides(was, now, floor) {
+  const newest = (versions) => [...versions].sort(compareVersions).at(-1) ?? null;
+  return was.length > 0 && was.every((version) => compareVersions(version, floor) > 0) && now.length >= was.length && compareVersions(newest(now), newest(was)) >= 0;
+}
+
+// NB-322: Round 16, track Z1. 17 Dec 2026, replay of round 16: a JavaScript library dropped a matrix of
+// one Node version (`node-version: [20.x]`, read by `actions/setup-node` as `${{ matrix.node-version }}`)
+// and wrote `node-version: 24` in the setup step, and stopped as a matrix entry removed. An axis the
+// change takes out, whose every read by a `setup-*` action in the base was exactly `${{ matrix.<axis> }}`,
+// and which no part of the job of the change still reads, is read as if it held the versions the setup
+// steps of that runtime now write in place: NB-117, NB-145 and NB-178 then judge the move.
+function inlinedAxes(before, after, runtime) {
+  if (runtime?.after === undefined || runtime.reads.length === 0) return null;
+  const axes = {};
+  for (const axis of Object.keys(before.axes).filter((name) => !Object.hasOwn(after.axes, name))) {
+    const reads = runtime.reads.filter((read) => read.axis === axis);
+    if (reads.length === 0 || !reads.every((read) => read.key === null && /^\$\{\{\s*matrix\.[\w-]+\s*\}\}$/.test(read.text.trim()))) continue;
+    if (new RegExp(`\\bmatrix\\.${axis.replace(/[-]/g, '\\$&')}\\b`).test(runtime.after.text)) continue;
+    const kinds = new Set(reads.map((read) => read.kind));
+    const written = runtime.after.setups.map((entry) => /^(\S+) (.*)$/.exec(entry)).filter((found) => found !== null && kinds.has(found[1]) && !found[2].includes('${{')).map((found) => found[2]);
+    if (written.length === 0 || !written.every((value) => versionOf(value) !== null)) continue;
+    axes[axis] = written;
+  }
+  return Object.keys(axes).length === 0 ? null : axes;
 }
 
 // NB-283: Round 15, track V. 16 Dec 2026, replay of round 15: a project dropped `python-version` from
@@ -475,7 +516,34 @@ function toxPicks(row, before, after, runtime) {
     && flavourOf(factor) === flavourOf(entry[key]) && compareVersions(versionOf(factor), versionOf(entry[key])) === 0)));
 }
 
+// NB-325: Round 16, track Z1. 17 Dec 2026, replay of round 16: a row of include that ran `tox -e
+// ${{ matrix.tox }}` with `tox: py312` was given `tox: py312,py312-trio`, an environment added to the
+// same run, and stopped as a row removed. A row of include replaced by a row added with the same keys,
+// every value the same but one that a step of the job passes to `tox -e` (or `tox run -e`), where that
+// value is a list of environments that keeps each of the old one, passes: tox runs every environment it
+// ran, and fails when any one does.
+const toxList = (value) => (typeof value === 'string' && /^[\w.-]+(?:,[\w.-]+)*$/.test(value.trim()) ? value.trim().split(',') : null);
+function toxGrows(row, before, after, runtime) {
+  if (runtime === null || !row.startsWith('include ') || (runtime.toxKeys?.size ?? 0) === 0) return null;
+  const entry = before.include.find((item) => `include ${canon(item)}` === row);
+  if (!isMap(entry)) return null;
+  const fresh = after.include.filter((item) => isMap(item) && !before.include.some((old) => canon(old) === canon(item)));
+  return fresh.find((item) => {
+    const keys = Object.keys(entry);
+    if (canon(keys.sort()) !== canon(Object.keys(item).sort())) return false;
+    const moved = keys.filter((key) => canon(entry[key]) !== canon(item[key]));
+    if (moved.length !== 1 || !runtime.toxKeys.has(moved[0])) return false;
+    const [was, now] = [toxList(entry[moved[0]]), toxList(item[moved[0]])];
+    return was !== null && now !== null && now.length > was.length && was.every((name) => now.includes(name));
+  }) ?? null;
+}
+
 function mayGo(row, before, after, floor, rename = null, runtime = null) {
+  const grown = toxGrows(row, before, after, runtime);
+  if (grown !== null) {
+    runtime.grown.push(`${row.replace(/^include /, '')} → ${canon(grown)}`);
+    return true;
+  }
   if (toxPicks(row, before, after, runtime)) {
     runtime.picked.push(row);
     return true;
@@ -537,21 +605,27 @@ function preReleaseSwaps(gone, before, after, jobSame) {
 function matrixChange(was, now, where, out, floor = null, tags = null, runtimes = null, jobSame = false) {
   const [before, after] = [matrixRows(was), matrixRows(now)];
   const rename = tags === null ? null : { ...tags, done: [] };
-  const runtime = runtimes === null ? null : { ...runtimes, lost: [], picked: [] };
+  const runtime = runtimes === null ? null : { ...runtimes, lost: [], picked: [], slid: [], grown: [] };
   if (before.rows === null || after.rows === null) {
     if (canon(was) !== canon(now)) out.loosened.push(`${where}: the strategy changed`);
     return null;
   }
   const gone = before.rows.filter((row) => !row.startsWith('exclude ') && !after.rows.includes(row));
   const swaps = preReleaseSwaps(gone, before, after, jobSame);
-  const lost = gone.filter((row) => !swaps.has(row) && !mayGo(row, before, after, floor, rename, runtime));
+  // NB-322: an axis taken out and written in place in the setup steps.
+  const inlined = inlinedAxes(before, after, runtime);
+  const judged = inlined === null ? after : { ...after, axes: { ...after.axes, ...inlined } };
+  const lost = gone.filter((row) => !swaps.has(row) && !mayGo(row, before, judged, floor, rename, runtime));
+  if (inlined !== null) out.stricter.push(`${where}: ${Object.entries(inlined).map(([axis, values]) => `the axis ${axis} (${before.axes[axis].join(', ')}) taken out of the matrix, its version written in the setup step (${values.join(', ')})`).join('; ')}`);
+  if ((runtime?.slid.length ?? 0) > 0 && lost.length === 0) out.stricter.push(`${where}: the tested versions moved up, the base having tested none at or below the support floor either (${runtime.slid.map((row) => row.replace(/^axis /, '')).join('; ')})`);
   const excluded = after.rows.filter((row) => row.startsWith('exclude ') && !before.rows.includes(row));
   const into = movedInto(before, after);
   const plain = lost.filter((row) => !(runtime?.lost ?? []).includes(row));
   if (plain.length > 0 || excluded.length > 0) out.loosened.push(`${where}: matrix entries removed (${[...plain, ...excluded].map((row) => row.replace(/^axis /, '')).join('; ')})`);
   if (runtime !== null && runtime.lost.length > 0) out.loosened.push(`${where}: matrix entries removed that give the tests a version of their runtime through a setup action, with the support floor not raised past them (${runtime.lost.map((row) => row.replace(/^axis /, '')).join('; ')})`);
   else if (into !== null) out.stricter.push(`${where}: the include rows moved into the axis ${into}, every one of them kept`);
-  else if (gone.length > (rename?.done.length ?? 0) + swaps.size + (runtime?.picked.length ?? 0)) out.stricter.push(`${where}: matrix rows replaced by newer versions of the same runtime, or below the support floor the change raises`);
+  else if (gone.length > (rename?.done.length ?? 0) + swaps.size + (runtime?.picked.length ?? 0) + (runtime?.grown.length ?? 0)) out.stricter.push(`${where}: matrix rows replaced by newer versions of the same runtime, or below the support floor the change raises`);
+  if (lost.length === 0 && excluded.length === 0 && (runtime?.grown.length ?? 0) > 0) out.stricter.push(`${where}: tox environments added to the list a row runs, every one it ran kept (${runtime.grown.join('; ')})`);
   if (lost.length === 0 && excluded.length === 0 && (runtime?.picked.length ?? 0) > 0) out.stricter.push(`${where}: the Python version of a row dropped where tox takes it from the one environment the row runs (${runtime.picked.map((row) => row.replace(/^include /, '')).join('; ')})`);
   if (lost.length === 0 && excluded.length === 0 && swaps.size > 0) out.stricter.push(`${where}: pre-releases in the matrix replaced by a later build of their line or by its release, no stable version removed and the rest of the job unchanged (${[...swaps.values()].join(', ')})`);
   if (lost.length === 0 && excluded.length === 0 && rename !== null && rename.done.length > 0) out.stricter.push(`${where}: a build tag renamed in the matrix as in the build constraints (${rename.done.map(([from, to]) => `${from} → ${to}`).join(', ')})`);
@@ -686,6 +760,15 @@ function stepsChange(id, was, now, out, context, matrix = null, events = null) {
       if (at >= 0) {
         launched = toolOf(step.command);
         out.stricter.push(`${where}: runs ${launched} through another launcher ("${left[at].command}"), the setup steps giving the same versions`);
+      }
+    }
+    // NB-326: else a step whose script runs the same commands through a wrapper that only formats or launches them.
+    if (at < 0 && step.run !== null && was.setups === now.setups) {
+      const plain = unwrapped(step.run);
+      at = left.findIndex((candidate) => candidate.run !== null && unwrapped(candidate.run) === plain);
+      if (at >= 0) {
+        out.stricter.push(`${where}: runs the same commands through a wrapper ("${left[at].run.split('\n').find((line) => !plain.split('\n').includes(line.trim())) ?? left[at].run}")`);
+        left[at] = { ...left[at], run: step.run, command: step.command };
       }
     }
     let moved = null;
@@ -877,7 +960,7 @@ export function testStepsChange(before, after, context = null) {
     const where = `job ${id}`;
     const goTags = context?.goTags?.() ?? null;
     const axes = goTags === null ? null : [...tagAxes(was)].filter((axis) => tagAxes(now).has(axis));
-    const runtimes = { reads: was.runtimes ?? [], floor: (kind) => context?.runtimeFloor?.(kind) ?? null, toxKeys: toxKeysOf(now) };
+    const runtimes = { reads: was.runtimes ?? [], floor: (kind) => context?.runtimeFloor?.(kind) ?? null, toxKeys: toxKeysOf(now), after: { setups: JSON.parse(now.setups), text: now.rest } };
     const matrix = matrixChange(was.strategy, now.strategy, where, out, context?.floor?.() ?? null, axes === null || axes.length === 0 ? null : { tags: goTags, axes: new Set(axes) }, runtimes, was.rest === now.rest);
     if (matrix?.into) {
       const others = Object.keys(matrix.after).filter((axis) => axis !== matrix.into && !Object.hasOwn(matrix.before, axis));
