@@ -5,7 +5,7 @@ import { CONFIG_FILE, DEVIATIONS_DIR, LOCK_FILE, approversPath, emptyLock, judge
 import { onlyCommentsChanged } from './comments.mjs';
 import { judgedPart, NOX_SESSIONS, NOXFILE, TEST_STEPS } from './sections.mjs';
 import { actionBumps, addedNotes, floorOf, ignoresClaim, stricterNotes, suppressionsClaim } from './stricter.mjs';
-import { raisedCheckers } from './checkers.mjs';
+import { addedCheckers, raisedCheckers } from './checkers.mjs';
 import { movedTools, toolsHeld } from './toolmoves.mjs';
 import { statedFailUnder } from './covergate.mjs';
 import { shadowLoosenings } from './shadows.mjs';
@@ -472,6 +472,9 @@ function stricterOf(root, base, { path, bytes }, baseRead, sections, renames = (
   const why = [];
   const context = { ...baseRead(), renames: renames(), why, projectFloor: () => projectFloor(root, base), goFloor: () => runtimeFloor(root, base, 'go').after,
     packageVersions: () => packageVersions(root, base, path), raised: (names) => raisedSince(root, base, names), movedTools: movedOnce,
+    // NB-421: the plugins the change adds, named by no file of the base but the rules of Noback.
+    added: (names) => addedCheckers(changedSince(root, base.commit).map((entry) => entry.path), (file) => ({ before: textOrNull(showAt(root, base.commit, file)), after: workingText(root)(file) }),
+      names, (name) => mentionedAt(root, base.commit, name, [CONFIG_FILE, LOCK_FILE, '.noback'])),
     // NB-375: Round 17, track A1. 17 Dec 2026, replay of round 17: a `[tool.pyright]` table added where no
     // file of the base named pyright stopped, because noback.json names it (its suppression patterns and
     // judged sections). The rules, the lock and the records of Noback name every tool it knows and run

@@ -11,7 +11,8 @@ import { testSteps, testStepsChange } from '../src/workflow.mjs';
 import { judgedPart } from '../src/sections.mjs';
 import { scriptsChange } from '../src/stepscripts.mjs';
 import { leavesOf } from '../src/expand.mjs';
-import { stricterNotes } from '../src/stricter.mjs';
+import { stricterNotes, ignoresClaim } from '../src/stricter.mjs';
+import { addedCheckers } from '../src/checkers.mjs';
 import { runnerChange } from '../src/runnerconfig.mjs';
 import { leftOutOfBuild } from '../src/tsbuild.mjs';
 
@@ -510,4 +511,46 @@ test('NB-420 build: the commands of tsc are read in linear time on long scripts 
   const started = performance.now();
   leftOut(files, { ...files, ...PACKAGE });
   assert.ok(performance.now() - started < 2_000, 'read in under two seconds');
+});
+
+// NB-421: the codes of a flake8 plugin the change adds, and per-file-ignores read as flake8 reads it.
+const FLAKE8 = (ignore, perFile) => `[tox]\nenvlist = py3{9,10}\n\n[testenv]\ncommands = pytest\n\n[flake8]\nper-file-ignores = ${perFile}\nignore = ${ignore}\n`;
+const ANNOTATIONS = (names) => new Map(names.filter((name) => name === 'flake8-annotations').map((name) => [name, 'added']));
+const claim = (before, after, added = ANNOTATIONS) => ignoresClaim('tox.ini', before, after, null, { raised: () => new Map(), added, why: [] });
+
+test('NB-421 flake8: codes of a plugin the change adds, left out at once, wait for the approval of the pull request', () => {
+  const base = FLAKE8('E203,E501,W503', 'pkg/__init__.py:F401');
+  const after = FLAKE8('E203,E501,W503,ANN101,ANN102', 'pkg/__init__.py:F401,tests/*:ANN001,ANN201');
+  assert.equal(stricterNotes('tox.ini', base, after), null, 'judged as before');
+  const found = claim(base, after);
+  assert.notEqual(found, null);
+  assert.match(found.join('; '), /the plugin flake8-annotations was added in this change and these rules were turned off: ANN101, ANN102, ANN001 in tests\/\*, ANN201 in tests\/\*/);
+});
+
+test('NB-421 attack: codes of a plugin the change does not add, a prefix wider than the plugin, or a code of flake8 itself beside them stay a loosening', () => {
+  const base = FLAKE8('E203', 'pkg/__init__.py:F401');
+  for (const [what, after] of [
+    ['a code of a plugin the base may run', FLAKE8('E203,B950', 'pkg/__init__.py:F401')],
+    ['a prefix wider than the plugin', FLAKE8('E203,A', 'pkg/__init__.py:F401')],
+    ['a code of flake8 itself beside one of the plugin', FLAKE8('E203,ANN101,E501', 'pkg/__init__.py:F401')],
+    ['a code of flake8 left out for tests', FLAKE8('E203', 'pkg/__init__.py:F401,tests/*:F811')],
+  ]) assert.equal(claim(base, after), null, what);
+  assert.equal(claim(base, FLAKE8('E203,ANN101', 'pkg/__init__.py:F401'), () => new Map()), null, 'the plugin not added');
+});
+
+test('NB-421 flake8: per-file-ignores written on one line with commas name each pattern apart', () => {
+  const context = { why: [] };
+  assert.equal(stricterNotes('tox.ini', FLAKE8('E203', 'pkg/__init__.py:F401'), FLAKE8('E203', 'pkg/__init__.py:F401,tests/*:F811'), null, context), null);
+  assert.match(context.why.join('; '), /F811 in tests\/\*/);
+  assert.doesNotMatch(context.why.join('; '), /F401,tests/);
+  assert.notEqual(stricterNotes('tox.ini', FLAKE8('E203', 'a.py:F401,b.py:F401'), FLAKE8('E203', '\n    a.py: F401\n    b.py: F401')), null, 'the same entries written on lines');
+});
+
+test('NB-421 checkers: a plugin is added when a changed file of dependencies names it, its base did not, and no file of the base names it', () => {
+  const files = { '.pre-commit-config.yaml': ['      - id: flake8\n        additional_dependencies: [flake8-bugbear]\n', '      - id: flake8\n        additional_dependencies: [flake8-bugbear,flake8-annotations==2.7.0]\n'] };
+  const read = (path) => ({ before: files[path]?.[0] ?? null, after: files[path]?.[1] ?? null });
+  assert.deepEqual([...addedCheckers(['.pre-commit-config.yaml'], read, ['flake8-annotations', 'flake8-bugbear'], () => false).keys()], ['flake8-annotations']);
+  assert.equal(addedCheckers(['.pre-commit-config.yaml'], read, ['flake8-annotations'], () => true).size, 0, 'named elsewhere at the base');
+  assert.equal(addedCheckers(['README.md'], () => ({ before: '', after: 'flake8-annotations' }), ['flake8-annotations'], () => false).size, 0, 'a file that is no list of dependencies');
+  assert.equal(addedCheckers(['requirements-dev.txt'], () => ({ before: 'flake8-annotations-complexity\n', after: 'flake8-annotations-complexity\nflake8-annotations-x\n' }), ['flake8-annotations'], () => false).size, 0, 'a longer name');
 });

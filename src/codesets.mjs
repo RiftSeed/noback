@@ -77,12 +77,40 @@ function selectionOf(tool, table) {
     files,
   };
 }
-// flake8 writes per-file-ignores as lines of `pattern: codes`.
+// flake8 writes per-file-ignores as `pattern: codes` entries, on lines or one after another.
 function perFileLines(text) {
-  return text.split('\n').map((line) => line.trim()).filter(Boolean).map((line) => {
-    const at = line.lastIndexOf(':');
-    return at < 0 ? unknown() : [line.slice(0, at).trim(), line.slice(at + 1)];
-  });
+  const found = perFileEntries(text);
+  return found === null ? unknown() : found;
+}
+// NB-421: Round 18, track E1. 17 Dec 2026, replay of round 18: `a/__init__.py:F401,tests/*:ANN001,ANN201`
+// was read as one pattern, `a/__init__.py:F401,tests/*`, cut at its last colon. flake8 reads the value as
+// words split by spaces, commas and colons: the words before a colon are patterns, and the words after it
+// that look like codes (capitals, then digits) are theirs, until a word that does not starts the next
+// patterns (https://flake8.pycqa.org/en/latest/user/options.html#cmdoption-flake8-per-file-ignores).
+// Returns the entries in order, or null where flake8 would refuse the value.
+const CODE = /^[A-Z]+[0-9]*$/;
+export function perFileEntries(text) {
+  const tokens = String(text).split(/([\s,]+|:)/).filter((token) => token !== '' && !/^[\s,]+$/.test(token));
+  const entries = [];
+  let [patterns, codes, colon] = [[], [], false];
+  const close = () => {
+    if (patterns.length === 0 || !colon || codes.length === 0) return false;
+    entries.push(...patterns.map((pattern) => [pattern, codes.join(',')]));
+    [patterns, codes, colon] = [[], [], false];
+    return true;
+  };
+  for (const token of tokens) {
+    if (token === ':') {
+      if (patterns.length === 0 || colon) return null;
+      colon = true;
+    } else if (colon && CODE.test(token)) codes.push(token);
+    else {
+      if (colon && !close()) return null;
+      patterns.push(token);
+    }
+  }
+  if (patterns.length > 0 && !close()) return null;
+  return entries;
 }
 
 // One code from each region the selectors cut the space of codes into.
