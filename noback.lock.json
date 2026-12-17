@@ -916,6 +916,7 @@
       "NB-312 marker moves: a module skip moved from one test module to another that stays marks other tests, and is a slip",
       "NB-313 marker moves: a coded type ignore moved onto another statement, the same but for a renamed local, is one removed and one added, waiting for the approval; the same statement moved with it passes",
       "NB-314 marker moves: a skipped describe moved into a describe of another file, reindented, and a skipped one-line test moved and wrapped, pass",
+      "NB-314 marker moves: a test file renamed with its skip, and a skipped test moved with its body edited but its name kept, pass",
       "NB-32 adoption: a base without noback.json makes the working tree the judge, said on the first line",
       "NB-32 adoption: in CI a base without noback.json is allowed and still says so",
       "NB-32 adoption: the report field judge says the working tree, not the base commit",
