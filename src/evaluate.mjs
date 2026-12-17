@@ -5,7 +5,7 @@ import { fail } from './errors.mjs';
 import { headCommit } from './git.mjs';
 import { approvedRecords, coverLoosenings } from './cover.mjs';
 import { digestOfItem, wasOfItem } from './digest.mjs';
-import { detectLoosenings, judgeChanges, judgedRatchets } from './judge.mjs';
+import { detectLoosenings, followingRatchets, judgeChanges, judgedRatchets } from './judge.mjs';
 import { uncountedTests } from './uncounted.mjs';
 import { matchAtCommit, searchAll } from './match.mjs';
 import { globsOf, measureDetailed } from './measure.mjs';
@@ -19,10 +19,11 @@ import { checkValue, difference, isSame, lockValue, movedCounts, normalizeValue,
 
 // `commit` is where a moved line is read from before the change (NB-50): the base, or HEAD locally.
 // NB-190: `asserted` false (any mode but review) takes no excuse that rests on what the change writes.
-export function evaluateRatchet(root, name, def, lockRaw, settled = [], commit = null, asserted = true) {
+// NB-317: `accepted`, the base holds the ratchet, so a lock that holds it empty was accepted in review.
+export function evaluateRatchet(root, name, def, lockRaw, settled = [], commit = null, asserted = true, accepted = false) {
   if (lockRaw === undefined) fail(`ratchet "${name}": no lock entry (run noback tighten)`);
   const lock = lockValue(def.type, lockRaw, name);
-  const { value: measured, notSearched, linkedDirectories, idleGlobs, outside = [] } = measureDetailed(name, def, root, settled, { lockRaw, before: commit });
+  const { value: measured, notSearched, linkedDirectories, idleGlobs, outside = [], heldEmpty = false } = measureDetailed(name, def, root, settled, { lockRaw, before: commit, accepted });
   const fileKeys = hasFileKeys(def);
   const gone = goneKeys(fileKeys, lock, root);
   // NB-222: on a set of tests held by name, the tests that moved, read against `commit` too.
@@ -46,6 +47,7 @@ export function evaluateRatchet(root, name, def, lockRaw, settled = [], commit =
     not_searched: notSearched,
     linkedDirectories,
     idle_globs: idleGlobs,
+    held_empty: heldEmpty,
     outside_include: outside,
     emptied: Boolean(def.run) && def.type !== 'number' && isEmpty(measured) && !isEmpty(lock),
     difference: changed,
@@ -282,7 +284,8 @@ function measureInOrder(root, base, picks, before, commit, review) {
   // NB-246: the files of every search are read once, before the first measure.
   searchAll(root, searches.map(({ name, def }) => [name, def]));
   const done = ordered.map(({ name, def, lockRaw }) => {
-    const result = evaluateRatchet(root, name, def, lockRaw, settledOf(name, def), commit, review);
+    const accepted = Boolean(base?.config) && Object.hasOwn(base.config.ratchets, name);
+    const result = evaluateRatchet(root, name, def, lockRaw, settledOf(name, def), commit, review, accepted);
     assertUnchanged(before, trackedState(root), name);
     return result;
   });
@@ -426,7 +429,7 @@ export function evaluate({ root, working, base, today, before, tight = false, ap
   // NB-74: a lock loosening made of narrow suppressions only waits for the approval of the pull request.
   const covered = settleNarrow(root, base, working, coverLoosenings(found, first.approved, working, root, base));
   // NB-50: locally, with no base, a moved line is read against HEAD.
-  const picks = judgedRatchets(working, base, covered.loosenings);
+  const picks = judgedRatchets(working, base, covered.loosenings, new Set(followingRatchets(root, base, working).keys()));
   // NB-190: an excuse the change claims for itself is taken in mode review only, where the approval settles it.
   const review = (base?.config ?? working.config).approval.mode === 'review';
   const measured = measureInOrder(root, base, picks, before, base?.commit ?? headCommit(root), review);

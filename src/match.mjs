@@ -215,6 +215,8 @@ export const identitiesIn = (name, ratchet, root, texts, { positions = false } =
 const OWN_FILES = ['noback.json', 'noback.lock.json', '.noback/**'].map(compileGlob);
 
 export const NOTHING_REACHED = 'its globs reach no file, so nothing was measured';
+export const HELD_EMPTY_BASE = 'its globs reach no file, and the lock of the base holds it empty: nothing is measured until a file stands under them';
+export const HELD_EMPTY_LOCK = 'its globs reach no file, and the lock holds it empty: nothing is measured until a file stands under them';
 
 // `settled` are the globs that reached a file when the rule was last accepted: the base holds them,
 // or the lock was written with them. One of those may reach nothing now, when its last file was
@@ -236,6 +238,15 @@ function isEmptied(ratchet, asked, idle, settled, { root, lockRaw, before, leftO
   });
 }
 
+// NB-317, NB-318: Round 16, track Y. 17 Dec 2026, replay of a held-out Python repository: once a move of its
+// files out of the globs was accepted, every later check of the ratchet ended in this error, a docs-only
+// change included. A lock that already holds the ratchet empty (0, no key, no item), in a base that holds
+// the ratchet with the same globs, says that the emptiness was accepted in a reviewed change: the check
+// passes with a note. For tighten, the lock it would write holds it empty already. A glob that is not
+// settled (a new ratchet, a glob the change adds) and a lock that holds findings keep the error.
+const isEmptyLock = (raw) => raw === 0 || (Array.isArray(raw) && raw.length === 0) || (isPlainObject(raw) && Object.keys(raw).length === 0);
+const isHeldEmpty = (asked, settled, { lockRaw, accepted = false }) => accepted && isEmptyLock(lockRaw) && asked.every((glob) => settled.includes(glob));
+
 function quietDefaults(root, idle, before, leftOut) {
   const defaults = idle.filter(isDefaultTestGlob);
   if (defaults.length === 0 || before === null) return defaults;
@@ -246,7 +257,7 @@ function quietDefaults(root, idle, before, leftOut) {
   });
 }
 
-export function matchFiles(name, ratchet, root, settled = [], { lockRaw, before = null } = {}) {
+export function matchFiles(name, ratchet, root, settled = [], { lockRaw, before = null, accepted = false } = {}) {
   // A glob that starts with `!` leaves out what it matches, wherever it stands in the list.
   const asked = ratchet.match.in.filter((glob) => !glob.startsWith('!'));
   const wanted = asked.map(compileGlob);
@@ -276,11 +287,13 @@ export function matchFiles(name, ratchet, root, settled = [], { lockRaw, before 
   const found = reached.filter((file) => Buffer.isBuffer(file.real) && !outside.has(file.rel));
   const leftByInclude = reached.some((file) => outside.has(file.rel));
   // A glob that reaches nothing is a typo or a moved directory: it must not read as "zero matches".
-  if (found.length === 0 && !leftByInclude && !isEmptied(ratchet, asked.filter((glob) => !quiet.includes(glob)), idle, settled, { root, lockRaw, before, leftOut })) fail(`ratchet "${name}": ${NOTHING_REACHED}`);
+  const nothing = found.length === 0 && !leftByInclude && !isEmptied(ratchet, asked.filter((glob) => !quiet.includes(glob)), idle, settled, { root, lockRaw, before, leftOut });
+  const heldEmpty = nothing && isHeldEmpty(asked, settled, { lockRaw, accepted });
+  if (nothing && !heldEmpty) fail(`ratchet "${name}": ${NOTHING_REACHED}`);
   const counts = countFound(name, ratchet, root, found);
   const entries = found.map((file, index) => [file.rel, counts[index]]);
   const value = ratchet.type === 'number' ? entries.reduce((sum, [, count]) => sum + count, 0) : countsFromEntries(entries);
-  return { value, notSearched, linkedDirectories, idleGlobs: idle, outside: newlyOutside(root, reached, outside, before) };
+  return { value, notSearched, linkedDirectories, idleGlobs: idle, outside: newlyOutside(root, reached, outside, before), heldEmpty };
 }
 
 // NB-207: the configurations read from the working tree, or from the tree of a commit.

@@ -12,6 +12,7 @@ import { shadowLoosenings } from './shadows.mjs';
 import { goFloorOf, nodeFloorOf } from './floors.mjs';
 import { noxChange } from './nox.mjs';
 import { NO_RENAMES, renamesSince } from './renames.mjs';
+import { MOVED_OUT, followedMessage, followedMoves, movedOutMessage, movedOutside } from './outside.mjs';
 import { toxCommands, toxEnvs } from './tox.mjs';
 import { isTestConfig, isViteConfig, isVitestConfig, NO_TEST_PART, testPart, vitestSettings, watchedChange } from './testblock.mjs';
 import { isTestLike } from './uncounted.mjs';
@@ -193,7 +194,11 @@ function ratchetLoosenings(root, base, working) {
       continue;
     }
     const fields = changedFields(before, after);
-    if (fields.length > 0) found.push(loosening(`ratchet-changed:${name}`, `ratchet "${name}" changed: ${fields.join(', ')}`));
+    // NB-316: globs edited only to follow the files the change moved are no change of the ratchet.
+    if (fields.length > 0 && followedMoves(root, base, name, before, after) === null) found.push(loosening(`ratchet-changed:${name}`, `ratchet "${name}" changed: ${fields.join(', ')}`));
+    // NB-315: a file of the ratchet renamed to where its globs do not reach left it.
+    const left = movedOutside(root, base, before, after);
+    if (left.length > 0) found.push(loosening(`${MOVED_OUT}${name}`, movedOutMessage(name, left)));
     const weaker = lockLoosening(root, name, before, { baseLock: base.lock, workLock: working.lock, turned: after.better, commit: base.commit });
     if (weaker) found.push(weaker);
   }
@@ -343,6 +348,7 @@ export function judgeChanges(root, base, working) {
   const shown = added.map((glob) => (optional.includes(glob) ? `${glob} (optional)` : glob));
   if (added.length > 0) found.push({ key: 'judge', message: `added to the judge globs: ${shown.join(', ')}` });
   if (required.length > 0) found.push({ key: 'judge', message: `no longer optional in the judge globs: ${required.join(', ')}` });
+  for (const [name, moves] of followingRatchets(root, base, working)) found.push({ key: 'judge', message: followedMessage(name, moves) });
   if (wholeAgain.length > 0) found.push({ key: 'judge', message: `judged whole again: ${wholeAgain.join(', ')}` });
   for (const { glob, added: names } of moreSections) found.push({ key: 'judge', message: `sections judged in ${glob} from now on: ${names.join(', ')}` });
   // NB-75, NB-76: a judge file made stricter passes, and says what moved; NB-79: so does one added.
@@ -928,11 +934,23 @@ export function detectLoosenings(root, base, working) {
   return [...fromConfig, ...alteredRecords(root, base, working)].sort((a, b) => cmp(a.key, b.key));
 }
 
-function pickBaseRatchet(name, base, working, covered) {
+// NB-316: the ratchets of the base whose globs the change edited only to follow the files it moved.
+export function followingRatchets(root, base, working) {
+  if (!base?.config) return new Map();
+  const found = new Map();
+  for (const [name, before] of Object.entries(base.config.ratchets)) {
+    const after = own(working.config.ratchets, name);
+    const moves = after === undefined ? null : followedMoves(root, base, name, before, after);
+    if (moves !== null) found.set(name, moves);
+  }
+  return found;
+}
+
+function pickBaseRatchet(name, base, working, covered, followed) {
   const before = base.config.ratchets[name];
   const after = own(working.config.ratchets, name);
   if (after === undefined && covered.has(`ratchet-removed:${name}`)) return null;
-  const useWorking = after !== undefined && covered.has(`ratchet-changed:${name}`);
+  const useWorking = after !== undefined && (covered.has(`ratchet-changed:${name}`) || followed.has(name));
   const def = useWorking ? after : { ...before, why: after?.why ?? before.why, refs: after?.refs ?? before.refs };
   const preferWorking = useWorking || covered.has(`lock:${name}`);
   const fromBase = lockEntry(base.lock, name);
@@ -941,11 +959,12 @@ function pickBaseRatchet(name, base, working, covered) {
 }
 
 // Which definition and lock judge each ratchet. NB-16: a new ratchet is judged by the working tree.
-export function judgedRatchets(working, base, loosenings) {
+// NB-316: `followed` names the ratchets whose globs the change edited only to follow the files it moved.
+export function judgedRatchets(working, base, loosenings, followed = new Set()) {
   const names = sortedUnique([...Object.keys(working.config.ratchets), ...Object.keys(base?.config?.ratchets ?? {})]);
   const covered = new Set(loosenings.filter((item) => item.covered).map((item) => item.key));
   const picks = names.map((name) => {
-    if (base?.config && Object.hasOwn(base.config.ratchets, name)) return pickBaseRatchet(name, base, working, covered);
+    if (base?.config && Object.hasOwn(base.config.ratchets, name)) return pickBaseRatchet(name, base, working, covered, followed);
     return { name, def: working.config.ratchets[name], lockRaw: lockEntry(working.lock, name) };
   });
   return picks.filter((pick) => pick !== null);

@@ -8,7 +8,7 @@ import { evaluate } from './evaluate.mjs';
 import { fail } from './errors.mjs';
 import { headCommit, mergeBaseWithHead, repoRoot, trackedPaths, untrackedPaths } from './git.mjs';
 import { assertJudgeReaches, assertOwnFiles, loadBaseState, loadWorkingState, resolveBaseRef } from './judge.mjs';
-import { NOTHING_REACHED, reachedBy, searchAll } from './match.mjs';
+import { HELD_EMPTY_LOCK, NOTHING_REACHED, reachedBy, searchAll } from './match.mjs';
 import { globsOf, measureDetailed, measureRatchet } from './measure.mjs';
 import { goneKeys, hasFileKeys, lineMoves } from './moved.mjs';
 import { testMoves } from './testmoves.mjs';
@@ -151,7 +151,8 @@ export function runTighten(io, options = {}) {
   // A ratchet that has a lock entry was measured with its globs before: one of them may reach nothing now.
   const settled = (name) => (lockEntry(lock, name) === undefined ? [] : globsOf(config.ratchets[name]));
   searchAll(root, Object.entries(config.ratchets));
-  const detailed = names.map((name) => measureDetailed(name, config.ratchets[name], root, settled(name), { lockRaw: lockEntry(lock, name), before: since }));
+  // NB-318: a lock entry that holds the ratchet empty is what tighten would write when its globs reach nothing.
+  const detailed = names.map((name) => measureDetailed(name, config.ratchets[name], root, settled(name), { lockRaw: lockEntry(lock, name), before: since, accepted: lockEntry(lock, name) !== undefined }));
   const measured = detailed.map((detail) => detail.value);
   const ratchets = { ...lock.ratchets };
   const lines = [];
@@ -167,6 +168,7 @@ export function runTighten(io, options = {}) {
   lines.push(...orphans.map((name) => `kept ${esc(name)}: the lock holds it and ${CONFIG_FILE} has no ratchet of that name`));
   // NB-07: a glob that reaches nothing passes, and is named, as in `check`.
   lines.push(...names.flatMap((name, index) => detailed[index].idleGlobs.map((glob) => `note  ${esc(name)}: the glob "${esc(glob)}" reaches no tracked file now`)));
+  lines.push(...names.filter((name, index) => detailed[index].heldEmpty).map((name) => `note  ${esc(name)}: ${HELD_EMPTY_LOCK}`));
   lines.push(...untrackedWarnings(root, config));
   writeLock(root, ratchets);
   io.out(`${lines.join('\n')}\n`);

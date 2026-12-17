@@ -5,6 +5,7 @@ import { DEVIATIONS_DIR } from './config.mjs';
 import { decisionText, stepOf } from './decision.mjs';
 import { escapeText as esc } from './escape.mjs';
 import { movedAmount } from './moved.mjs';
+import { HELD_EMPTY_BASE } from './match.mjs';
 
 export const MAX_LISTED = 20;
 
@@ -371,7 +372,9 @@ export function renderHuman(result, { color }) {
   const excused = result.ratchets.flatMap((ratchet) => (ratchet.excused ?? []).map((item) => `note  ${esc(ratchet.name)}: ${excusedText(item, esc)}`));
   // NB-207: a test file the include of its runner does not reach, named once whatever ratchets left it out.
   const outside = [...new Set(result.ratchets.flatMap((ratchet) => (ratchet.outside_include ?? []).map(({ file, config }) => `note  ${esc(file)} is outside the include of ${esc(config)}: its runner does not find it, so its tests are not counted`)))];
-  const notes = [...notSearchedNotes(result.ratchets), ...emptiedNotes(result.ratchets), ...idle, ...outside, ...moves, ...excused];
+  // NB-317: globs that reach nothing, where the lock of the base already holds the ratchet empty.
+  const heldEmpty = result.ratchets.filter((ratchet) => ratchet.held_empty).map((ratchet) => `note  ${esc(ratchet.name)}: ${HELD_EMPTY_BASE}`);
+  const notes = [...notSearchedNotes(result.ratchets), ...emptiedNotes(result.ratchets), ...idle, ...heldEmpty, ...outside, ...moves, ...excused];
   // NB-41, NB-63: a move whose lock does not follow fails on any event, and says how to settle it.
   const movedBehind = result.behind_moved ?? [];
   const behind = result.behind.map((name) => (movedBehind.includes(name) ? movedBehindBlock(result.ratchets.find((ratchet) => ratchet.name === name), command, color) : [

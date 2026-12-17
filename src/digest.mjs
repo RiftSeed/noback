@@ -4,7 +4,8 @@ import { createHash } from 'node:crypto';
 import { approversAt } from './approvals.mjs';
 import { lstatSync } from 'node:fs';
 import { ratchetFields } from './fields.mjs';
-import { blobAt, listAt } from './git.mjs';
+import { blobAt, listAt, trackedPaths } from './git.mjs';
+import { MOVED_OUT, reachedFiles } from './outside.mjs';
 import { gitlinkAt } from './moved.mjs';
 import { pathBytes, underRoot } from './paths.mjs';
 import { lockEntry } from './state.mjs';
@@ -65,7 +66,7 @@ function baseFileDigest(root, base, path) {
 }
 
 // One reading of an item from one side: `lock` and `config` are those of the side, `file` reads a judge file.
-function readItem(item, { lock, config }, file, approvers) {
+function readItem(item, { lock, config }, file, approvers, paths) {
   if (item === 'approval') return digestValue(config.approval);
   // NB-44: the logins, sorted and in lower case: a comment or the order of the lines decides nothing.
   if (item === 'approvers') return digestValue(approvers());
@@ -75,6 +76,11 @@ function readItem(item, { lock, config }, file, approvers) {
     const entry = lockEntry(lock, item.slice(5));
     return entry === undefined ? ABSENT : digestLockEntry(entry);
   }
+  // NB-315: a move out of the globs binds the files the ratchet reaches on that side.
+  if (item.startsWith(MOVED_OUT)) {
+    const files = reachedFiles(own(config.ratchets, item.slice(MOVED_OUT.length)), paths());
+    return files === null ? ABSENT : digestValue(files);
+  }
   if (item.startsWith('ratchet-removed:') || item.startsWith('ratchet-changed:')) {
     const ratchet = own(config.ratchets, item.slice(item.indexOf(':') + 1));
     return ratchet === undefined ? ABSENT : digestValue(ratchetFields(ratchet));
@@ -83,7 +89,7 @@ function readItem(item, { lock, config }, file, approvers) {
 }
 
 // What the working tree holds for a covered item; null for items nothing can cover.
-export const digestOfItem = (item, working, root) => readItem(item, working, (path) => fileDigest(root, path), () => approversAt(root, working));
+export const digestOfItem = (item, working, root) => readItem(item, working, (path) => fileDigest(root, path), () => approversAt(root, working), () => trackedPaths(root));
 
 // What the base holds for the same item: what a decision about it replaced.
-export const wasOfItem = (item, base, root) => readItem(item, base, (path) => baseFileDigest(root, base, path), () => approversAt(root, base));
+export const wasOfItem = (item, base, root) => readItem(item, base, (path) => baseFileDigest(root, base, path), () => approversAt(root, base), () => listAt(root, base.commit).map((entry) => entry.path));
