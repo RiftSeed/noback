@@ -47,7 +47,7 @@ function selection(path, value, readBase, depth = 0) {
 const withoutUndefined = (object) => Object.fromEntries(Object.entries(object).filter(([key, item]) => item !== undefined && key !== 'dir'));
 
 // The paths among `paths` that a configuration includes.
-function reach(path, value, paths, readBase) {
+export function reach(path, value, paths, readBase) {
   const chosen = selection(path, value, readBase);
   const isJs = /(?:^|\/)jsconfig[^/]*\.json$/.test(path) || chosen.allowJs === true;
   const source = paths.filter((candidate) => TS_FILE.test(candidate) || (isJs && JS_FILE.test(candidate)));

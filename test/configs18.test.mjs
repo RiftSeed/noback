@@ -12,6 +12,8 @@ import { judgedPart } from '../src/sections.mjs';
 import { scriptsChange } from '../src/stepscripts.mjs';
 import { leavesOf } from '../src/expand.mjs';
 import { stricterNotes } from '../src/stricter.mjs';
+import { runnerChange } from '../src/runnerconfig.mjs';
+import { leftOutOfBuild } from '../src/tsbuild.mjs';
 
 const judge = (from, to, context = {}) => testStepsChange(testSteps(from, []), testSteps(to, []), { runtimeFloor: () => null, ...context });
 const loose = (result) => result.loosened.join('; ');
@@ -390,4 +392,122 @@ test('NB-417 triggers: a test step under a condition on the matrix alone runs al
   assert.equal(loose(judge(TRIGGERS("  push:\n    branches: ['*']\n  pull_request:\n", '', onMatrix), TRIGGERS('  push:\n    branches: [master]\n  pull_request:\n', '', onMatrix))), '');
   const onSecret = "        if: secrets.TOKEN != ''\n";
   assert.match(loose(judge(TRIGGERS("  push:\n    branches: ['*']\n  pull_request:\n", '', onSecret), TRIGGERS('  push:\n    branches: [master]\n  pull_request:\n', '', onSecret))), /on: push/, 'a step that reads a secret, which a pull request from a fork lacks');
+});
+
+// NB-419: the coverage block of a Vitest or Jest configuration read key by key.
+const VITEST_COVER = "import { defineConfig } from 'vitest/config';\n\nexport default defineConfig({\n  test: {\n    include: ['packages/*/test/**/*.test.ts'],\n    coverage: { provider: 'v8', thresholds: { lines: 90, functions: 90 } },\n  },\n});\n";
+const JEST_COVER = "module.exports = {\n  testEnvironment: 'node',\n  coverageThreshold: { global: { branches: 80, lines: 85 } },\n};\n";
+const cover = (path, before, after) => {
+  const context = { why: [] };
+  return { notes: runnerChange(path, before, after, context), why: context.why };
+};
+
+test('NB-419 coverage: thresholds raised or added, a coverage reporter added, and a gate for every file turned on pass with a note', () => {
+  for (const [what, after] of [
+    ['a threshold raised', VITEST_COVER.replace('lines: 90', 'lines: 95')],
+    ['a threshold added', VITEST_COVER.replace('functions: 90 }', 'functions: 90, branches: 80 }')],
+    ['every file held to the thresholds', VITEST_COVER.replace('functions: 90 }', 'functions: 90, perFile: true }')],
+    ['a reporter added', VITEST_COVER.replace("provider: 'v8',", "provider: 'v8', reporter: ['text', 'json-summary'],")],
+  ]) {
+    const found = cover('vitest.config.ts', VITEST_COVER, after);
+    assert.notEqual(found.notes, null, `${what}: ${found.why.join('; ')}`);
+    assert.match(found.notes.join('; '), /test\.coverage\./, what);
+  }
+  const reported = VITEST_COVER.replace("provider: 'v8',", "provider: 'v8', reporter: ['text'],");
+  assert.notEqual(cover('vitest.config.ts', reported, reported.replace("['text']", "['text', 'lcov']")).notes, null, 'a reporter beside another');
+  for (const [what, after] of [
+    ['a global threshold raised', JEST_COVER.replace('lines: 85', 'lines: 90')],
+    ['a coverage reporter added', JEST_COVER.replace("  testEnvironment: 'node',\n", "  testEnvironment: 'node',\n  coverageReporters: ['text', 'lcov'],\n")],
+  ]) {
+    const found = cover('jest.config.js', JEST_COVER, after);
+    assert.notEqual(found.notes, null, `${what}: ${found.why.join('; ')}`);
+  }
+});
+
+test('NB-419 attack: a threshold lowered or dropped, a count of uncovered lines, coverage include or exclude moved, all turned off, or a gate per file turned off stays judged', () => {
+  for (const [what, before, after] of [
+    ['a threshold lowered', VITEST_COVER, VITEST_COVER.replace('lines: 90', 'lines: 60')],
+    ['a threshold dropped', VITEST_COVER, VITEST_COVER.replace('lines: 90, ', '')],
+    ['the thresholds dropped', VITEST_COVER, VITEST_COVER.replace(", thresholds: { lines: 90, functions: 90 }", '')],
+    ['a percentage written as a count of uncovered lines', VITEST_COVER, VITEST_COVER.replace('lines: 90', 'lines: -10')],
+    ['a threshold read from the environment', VITEST_COVER, VITEST_COVER.replace('lines: 90', 'lines: Number(process.env.LINES)')],
+    ['a threshold past a hundred, which no run meets', VITEST_COVER, VITEST_COVER.replace('lines: 90', 'lines: 101')],
+    ['coverage exclude added', VITEST_COVER, VITEST_COVER.replace("provider: 'v8',", "provider: 'v8', exclude: ['src/legacy/**'],")],
+    ['coverage include narrowed', VITEST_COVER.replace("provider: 'v8',", "provider: 'v8', include: ['src/**'],"), VITEST_COVER.replace("provider: 'v8',", "provider: 'v8', include: ['src/core/**'],")],
+    ['all turned off', VITEST_COVER, VITEST_COVER.replace("provider: 'v8',", "provider: 'v8', all: false,")],
+    ['a threshold for a glob of files lowered', VITEST_COVER.replace('functions: 90 }', "functions: 90, 'src/core/**': { lines: 100 } }"), VITEST_COVER.replace('functions: 90 }', "functions: 90, 'src/core/**': { lines: 50 } }")],
+    ['a gate per file turned off', VITEST_COVER.replace('functions: 90 }', 'functions: 90, perFile: true }'), VITEST_COVER.replace('functions: 90 }', 'functions: 90, perFile: false }')],
+    ['coverage turned off beside a threshold raised', VITEST_COVER, VITEST_COVER.replace("provider: 'v8',", "provider: 'v8', enabled: false,").replace('lines: 90', 'lines: 95')],
+    ['a raised threshold beside an include moved', VITEST_COVER, VITEST_COVER.replace('lines: 90', 'lines: 95').replace("'packages/*/test/**/*.test.ts'", "'packages/core/test/**/*.test.ts'")],
+  ]) assert.equal(cover('vitest.config.ts', before, after).notes, null, what);
+  for (const [what, after] of [
+    ['a global threshold lowered', JEST_COVER.replace('lines: 85', 'lines: 70')],
+    ['coverage paths ignored', JEST_COVER.replace("  testEnvironment: 'node',\n", "  testEnvironment: 'node',\n  coveragePathIgnorePatterns: ['/src/legacy/'],\n")],
+  ]) assert.equal(cover('jest.config.js', JEST_COVER, after).notes, null, what);
+});
+
+// NB-420: a TypeScript build through references, and the files a change adds outside it.
+const MONO = {
+  'package.json': JSON.stringify({ name: 'shipyard', private: true, workspaces: ['packages/*'], scripts: { build: 'tsc -b', test: 'vitest run' } }),
+  'tsconfig.base.json': '{ "compilerOptions": { "strict": true } }\n',
+  'tsconfig.json': '{\n  "files": [],\n  "references": [{ "path": "packages/core" }, { "path": "packages/api" }]\n}\n',
+  'packages/core/tsconfig.json': '{ "extends": "../../tsconfig.base.json", "compilerOptions": { "composite": true, "outDir": "dist" }, "include": ["src"], "exclude": ["src/**/__tests__/**"] }\n',
+  'packages/core/src/index.ts': 'export const one = 1;\n',
+  'packages/core/src/__tests__/index.test.ts': "import { one } from '../index';\n",
+  'packages/api/tsconfig.json': '{ "extends": "../../tsconfig.base.json", "compilerOptions": { "composite": true }, "include": ["src"], "references": [{ "path": "../core" }] }\n',
+  'packages/api/src/index.ts': 'export const two = 2;\n',
+  'vitest.config.ts': "export default {};\n",
+};
+const side = (files) => ({ paths: () => Object.keys(files).sort(), text: (path) => files[path] ?? null });
+const leftOut = (base, change) => leftOutOfBuild(side(base), side(change));
+const PACKAGE = { 'packages/billing/package.json': '{ "name": "@shipyard/billing" }\n', 'packages/billing/src/index.ts': 'export const three: number = "3";\n' };
+const COPIED = { 'packages/billing/tsconfig.json': MONO['packages/api/tsconfig.json'] };
+
+test('NB-420 build: a TypeScript package the change adds outside the references of a tsc -b build is named, with or without a tsconfig of its own', () => {
+  for (const [what, change] of [
+    ['a package with no tsconfig', { ...MONO, ...PACKAGE }],
+    ['a package with a tsconfig copied from another', { ...MONO, ...PACKAGE, ...COPIED }],
+    ['a file at the root, where the base held none', { ...MONO, 'tools/gen.ts': 'export {};\n' }],
+  ]) {
+    const found = leftOut(MONO, change);
+    assert.equal(found.length, 1, what);
+    assert.equal(found[0].path, 'tsconfig.json', what);
+  }
+  assert.deepEqual(leftOut(MONO, { ...MONO, ...PACKAGE })[0].files, ['packages/billing/src/index.ts']);
+  const workflow = { ...MONO, 'package.json': '{ "name": "shipyard" }\n', '.github/workflows/ci.yml': 'on: [pull_request]\njobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n      - run: npx tsc --build tsconfig.json --verbose\n' };
+  assert.equal(leftOut(workflow, { ...workflow, ...PACKAGE }).length, 1, 'a build a workflow runs');
+  const project = { ...MONO, 'package.json': JSON.stringify({ scripts: { typecheck: 'tsc -p tsconfig.json --noEmit' } }) };
+  assert.equal(leftOut(project, { ...project, ...PACKAGE }).length, 1, 'tsc -p on a solution file');
+});
+
+test('NB-420 build: a package added to the references, a new file inside a project, a test its project excludes, and a folder the base build left out already are not named', () => {
+  const referenced = { ...MONO, ...PACKAGE, ...COPIED, 'tsconfig.json': MONO['tsconfig.json'].replace('{ "path": "packages/api" }', '{ "path": "packages/api" }, { "path": "packages/billing" }') };
+  const scripts = { ...MONO, 'scripts/release.ts': 'export {};\n' };
+  for (const [what, base, change] of [
+    ['a package added to the references', MONO, referenced],
+    ['a package referenced by a referenced project', MONO, { ...MONO, ...PACKAGE, ...COPIED, 'packages/api/tsconfig.json': MONO['packages/api/tsconfig.json'].replace('"../core" }', '"../core" }, { "path": "../billing" }') }],
+    ['a new file inside a project', MONO, { ...MONO, 'packages/core/src/more.ts': 'export {};\n' }],
+    ['a test its project excludes', MONO, { ...MONO, 'packages/core/src/__tests__/more.test.ts': 'export {};\n' }],
+    ['a folder the base build left out already', scripts, { ...scripts, 'scripts/publish.ts': 'export {};\n' }],
+    ['a file at the root beside one the base left out', MONO, { ...MONO, 'vitest.workspace.ts': 'export default [];\n' }],
+    ['a declaration file', MONO, { ...MONO, 'types/global.d.ts': 'declare const x: number;\n' }],
+    ['no build at the base', { ...MONO, 'package.json': JSON.stringify({ scripts: { typecheck: 'tsc --noEmit' } }) }, { ...MONO, 'package.json': JSON.stringify({ scripts: { typecheck: 'tsc --noEmit' } }), ...PACKAGE }],
+    ['a build that only cleans', { ...MONO, 'package.json': JSON.stringify({ scripts: { clean: 'tsc -b --clean' } }) }, { ...MONO, 'package.json': JSON.stringify({ scripts: { clean: 'tsc -b --clean' } }), ...PACKAGE }],
+  ]) assert.deepEqual(leftOut(base, change), [], what);
+});
+
+test('NB-420 attack: a package left out beside a reference taken out, a folder named like a project, and a file in a project that includes nothing stay named', () => {
+  const dropped = { ...MONO, ...PACKAGE, ...COPIED, 'tsconfig.json': MONO['tsconfig.json'].replace(', { "path": "packages/api" }', '') };
+  assert.equal(leftOut(MONO, dropped).length, 1, 'a reference taken out beside the new package');
+  assert.equal(leftOut(MONO, { ...MONO, 'packages/core-extra/src/index.ts': 'export {};\n' }).length, 1, 'a folder whose name starts like a project');
+  const empty = { ...MONO, 'packages/empty/tsconfig.json': '{ "files": [] }\n', 'tsconfig.json': MONO['tsconfig.json'].replace('{ "path": "packages/api" }', '{ "path": "packages/api" }, { "path": "packages/empty" }') };
+  assert.equal(leftOut(empty, { ...empty, 'packages/empty/src/index.ts': 'export {};\n' }).length, 1, 'a project that includes no file');
+});
+
+test('NB-420 build: the commands of tsc are read in linear time on long scripts and workflows', () => {
+  const long = `tsc${' --flag'.repeat(20_000)}x;${' tsc'.repeat(20_000)}`;
+  const files = { ...MONO, 'package.json': JSON.stringify({ scripts: { build: long } }), '.github/workflows/ci.yml': `${'npx tsc -b '.repeat(5_000)}\n${' '.repeat(50_000)}tsc` };
+  const started = performance.now();
+  leftOut(files, { ...files, ...PACKAGE });
+  assert.ok(performance.now() - started < 2_000, 'read in under two seconds');
 });

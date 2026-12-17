@@ -31,6 +31,7 @@ import { goneWithDirectory, isLiteralGlob } from './gonedir.mjs';
 import { inlinedFrom, inlinedNotes } from './inlined.mjs';
 import { storedForm } from './stored.mjs';
 import { includesNothing } from './tsreach.mjs';
+import { leftOutOfBuild } from './tsbuild.mjs';
 import { loadBaseDeviations, loadWorkingDeviations } from './deviations.mjs';
 import { fail } from './errors.mjs';
 import { changedFields } from './fields.mjs';
@@ -991,6 +992,20 @@ function typeTestLoosenings(root, base) {
   }));
 }
 
+// NB-420: the TypeScript files the change adds that the build of the base, read in the change, leaves
+// out (tsbuild.mjs).
+function buildLoosenings(root, base) {
+  const baseSide = { paths: () => listAt(root, base.commit).map((entry) => entry.path), text: (path) => textOrNull(showAt(root, base.commit, path)) };
+  const nowSide = { paths: () => trackedPaths(root), text: workingText(root) };
+  return leftOutOfBuild(baseSide, nowSide).map(({ path, files }) => {
+    const named = `${files.slice(0, 3).join(', ')}${files.length > 3 ? ` and ${files.length - 3} more` : ''}`;
+    return {
+      ...loosening(`judge:${path}`, `TypeScript files the build of ${path} does not reach: ${named}, which no project of its references includes, so tsc -b never type checks them`),
+      approvable: `the change adds TypeScript files that no project of the build of ${path} includes, so they are not type checked: ${named}`,
+    };
+  });
+}
+
 function judgeFileLoosenings(root, base) {
   const loosened = changedJudgeFiles(root, base).filter((entry) => entry.stricter === null);
   if (loosened.length === 0) return [];
@@ -1035,10 +1050,16 @@ function withShadows(root, base, found) {
   return [...found, ...shadowLoosenings(root, base).filter((item) => !keys.has(item.key)).map(({ key, message }) => loosening(key, message))];
 }
 
+// NB-420: a build that leaves files out, unless its configuration is a loosening already.
+function withBuild(root, base, found) {
+  const keys = new Set(found.map((item) => item.key));
+  return [...found, ...buildLoosenings(root, base).filter((item) => !keys.has(item.key))];
+}
+
 // NB-17
 export function detectLoosenings(root, base, working) {
   const fromConfig = base.config ? withShadows(root, base, [
-    ...ratchetLoosenings(root, base, working), ...settingLoosenings(root, base, working), ...judgeFileLoosenings(root, base), ...typeTestLoosenings(root, base),
+    ...ratchetLoosenings(root, base, working), ...settingLoosenings(root, base, working), ...withBuild(root, base, judgeFileLoosenings(root, base)), ...typeTestLoosenings(root, base),
   ]) : [];
   return [...fromConfig, ...alteredRecords(root, base, working)].sort((a, b) => cmp(a.key, b.key));
 }
