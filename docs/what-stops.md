@@ -131,7 +131,7 @@ Stops (needs a record):
 
 Settled by the approval in mode `review`:
 - A Go build constraint on tags that only a workflow of the change passes to `go test -tags` (NB-166, NB-190).
-- A `return` under a condition that is not about the environment, before the assertions of a test (NB-444).
+- A `return` in Python under a condition that is not about the environment, or a Go `return` under `testing.Short()`, before the assertions of a test (NB-444).
 - An assertion under `if False:` or `if (false)`, or a tuple `assert (x, "msg")` that is always true (NB-445, NB-446).
 
 ## tests

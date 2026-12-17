@@ -1320,6 +1320,7 @@
       "NB-443 starter: an assertion whose failure a handler swallows counts in focused-tests and takes a record, as NB-235; a handler that rethrows or asserts does not count",
       "NB-444 check: an early return on the environment added to a test of the base takes a record; one on a flag waits for the approval with no record",
       "NB-444 starter: an early return under a condition before the assertions counts in focused-tests; on the environment it takes a record, on anything else it is narrow",
+      "NB-444 starter: in JavaScript, TypeScript and Go an early return on anything but the environment, or a Go `testing.Short()`, is not counted, as helpers and table tests return early on a value of the case",
       "NB-445 starter: an assertion under a condition that is a constant false counts in focused-tests, narrow; one under a real condition does not",
       "NB-446 starter: `assert (expr, \"msg\")`, a tuple that is always true, counts in focused-tests, narrow; an assert with its message outside the parentheses does not",
       "NB-447 starter: a mark reached through `__getattr__`, and a skip or an xfail raised by its class name, count in skipped-tests",

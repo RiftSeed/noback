@@ -175,7 +175,6 @@ test('NB-444 starter: an early return under a condition before the assertions co
   const other = [
     lines('def test_a():', '    if fast: return', '    assert f() == 1'),
     lines('def test_a():', '    if fast:', '        return', '    assert f() == 1'),
-    lines("test('a', () => {", '  if (fast) {', '    return', '  }', '  expect(f()).toBe(1)', '})'),
     lines('func TestA(t *testing.T) {', '\tif testing.Short() {', '\t\treturn', '\t}', '\tassert.Equal(t, 1, f())', '}'),
   ];
   for (const text of other) assert.deepEqual([counted('focused-tests', text), narrowed('focused-tests', text)], [1, 1], text);
@@ -186,6 +185,18 @@ test('NB-444 starter: an early return under a condition before the assertions co
     lines('func TestA(t *testing.T) {', '\tif testing.Short() {', '\t\tt.Skip("short")', '\t}', '\tassert.Equal(t, 1, f())', '}'),
   ];
   for (const text of kept) assert.equal(counted('focused-tests', text), 0, text);
+});
+
+// NB-444: Round 18, track E3. 17 Dec 2026: the replay of round 18 (execa 698a1b8, mux de7178d) showed helpers
+// and table tests of JavaScript and Go that return early on a value of the case before their assertions, an
+// ordinary layout there, so only a return on the environment is counted in those languages.
+test('NB-444 starter: in JavaScript, TypeScript and Go an early return on anything but the environment, or a Go `testing.Short()`, is not counted, as helpers and table tests return early on a value of the case', () => {
+  for (const text of [
+    lines("test('a', () => {", '  if (fast) {', '    return', '  }', '  expect(f()).toBe(1)', '})'),
+    lines('const check = (buffer) => {', '  if (!buffer) {', '    return;', '  }', '  t.is(buffer, 1);', '};'),
+    lines('func TestA(t *testing.T) {', '\tif fast {', '\t\treturn', '\t}', '\tassert.Equal(t, 1, f())', '}'),
+    lines('\t\tif strings.HasPrefix(err.Error(), tc.out) {', '\t\t\treturn', '\t\t}', '\t\tt.Errorf("got %v", err)'),
+  ]) assert.equal(counted('focused-tests', text), 0, text);
 });
 
 test('NB-445 starter: an assertion under a condition that is a constant false counts in focused-tests, narrow; one under a real condition does not', () => {

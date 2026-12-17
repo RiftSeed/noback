@@ -68,18 +68,26 @@ const ASSERTED_AFTER = (group) => `(?=(?:(?=\\k<${group}>|[ \\t]*\\r?\\n)[^\\n]*
 const ASSERTED_IN = (group) => `(?=(?:${BLOCK_LINE(group)}){0,${REACH_LINES}}?\\k<${group}>[ \\t]+[^\\n]{0,200}?${ASSERTED})`;
 const LINE_END = `[ \\t]*;?[ \\t]*(?:(?:#|//)[^\\n]{0,${COMMENT_REACH}})?\\r?\\n`;
 // NB-444: an early `return` under a condition, on its line or in a block of its own, then an assertion.
-// `env` true: only a condition that reads the environment; false: only one that does not.
-function guardedReturns(env) {
-  const reads = env ? `(?=[^\\n]{0,200}?${ENV_READ})` : `(?![^\\n]{0,200}?${ENV_READ})`;
+// `reads` guards the condition; `id` keeps the names of the groups apart. Python forms come first.
+function guardedReturns(reads, id) {
   return [
     // Python: `if cond: return`, and `if cond:` with `return` alone in its block.
-    `^(?<gra${env ? 'e' : 'n'}>[ \\t]+)(?:el)?if\\b${reads}[^\\n]{0,200}:[ \\t]*return${LINE_END}${ASSERTED_AFTER(`gra${env ? 'e' : 'n'}`)}`,
-    `^(?<grb${env ? 'e' : 'n'}>[ \\t]+)(?:el)?if\\b${reads}[^\\n]{0,200}:${LINE_END}\\k<grb${env ? 'e' : 'n'}>[ \\t]+return${LINE_END}${ASSERTED_AFTER(`grb${env ? 'e' : 'n'}`)}`,
+    `^(?<gra${id}>[ \\t]+)(?:el)?if\\b${reads}[^\\n]{0,200}:[ \\t]*return${LINE_END}${ASSERTED_AFTER(`gra${id}`)}`,
+    `^(?<grb${id}>[ \\t]+)(?:el)?if\\b${reads}[^\\n]{0,200}:${LINE_END}\\k<grb${id}>[ \\t]+return${LINE_END}${ASSERTED_AFTER(`grb${id}`)}`,
     // JavaScript, TypeScript and Go: `if (cond) return`, `if (cond) { return }`, and the same over two or three lines.
-    `^(?<grc${env ? 'e' : 'n'}>[ \\t]+)if\\b${reads}[^\\n]{0,200}?(?:\\)|[ \\t])[ \\t]*\\{?[ \\t]*return[ \\t]*;?[ \\t]*\\}?${LINE_END}${ASSERTED_AFTER(`grc${env ? 'e' : 'n'}`)}`,
-    `^(?<grd${env ? 'e' : 'n'}>[ \\t]+)if\\b${reads}[^\\n]{0,200}?(?:\\)[ \\t]*|[ \\t]\\{)[ \\t]*\\{?${LINE_END}\\k<grd${env ? 'e' : 'n'}>[ \\t]+return${LINE_END}(?:\\k<grd${env ? 'e' : 'n'}>\\}[ \\t]*\\r?\\n)?${ASSERTED_AFTER(`grd${env ? 'e' : 'n'}`)}`,
+    `^(?<grc${id}>[ \\t]+)if\\b${reads}[^\\n]{0,200}?(?:\\)|[ \\t])[ \\t]*\\{?[ \\t]*return[ \\t]*;?[ \\t]*\\}?${LINE_END}${ASSERTED_AFTER(`grc${id}`)}`,
+    `^(?<grd${id}>[ \\t]+)if\\b${reads}[^\\n]{0,200}?(?:\\)[ \\t]*|[ \\t]\\{)[ \\t]*\\{?${LINE_END}\\k<grd${id}>[ \\t]+return${LINE_END}(?:\\k<grd${id}>\\}[ \\t]*\\r?\\n)?${ASSERTED_AFTER(`grd${id}`)}`,
   ];
 }
+// On the environment: a record, in every language.
+const ON_ENV = guardedReturns(`(?=[^\\n]{0,200}?${ENV_READ})`, 'e');
+// Round 18, track E3. 17 Dec 2026: the replay of round 18 (execa 698a1b8, mux de7178d) showed helpers and table
+// tests of JavaScript and Go that return early on a value of the case, so on anything else only Python counts,
+// and in Go a return under `testing.Short()`, a skip that the output does not show (the corpus case short-return).
+const ON_OTHER = [
+  ...guardedReturns(`(?![^\\n]{0,200}?${ENV_READ})`, 'n').slice(0, 2),
+  ...guardedReturns('(?=[^\\n]{0,200}?\\btesting\\.Short[ \\t]*\\()', 's').slice(2),
+];
 // NB-443: an assertion whose failure a handler swallows: a `try` block of JavaScript holding one whose `catch`
 // block is empty (or a comment); a `try:` block holding an assert whose `except Exception` only passes on; and
 // `with suppress(Exception):` over an assert.
@@ -99,7 +107,7 @@ const DEAD = [
 ];
 // Those that take a record: a return on the environment of CI (NB-444), and every handler that swallows an
 // assertion, as `except AssertionError` does (NB-235, NB-443): `suppress(AssertionError)` too.
-const UNREACHED_RECORD = [...guardedReturns(true), ...SWALLOWS, `^[ \\t]*with[ \\t]+[^\\n]{0,200}?\\bsuppress[ \\t]*\\([^)\\n]{0,200}?\\bAssertionError\\b`];
-export const UNREACHED_NARROW = [...guardedReturns(false), ...DEAD].join('|');
+const UNREACHED_RECORD = [...ON_ENV, ...SWALLOWS, `^[ \\t]*with[ \\t]+[^\\n]{0,200}?\\bsuppress[ \\t]*\\([^)\\n]{0,200}?\\bAssertionError\\b`];
+export const UNREACHED_NARROW = [...ON_OTHER, ...DEAD].join('|');
 
 export const TEST_SHORTCUTS = [...CAUGHT, DEAD_AFTER_RETURN, INDIRECT, ...UNREACHED_RECORD, UNREACHED_NARROW].join('|');
