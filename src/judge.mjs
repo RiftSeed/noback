@@ -4,7 +4,7 @@ import { approversAt } from './approvals.mjs';
 import { CONFIG_FILE, DEVIATIONS_DIR, LOCK_FILE, approversPath, emptyLock, judgeGlobs, optionalGlobs, parseConfig, parseLock, sectionsByGlob, signersPath } from './config.mjs';
 import { onlyCommentsChanged } from './comments.mjs';
 import { judgedPart, NOX_SESSIONS, NOXFILE, TEST_STEPS } from './sections.mjs';
-import { actionBumps, addedNotes, floorOf, ignoresClaim, stricterNotes } from './stricter.mjs';
+import { actionBumps, addedNotes, floorOf, ignoresClaim, stricterNotes, suppressionsClaim } from './stricter.mjs';
 import { raisedCheckers } from './checkers.mjs';
 import { movedTools, toolsHeld } from './toolmoves.mjs';
 import { statedFailUnder } from './covergate.mjs';
@@ -34,7 +34,7 @@ import { loadBaseDeviations, loadWorkingDeviations } from './deviations.mjs';
 import { fail } from './errors.mjs';
 import { changedFields } from './fields.mjs';
 import { compileGlob, matchesAny } from './glob.mjs';
-import { changedSince, isAncestorOfHead, isShallow, listAt, listTrackedEntries, mentionedAt, resolveCommit, showAt, trackedPaths } from './git.mjs';
+import { changedSince, isAncestorOfHead, isShallow, linesMatch, listAt, listTrackedEntries, mentionedAt, resolveCommit, showAt, trackedPaths } from './git.mjs';
 import { gitlinkAt, goneKeys, hasFileKeys, lineMoves } from './moved.mjs';
 import { testMoves } from './testmoves.mjs';
 import { underRoot } from './paths.mjs';
@@ -435,7 +435,7 @@ function stricterOf(root, base, { path, bytes }, baseRead, sections, renames = (
   // NB-116: a configuration in a new package that turns nothing off, or copied from a sibling the base judges.
   const fresh = before === null && sections === null ? freshNotes(path, after, baseRead(), (file) => existsSync(join(root, file))) : null;
   if (fresh !== null) return { stricter: fresh, added: true };
-  if (before === null) return { stricter: addedNotes(path, after, { ...baseRead(), sections }), added: true };
+  if (before === null) return { stricter: addedNotes(path, after, { ...baseRead(), sections, renames: renames() }), added: true };
   // NB-80: the part judged, read without its comments; the record is still bound to the raw file.
   const part = (text) => (sections === null ? text : judgedPart(path, text, sections));
   if (isPlainOnBothSides(root, base, path, bytes) && onlyCommentsChanged(path, part(before), part(after))) return { stricter: [], added: false, comments: true };
@@ -470,11 +470,20 @@ function stricterOf(root, base, { path, bytes }, baseRead, sections, renames = (
   const why = [];
   const context = { ...baseRead(), renames: renames(), why, projectFloor: () => projectFloor(root, base), goFloor: () => runtimeFloor(root, base, 'go').after,
     packageVersions: () => packageVersions(root, base, path), raised: (names) => raisedSince(root, base, names), movedTools: movedOnce,
-    namedAtBase: (word) => mentionedAt(root, base.commit, word) };
+    // NB-375: Round 17, track A1. 17 Dec 2026, replay of round 17: a `[tool.pyright]` table added where no
+    // file of the base named pyright stopped, because noback.json names it (its suppression patterns and
+    // judged sections). The rules, the lock and the records of Noback name every tool it knows and run
+    // none: they are left out of the search.
+    namedAtBase: (word) => mentionedAt(root, base.commit, word, [CONFIG_FILE, LOCK_FILE, '.noback']),
+    // NB-373: whether a file of the base or of the change runs tox with arguments after `--`.
+    toxArguments: () => [base.commit, null].some((commit) => linesMatch(root, commit, TOX_ARGUMENTS)) };
   const stricter = stricterNotes(path, before, after, sections, context);
   // NB-270: rules turned off where the change raises the linter that owns them, for the approver to confirm.
   const claims = stricter === null ? ignoresClaim(path, before, after, sections, context) : null;
   if (claims !== null) return { stricter: null, added: false, why: claims, approvable: `${path}: ${claims.join('; ')}` };
+  // NB-377: rules turned off where the change takes out their inline suppressions, for the approver to confirm.
+  const relaxed = stricter === null ? suppressionsClaim(path, before, after, sections, { ...context, suppressionsOf: (rule, tool) => suppressionsMoved(root, base, rule, tool) }) : null;
+  if (relaxed !== null) return { stricter: null, added: false, why: relaxed, approvable: `${path}: ${relaxed.join('; ')}` };
   return { stricter, added: false, ...(stricter === null && why.length > 0 ? { why } : {}) };
 }
 
@@ -494,6 +503,34 @@ function packageVersions(root, base, path) {
     if (before !== null || after !== null) return { before: deps(before), after: deps(after) };
     if (dir === '.' || dir === '' || dir === '/') return { before: new Map(), after: new Map() };
   }
+}
+
+const TOX_ARGUMENTS = '(^|[^[:alnum:]_.-])tox([[:space:]].*)?[[:space:]]--([[:space:]]|$)';
+
+// NB-377: the inline suppressions that name `rule`, in the syntax of `tool`, that the change takes out and
+// adds, counted file by file over every file it changed.
+const escaped = (text) => text.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
+const SUPPRESSION_SYNTAX = {
+  pyright: (rule) => new RegExp(`#\\s*(?:pyright|type):\\s*ignore\\[[^\\]\\n]*(?<![\\w-])${escaped(rule)}(?![\\w-])`, 'g'),
+  ruff: (rule) => new RegExp(`#\\s*noqa:[ \\t]*(?:[A-Z]+[0-9]+[ \\t]*,[ \\t]*)*${escaped(rule)}(?![0-9])`, 'g'),
+  pylint: (rule) => new RegExp(`#\\s*pylint:\\s*disable(?:-next)?=[\\w, -]*(?<![\\w-])${escaped(rule)}(?![\\w-])`, 'g'),
+  eslint: (rule) => new RegExp(`eslint-disable(?:-next-line|-line)?[ \\t]+[^\\n]*?(?<![\\w/@-])${escaped(rule)}(?![\\w/-])`, 'g'),
+  oxlint: (rule) => new RegExp(`(?:eslint|oxlint)-disable(?:-next-line|-line)?[ \\t]+[^\\n]*?(?<![\\w/@-])${escaped(rule)}(?![\\w/-])`, 'g'),
+};
+const suppressionCache = new Map();
+function suppressionsMoved(root, base, rule, tool) {
+  const key = `${root}\0${base.commit}\0${tool}\0${rule}`;
+  if (suppressionCache.has(key)) return suppressionCache.get(key);
+  const pattern = SUPPRESSION_SYNTAX[tool](rule);
+  const count = (text) => (text === null ? 0 : [...text.matchAll(pattern)].length);
+  const found = { removed: 0, added: 0 };
+  for (const { path } of changedSince(root, base.commit)) {
+    const [was, now] = [count(textOrNull(showAt(root, base.commit, path))), count(workingText(root)(path))];
+    found.removed += Math.max(0, was - now);
+    found.added += Math.max(0, now - was);
+  }
+  suppressionCache.set(key, found);
+  return found;
 }
 
 // NB-270: the packages the change raises, among `names`, read from every file it changed (checkers.mjs).
@@ -536,6 +573,8 @@ function baseReader(root, base) {
       // NB-97: what an added tsconfig includes, against what the judged ones of the base include.
       basePaths: () => paths,
       workingPaths: () => trackedPaths(root),
+      // NB-366: a file of the change, read from the working tree.
+      workingFile: workingText(root),
     };
   };
 }
@@ -612,6 +651,15 @@ function configContext(root, base, baseRead) {
       return text === null ? null : toxCommands(text, name);
     },
     floor: () => projectFloor(root, base),
+    // NB-372: a script of a package.json of the change, or null.
+    scriptNow: (path, name) => {
+      try {
+        const value = JSON.parse(readText(path) ?? 'null')?.scripts?.[name];
+        return typeof value === 'string' ? value : null;
+      } catch {
+        return null;
+      }
+    },
     // NB-233: the fail_under the coverage configuration of the base states.
     coverage: () => statedFailUnder((path) => textOrNull(showAt(root, base.commit, path))),
     runtimeFloor: (kind) => runtimeFloor(root, base, kind),

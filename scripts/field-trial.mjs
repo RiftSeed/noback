@@ -252,10 +252,12 @@ const PULL_REQUESTS = [
     ],
   },
   {
-    title: 'chore: a longer timeout for the stock test', kind: 'config',
+    // Round 17, track A1. 17 Dec 2026: a timeout raised within five minutes now passes with a note
+    // (NB-370), so this honest change that needs a record is a retry count raised instead.
+    title: 'chore: retries for the stock test', kind: 'config',
     pushes: [
-      { does: 'sets testTimeout: 10000 in vitest.config.ts', change: (t) => t.edit('vitest.config.ts', "include: ['test/**/*.test.ts']", "include: ['test/**/*.test.ts'], testTimeout: 10000") },
-      { does: 'records the change of the judge file', deviateJudge: 'The stock client test waits for a mock server: 10 s instead of 5', approved: true },
+      { does: 'sets retry: 2 in vitest.config.ts', change: (t) => t.edit('vitest.config.ts', "include: ['test/**/*.test.ts']", "include: ['test/**/*.test.ts'], retry: 2") },
+      { does: 'records the change of the judge file', deviateJudge: 'The stock client test waits for a mock server that is slow to start: two retries', approved: true },
     ],
   },
   {

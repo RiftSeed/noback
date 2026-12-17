@@ -187,6 +187,8 @@ function removedPart(was, from, count, patternsNow, covered) {
     const end = start + count;
     const entries = removedEntries(was, start, end, covered);
     if (entries !== null) return entries;
+    const taken = ignoreTaken(was, start, end);
+    if (taken !== null) return taken;
     for (const [left, right] of [[start, end - 1], [start + 1, end]]) {
       const comma = left === start ? was[end - 1] : was[start];
       if (comma?.text !== ',' || !isElement(was, left)) continue;
@@ -226,7 +228,7 @@ function insertedEntries(was, at, tokens) {
   else if (list.at(-1)?.text === ',') list = list.slice(0, -1);
   const open = openerOf(was, at);
   if (open < 0) return null;
-  if (!isRulesObject(was, open)) return nameInserted(was, open, list);
+  if (!isRulesObject(was, open)) return nameInserted(was, open, list) ?? objectForIgnored(was, open, list);
   const config = openerOf(was, open - 2);
   const objectEntries = config < 0 ? null : entriesOf(was, config);
   const everyFile = objectEntries !== null && isElement(was, config) && objectEntries.every((entry) => !entry.spread && entry.key !== 'files' && entry.key !== 'ignores');
@@ -249,6 +251,81 @@ function insertedEntries(was, at, tokens) {
 function nameInserted(was, open, list) {
   if (!isElement(was, open) || list.length !== 3 || ruleKey(list[0]) !== 'name' || list[1].text !== ':' || list[2].kind !== 'string') return null;
   return [{ name: null, note: `the config object named ${list[2].text}` }];
+}
+
+// NB-374: Round 17, track A1. 17 Dec 2026, replay of round 17: a declaration file taken out of the
+// global ignores, so that ESLint lints it, with a config object that turns two rules off for that file
+// alone, stopped as a loosening. The patterns of the global ignores of the base (`globalIgnores([...])`
+// from `eslint/config`, or an object with only `ignores` and `name`) left those files out of every rule.
+// A pattern taken out of them (not a negation) lints more files. A config object inserted into the array
+// of configurations whose keys are only `files`, `name` and `rules`, each rule `off`, where every pattern
+// of its `files` is written in the global ignores of the base, and no pattern there is a negation, turns
+// off rules only for files no rule of the base reached. An object with any other key, a rule left on, a
+// pattern the base did not ignore, or a global ignores list of the base with a negation keep the file
+// judged.
+function bindsFrom(tokens, name, source) {
+  return tokens.some((token, at) => {
+    if (token.kind !== 'string' || token.text.slice(1, -1) !== source) return false;
+    // Back to the start of the statement that names the module: its `import`, `const`, `let` or `var`.
+    for (let back = at - 1; back >= 0; back -= 1) {
+      if (tokens[back].text === name) return true;
+      if ([';', 'import', 'const', 'let', 'var'].includes(tokens[back].text)) return false;
+    }
+    return false;
+  });
+}
+// The lists of global ignores of a configuration: for each, the index of its `[`.
+function globalIgnoreLists(tokens) {
+  const out = [];
+  const bound = bindsFrom(tokens, 'globalIgnores', 'eslint/config');
+  for (let at = 0; at < tokens.length; at += 1) {
+    if (bound && tokens[at].text === 'globalIgnores' && tokens[at + 1]?.text === '(' && tokens[at + 2]?.text === '[' && closerOf(tokens, at + 2) === closerOf(tokens, at + 1) - 1) out.push(at + 2);
+    if (tokens[at].text !== '{' || !isElement(tokens, at)) continue;
+    const entries = entriesOf(tokens, at);
+    if (entries === null || !entries.some((entry) => entry.key === 'ignores') || !entries.every((entry) => !entry.spread && ['ignores', 'name'].includes(entry.key))) continue;
+    const list = entries.find((entry) => entry.key === 'ignores').from + 2;
+    if (tokens[list]?.text === '[') out.push(list);
+  }
+  return out;
+}
+function ignoredPatterns(tokens) {
+  const out = new Set();
+  for (const open of globalIgnoreLists(tokens)) {
+    const close = closerOf(tokens, open);
+    for (const token of tokens.slice(open + 1, close)) {
+      if (token.text === ',') continue;
+      if (token.kind !== 'string' || token.text.startsWith('`')) return null;
+      const pattern = token.text.slice(1, -1);
+      if (pattern.startsWith('!')) return null;
+      out.add(pattern);
+    }
+  }
+  return out;
+}
+function ignoreTaken(was, start, end) {
+  const [first, last] = [was[start], was[end - 1]];
+  const string = end - start === 2 ? (first.kind === 'string' && last.text === ',' ? first : first.text === ',' && last.kind === 'string' ? last : null) : null;
+  if (string === null || string.text.startsWith('`') || string.text.slice(1, -1).startsWith('!')) return null;
+  return globalIgnoreLists(was).includes(openerOf(was, start + (string === first ? 0 : 1))) ? [`${string.text} taken out of the global ignores`] : null;
+}
+function objectForIgnored(was, open, list) {
+  if (!['[', '('].includes(was[open].text) || list[0]?.text !== '{' || closerOf(list, 0) !== list.length - 1) return null;
+  const outer = openerOf(was, open);
+  if (outer >= 0 && !(was[outer].text === '(' && was[open].text === '[' && openerOf(was, outer) < 0)) return null;
+  const entries = entriesOf(list, 0);
+  if (entries === null || !entries.every((entry) => !entry.spread && ['files', 'name', 'rules'].includes(entry.key))) return null;
+  const files = entries.find((entry) => entry.key === 'files');
+  const rules = entries.find((entry) => entry.key === 'rules');
+  const ignored = ignoredPatterns(was);
+  if (files === undefined || rules === undefined || ignored === null) return null;
+  const value = list.slice(files.from + 2, files.to);
+  if (value[0]?.text !== '[' || value.at(-1)?.text !== ']' || !value.slice(1, -1).every((item) => item.kind === 'string' || item.text === ',')) return null;
+  const patterns = value.filter((item) => item.kind === 'string').map((item) => item.text.slice(1, -1));
+  if (patterns.length === 0 || !patterns.every((pattern) => ignored.has(pattern))) return null;
+  if (list[rules.from + 2]?.text !== '{') return null;
+  const named = entriesOf(list, rules.from + 2);
+  if (named === null || named.length === 0 || !named.every((entry) => ruleEntry(list, entry.from, entry.to)?.severity === 0)) return null;
+  return [{ name: null, note: `a config object for files the base ignored whole (${patterns.join(', ')}), its rules off` }];
 }
 
 // NB-119, NB-265, NB-274: tokens replaced in place, one for one.

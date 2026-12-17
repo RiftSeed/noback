@@ -138,15 +138,25 @@ function depsChange(was, now) {
   return lines(now).filter((line) => !before.has(line)).some((line) => PYTEST_DEP.test(line)) ? null : true;
 }
 
+// NB-373: Round 17, track A1. 17 Dec 2026, replay of round 17: `pytest tests` written `pytest
+// {posargs:tests}` stopped as a loosening. tox puts the arguments given after `--` in place of
+// `{posargs}`, and the text after the colon where none are given. Where no tracked file of the base or
+// of the change runs tox with arguments after `--`, every run of CI gives none, and `{posargs:x}` reads
+// as `x` and `{posargs}` as nothing. Arguments given anywhere keep the command judged as written.
+const POSARGS = /\{posargs(?::([^{}]*))?\}/g;
+const withoutPosargs = (line) => line.replace(POSARGS, (_, fallback) => fallback ?? '').replace(/\s+/g, ' ').trim();
+
 // The notes of one environment whose keys moved, or null when a key that decides a command moved.
-export function compareEnv(label, was, now, renames) {
+// `posargs`: no run gives tox arguments (NB-373).
+export function compareEnv(label, was, now, renames, { posargs = false } = {}) {
   const notes = [];
   for (const key of [...new Set([...Object.keys(was), ...Object.keys(now)])].sort()) {
     if (was[key] === now[key]) continue;
     if (COMMAND_KEYS.includes(key)) {
       const mapped = lines(was[key]).map((line) => mapWords(line, renames));
-      if (JSON.stringify(mapped) !== JSON.stringify(lines(now[key]))) return null;
-      notes.push(`${label} ${key} follows the renamed paths`);
+      const same = JSON.stringify(mapped) === JSON.stringify(lines(now[key]));
+      if (!same && !(posargs && JSON.stringify(mapped.map(withoutPosargs)) === JSON.stringify(lines(now[key]).map(withoutPosargs)))) return null;
+      notes.push(same ? `${label} ${key} follows the renamed paths` : `${label} ${key} the same, {posargs} read as what tox puts there when no run gives it arguments`);
     } else if (SET_ENV.has(key)) {
       const moved = setEnvChange(was[key], now[key]);
       if (moved === null) return null;
@@ -179,7 +189,7 @@ function renamedSection(name, was, after, before, renames, taken) {
 }
 
 // The environments of tox in the part judged, read on both sides: notes, or null for a loosening.
-export function toxSections(before, after, renames) {
+export function toxSections(before, after, renames, options = {}) {
   const notes = [];
   const taken = new Set();
   for (const name of Object.keys(before)) {
@@ -190,7 +200,7 @@ export function toxSections(before, after, renames) {
       taken.add(target);
       notes.push(`[${name}] renamed [${target}], its commands the same`);
     }
-    const found = compareEnv(`[${target}]`, before[name], after[target], renames);
+    const found = compareEnv(`[${target}]`, before[name], after[target], renames, options);
     if (found === null) return null;
     notes.push(...found);
   }

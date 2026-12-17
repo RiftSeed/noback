@@ -26,11 +26,14 @@ function after(repo, path, text) {
 const TSCONFIG = '{\n  // the compiler\n  "compilerOptions": { "target": "es2022", "noImplicitAny": true, "skipLibCheck": true, },\n  "include": ["src"]\n}\n';
 
 test('NB-75 judge: tsconfig made stricter passes with a note; looser, mixed or unknown stays a loosening', () => {
-  const repo = judged({ 'tsconfig.json': TSCONFIG }, ['tsconfig.json']);
+  // NB-366: the folder an exclude names holds a tracked file, so that excluding it leaves a file out.
+  const repo = judged({ 'tsconfig.json': TSCONFIG, 'src/a.ts': 'export {};\n', 'src/legacy/old.ts': 'export {};\n' }, ['tsconfig.json']);
   const stricter = [
     TSCONFIG.replace('"target": "es2022",', '"target": "es2022", "strict": true,'),
     TSCONFIG.replace('"skipLibCheck": true,', '"skipLibCheck": false, "noUncheckedIndexedAccess": true,'),
     TSCONFIG.replace('"skipLibCheck": true, ', ''),
+    // NB-365, round 17: the target decides what is emitted, not which errors are reported; it was a loosening until then.
+    TSCONFIG.replace('"target": "es2022"', '"target": "es2017"'),
   ];
   for (const text of stricter) {
     const run = after(repo, 'tsconfig.json', text);
@@ -40,7 +43,6 @@ test('NB-75 judge: tsconfig made stricter passes with a note; looser, mixed or u
   const looser = [
     TSCONFIG.replace('"noImplicitAny": true', '"noImplicitAny": false'),
     TSCONFIG.replace('"target": "es2022",', '"strict": true, "target": "es2022",').replace('"noImplicitAny": true', '"noImplicitAny": false'),
-    TSCONFIG.replace('"target": "es2022"', '"target": "es2017"'),
     TSCONFIG.replace('"include": ["src"]', '"include": ["src"], "exclude": ["src/legacy"]'),
     TSCONFIG.replace('"skipLibCheck": true,', '"skipLibCheck": true, "allowUnreachableCode": true,'),
     TSCONFIG.replace('"compilerOptions"', '"compilerOptions": {}, "x"'),

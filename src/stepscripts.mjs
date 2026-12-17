@@ -115,7 +115,7 @@ export function scriptsChange(path, before, after, context) {
       continue;
     }
     // NB-268: a check command added with `&&`, every command of the base kept in order.
-    const chained = chainedChecks(old, fresh);
+    const chained = chainedChecks(old, fresh, (name) => context?.scriptNow?.(path, name) ?? null);
     if (chained !== null) {
       out.stricter.push(...chained.map((text) => `${key}: ${text}`));
       continue;

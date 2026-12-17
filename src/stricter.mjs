@@ -19,8 +19,9 @@ import { judgedPart, pluginPart } from './sections.mjs';
 import { readYaml } from './yaml.mjs';
 import { permissionEdits } from './permissions.mjs';
 import { flatEslint, offInserted } from './flatconfig.mjs';
+import { RUNNER_CONFIG, runnerChange } from './runnerconfig.mjs';
 import { runsNoback, WORKFLOW_PATH as WORKFLOW } from './setup.mjs';
-import { includedBy, reachNote } from './tsreach.mjs';
+import { includedBy, reachedAtBase, reachedNow, reachKept, reachNote } from './tsreach.mjs';
 import { deepEqual, isPlainObject } from './util.mjs';
 import { mayEnforce, newlyIgnored, SELECTION_KEYS, selectionChange, withoutNewIgnores } from './codesets.mjs';
 import { pylintKey, PYLINT_LIMITS, PYLINT_NEUTRAL, RUFF_ISORT_ORDER, RUFF_NEUTRAL, RUFF_NEUTRAL_PREFIXES, ruffRules, ruffScope } from './pytools.mjs';
@@ -93,7 +94,8 @@ function isStricter(rule, before, after, context) {
 
 // TypeScript: compilerOptions only. FAMILY: what "strict" turns on when the flag is not written.
 const TS_FAMILY = ['noImplicitAny', 'strictNullChecks', 'strictFunctionTypes', 'strictBindCallApply', 'strictPropertyInitialization', 'strictBuiltinIteratorReturn', 'noImplicitThis', 'useUnknownInCatchVariables', 'alwaysStrict'];
-const TS_ON = ['strict', 'noUnusedLocals', 'noUnusedParameters', 'exactOptionalPropertyTypes', 'noImplicitReturns', 'noFallthroughCasesInSwitch', 'noUncheckedIndexedAccess', 'noImplicitOverride', 'noPropertyAccessFromIndexSignature', 'noUncheckedSideEffectImports', 'noEmitOnError', 'checkJs', 'isolatedModules', 'erasableSyntaxOnly'];
+// NB-365: `verbatimModuleSyntax` turned on adds errors on imports and exports written another way.
+const TS_ON = ['strict', 'noUnusedLocals', 'noUnusedParameters', 'exactOptionalPropertyTypes', 'noImplicitReturns', 'noFallthroughCasesInSwitch', 'noUncheckedIndexedAccess', 'noImplicitOverride', 'noPropertyAccessFromIndexSignature', 'noUncheckedSideEffectImports', 'noEmitOnError', 'checkJs', 'isolatedModules', 'erasableSyntaxOnly', 'verbatimModuleSyntax'];
 const TS_OFF = ['skipLibCheck', 'skipDefaultLibCheck', 'suppressExcessPropertyErrors', 'suppressImplicitAnyIndexErrors', 'noStrictGenericChecks', 'keyofStringsOnly'];
 // allowUnreachableCode and allowUnusedLabels: true ignores, unset warns in an editor, false is an error.
 const TS_TRISTATE = ordered((value) => (asBool(value) ? 0 : 2), 1, 0, 2);
@@ -489,8 +491,102 @@ const TYPES = {
     return was.every(kept);
   },
 };
-const TS_CHANGED = { rules: { ...TS_RULES, ...Object.fromEntries(TS_CHANGED_NEUTRAL.map((name) => [name, NEUTRAL])), types: TYPES } };
+// NB-365: Round 17, track A1. 17 Dec 2026, replay of round 17: a TypeScript upgrade moved `target`,
+// `lib`, `module` and `moduleResolution`, a test tsconfig moved `module` and `target` to esnext, and
+// each stopped as a loosening. These options decide what JavaScript is emitted, which declarations of
+// the standard library are known and how an import is resolved or written out, not which errors a check
+// reports, and pass in a changed tsconfig too. What can hide an error stays judged: the checks
+// themselves, `skipLibCheck`, `allowJs`, `noCheck`, `moduleSuffixes`, `rootDirs`, `allowArbitraryExtensions`
+// and `extends`; `paths` and `baseUrl` are read by NB-367.
+const TS_EMIT_NEUTRAL = ['target', 'lib', 'module', 'moduleResolution', 'esModuleInterop', 'allowSyntheticDefaultImports', 'resolveJsonModule',
+  'declaration', 'declarationMap', 'emitDeclarationOnly', 'sourceMap', 'inlineSourceMap', 'inlineSources', 'removeComments', 'importHelpers',
+  'noEmitHelpers', 'noEmit', 'rootDir', 'jsx', 'jsxImportSource', 'jsxFactory', 'jsxFragmentFactory', 'newLine', 'emitBOM', 'downlevelIteration',
+  'preserveConstEnums', 'stripInternal', 'sourceRoot', 'mapRoot', 'customConditions'];
+const TS_CHANGED = { rules: { ...TS_RULES, ...Object.fromEntries([...TS_CHANGED_NEUTRAL, ...TS_EMIT_NEUTRAL].map((name) => [name, NEUTRAL])), types: TYPES } };
 const DECLARATION = /\.d\.[cm]?ts$/;
+// NB-365: keys of a tsconfig besides its options: `references` may only grow (a project left out of
+// `tsc -b` is checked no more), `$schema` and `watchOptions` decide nothing a check reports.
+const TS_TOP_NEUTRAL = ['$schema', 'watchOptions'];
+const TS_LAYOUT = ['include', 'exclude', 'files'];
+const referencePaths = (value) => {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || !value.every((entry) => isPlainObject(entry) && typeof entry.path === 'string')) return unknown();
+  return value.map((entry) => JSON.stringify({ ...entry, path: posix.normalize(entry.path).replace(/\/+$/, '') }));
+};
+function referencesGrown(was, now) {
+  if (deepEqual(was, now)) return [];
+  const [before, after] = [referencePaths(was), referencePaths(now)];
+  if (!before.every((entry) => after.includes(entry))) return null;
+  return [`references ${after.filter((entry) => !before.includes(entry)).map((entry) => JSON.parse(entry).path).join(', ') || 'reordered'} added`];
+}
+
+// NB-367: Round 17, track A1. 17 Dec 2026, replay of round 17: an alias of `paths` renamed (`~/core`
+// to `#core`) beside a `baseUrl` taken out stopped. `paths` maps an import to files: the change passes
+// when every target it maps (read without a leading `./`) is one the base mapped in the same file, so an
+// import reaches no file it could not reach before; an alias renamed or taken out makes its imports fail,
+// which a check reports. `baseUrl` taken out passes when it named the folder of the file itself (the
+// targets of `paths` resolve from that folder either way), the file extends no configuration that sets
+// `baseUrl` in the change, and no tsconfig of the change that extends it, in another folder, writes
+// `paths` without a `baseUrl` of its own. A `baseUrl` added or moved lets a bare import reach other
+// files, and stays judged.
+const BASE_URL = (value) => (typeof value === 'string' ? posix.normalize(value).replace(/\/+$/, '') || '.' : unknown());
+const pathTargets = (value) => {
+  if (value === undefined) return [];
+  if (!isPlainObject(value) || !Object.values(value).every((list) => Array.isArray(list) && list.every((item) => typeof item === 'string'))) return unknown();
+  return Object.values(value).flat().map((item) => posix.normalize(item).replace(/^\.\//, ''));
+};
+function pathsChange(path, was, now, context) {
+  const notes = [];
+  if (!deepEqual(was.paths, now.paths)) {
+    const old = new Set(pathTargets(was.paths));
+    const added = pathTargets(now.paths).filter((target) => !old.has(target));
+    if (added.length > 0) {
+      context.why?.push(`paths maps to ${added.slice(0, 3).join(', ')}, which the base mapped nowhere`);
+      return null;
+    }
+    notes.push('compilerOptions.paths: every target one the base mapped');
+  }
+  if (deepEqual(was.baseUrl, now.baseUrl)) return notes;
+  if (now.baseUrl !== undefined || BASE_URL(was.baseUrl) !== '.' || baseUrlAbove(path, context) || baseUrlBelow(path, context)) {
+    context.why?.push('baseUrl added, moved or taken out where another configuration reads it: a bare import may reach other files');
+    return null;
+  }
+  return [...notes, 'compilerOptions.baseUrl "." taken out: the targets of paths resolve from the same folder'];
+}
+// Whether a configuration this one extends, read in the change, sets baseUrl (or cannot be read).
+function baseUrlAbove(path, context, depth = 0) {
+  if (typeof context.workingFile !== 'function') return true;
+  const text = context.workingFile(path);
+  const value = text === null ? null : parseJsonc(text);
+  if (!isPlainObject(value)) return true;
+  if (depth > 0 && isPlainObject(value.compilerOptions) && value.compilerOptions.baseUrl !== undefined) return true;
+  if (depth >= MAX_EXTENDS) return true;
+  const targets = extendsOf(path, value);
+  return targets.some((target) => target === null || baseUrlAbove(target, context, depth + 1) || (context.workingFile(target) === null && baseUrlAbove(`${target}.json`, context, depth + 1)));
+}
+// Whether a tsconfig of the change that extends this one, directly or through others, writes paths
+// without a baseUrl of its own in another folder.
+function baseUrlBelow(path, context) {
+  if (typeof context.workingPaths !== 'function') return true;
+  const configs = context.workingPaths().filter((file) => /(?:^|\/)[tj]sconfig[^/]*\.json$/.test(file) && file !== path);
+  const below = new Set([path]);
+  for (let round = 0, grown = true; grown && round < MAX_EXTENDS; round += 1) {
+    grown = false;
+    for (const file of configs) {
+      if (below.has(file)) continue;
+      const value = parseJsonc(context.workingFile(file) ?? 'null');
+      if (!isPlainObject(value)) continue;
+      const targets = extendsOf(file, value);
+      if (!targets.some((target) => target !== null && (below.has(target) || below.has(`${target}.json`)))) continue;
+      const options = isPlainObject(value.compilerOptions) ? value.compilerOptions : {};
+      if (options.paths !== undefined && options.baseUrl === undefined && posix.dirname(file) !== posix.dirname(path)) return true;
+      if (options.baseUrl !== undefined) continue;
+      below.add(file);
+      grown = true;
+    }
+  }
+  return false;
+}
 
 function includeGrown(path, was, now, context) {
   if (deepEqual(was, now)) return [];
@@ -519,12 +615,32 @@ function tsconfig(before, after, context = {}, path = '') {
     moves.push(...found.moves.map((move) => `${key} follows the rename ${move}`));
   }
   const keys = new Set([...Object.keys(mapped), ...Object.keys(after)]);
-  if ([...keys].some((key) => key !== 'compilerOptions' && key !== 'include' && !deepEqual(mapped[key], after[key]))) return null;
-  const include = includeGrown(path, mapped.include, after.include, context);
+  const allowed = ['compilerOptions', 'references', ...TS_LAYOUT, ...TS_TOP_NEUTRAL];
+  const other = [...keys].filter((key) => !allowed.includes(key) && !deepEqual(mapped[key], after[key]));
+  if (other.length > 0) {
+    context?.why?.push(`${other.join(', ')} changed`);
+    return null;
+  }
+  // NB-366: include, exclude and files read as the files they reach, on both commits.
+  const onlyInclude = TS_LAYOUT.every((key) => key === 'include' || deepEqual(mapped[key], after[key]));
+  let include = onlyInclude ? includeGrown(path, mapped.include, after.include, context) : null;
+  if (include === null && TS_LAYOUT.some((key) => !deepEqual(mapped[key], after[key]))) include = canReach(context) ? reachKept(path, before, after, context) : null;
   if (include === null) return null;
-  const notes = compareScope('compilerOptions.', TS_CHANGED, mapped.compilerOptions ?? {}, after.compilerOptions ?? {}, { strict: 'strict' });
-  return notes === null ? null : [...moves, ...notes, ...include];
+  const references = referencesGrown(mapped.references, after.references);
+  if (references === null) {
+    context?.why?.push('a project reference taken out');
+    return null;
+  }
+  const options = (value) => (isPlainObject(value) ? value : value === undefined ? {} : unknown());
+  const [was, now] = [options(mapped.compilerOptions), options(after.compilerOptions)];
+  const linked = pathsChange(path, was, now, context ?? {});
+  if (linked === null) return null;
+  const strip = (value) => Object.fromEntries(Object.entries(value).filter(([key]) => key !== 'paths' && key !== 'baseUrl'));
+  const notes = compareScope('compilerOptions.', TS_CHANGED, strip(was), strip(now), { strict: 'strict' });
+  const top = TS_TOP_NEUTRAL.filter((key) => !deepEqual(mapped[key], after[key])).map((key) => `${key} changed, which no check reads`);
+  return notes === null ? null : [...moves, ...notes, ...linked, ...references, ...top, ...include];
 }
+const canReach = (context) => ['baseFile', 'basePaths', 'workingPaths', 'workingFile'].every((name) => typeof context?.[name] === 'function');
 
 // ESLint: a severity as a number, and the options after it. oxlint also writes `allow` and `deny`.
 const SEVERITY = { off: 0, warn: 1, error: 2, 0: 0, 1: 1, 2: 2, allow: 0, deny: 2 };
@@ -679,7 +795,8 @@ function ini(before, after, context = {}) {
   const envs = names.filter(isEnvSection);
   const pick = (value) => Object.fromEntries(Object.entries(value).filter(([name]) => isEnvSection(name)));
   // NB-320: else the environments read as what each runs, moved only with the supported versions.
-  const tox = envs.length === 0 ? [] : toxSections(pick(before), pick(after), context.renames ?? NO_RENAMES) ?? toxVersionMove(context.texts?.before, context.texts?.after, context.floor);
+  const posargs = { posargs: typeof context.toxArguments === 'function' && context.toxArguments() === false };
+  const tox = envs.length === 0 ? [] : toxSections(pick(before), pick(after), context.renames ?? NO_RENAMES, posargs) ?? toxVersionMove(context.texts?.before, context.texts?.after, context.floor);
   return joinNotes([tox, ...names.filter((name) => !isEnvSection(name)).map((name) => {
     const found = iniTool(name);
     if (found === null) return null;
@@ -800,6 +917,8 @@ function readerOf(path) {
   // NB-177: both schemas of golangci-lint read into one model, with a closed table of renamed and retired linters.
   if (/^\.golangci\.ya?ml$/.test(name)) return { read: readYamlData, compare: (before, after, context) => golangciNotes(before, after, typeof context?.goFloor === 'function' ? context.goFloor() : null) };
   if (/^eslint\.config\.(?:js|mjs|cjs|ts|mts|cts)$/.test(name)) return { read: scriptTokens, compare: flatEslint };
+  // NB-370, NB-371: a test runner configuration written in JavaScript or TypeScript.
+  if (RUNNER_CONFIG.test(name)) return { read: (text) => text, compare: (before, after, context, at) => runnerChange(at, before, after, context ?? {}) };
   return null;
 }
 
@@ -831,7 +950,12 @@ export function stricterNotes(path, before, after, sections = null, context = {}
   const own = { before: floorOf(before), after: floorOf(after) };
   const floor = own.after === null && typeof context?.projectFloor === 'function' ? context.projectFloor() ?? own : own;
   try {
-    const notes = reader.compare(reader.read(part(before)), reader.read(part(after)), { ...(context ?? {}), renames: context?.renames ?? NO_RENAMES, floor, texts: { before, after } }, path);
+    const [was, now] = [reader.read(part(before)), reader.read(part(after))];
+    // NB-368: Round 17, track A1. 17 Dec 2026, replay of round 17: a trailing comma taken out of a
+    // tsconfig stopped as a loosening. A file of JSON with comments that reads as the same data on both
+    // sides sets every option as before.
+    if (reader.read === parseJsonc && deepEqual(was, now)) return ['the same settings, written another way'];
+    const notes = reader.compare(was, now, { ...(context ?? {}), renames: context?.renames ?? NO_RENAMES, floor, texts: { before, after } }, path);
     return notes === null || notes.length === 0 ? null : notes;
   } catch {
     return null;
@@ -888,6 +1012,11 @@ function turnedOff(path, before, after, sections, context) {
     if (fixed.rules === undefined) delete fixed.rules;
     return rules.length > 0 && passes(was, fixed) ? rules : null;
   }
+  // NB-377: the report rules of pyright lowered, in pyrightconfig.json.
+  if (name === 'pyrightconfig.json') {
+    const found = pyrightLowered(was, now);
+    return found.rules.length > 0 && passes(was, found.table) ? found.rules : null;
+  }
   if (reader.read !== parseToml) return null;
   const isPyproject = name === 'pyproject.toml';
   const ruffOf = (value) => (isPyproject ? value?.tool?.ruff : value);
@@ -900,6 +1029,12 @@ function turnedOff(path, before, after, sections, context) {
     const table = withoutNewIgnores('ruff', left, right);
     fixed = isPyproject ? { ...now, tool: { ...now.tool, ruff: table } } : table;
   }
+  // NB-377: the report rules of pyright lowered, in [tool.pyright].
+  if (isPyproject && isPlainObject(now?.tool?.pyright)) {
+    const found = pyrightLowered(was?.tool?.pyright ?? {}, now.tool.pyright);
+    rules.push(...found.rules);
+    fixed = { ...fixed, tool: { ...fixed.tool, pyright: found.table } };
+  }
   const pylint = isPyproject ? now?.tool?.pylint : undefined;
   if (isPlainObject(pylint)) {
     const section = ['messages control', 'messages_control'].find((key) => isPlainObject(pylint[key]) && Array.isArray(pylint[key].disable));
@@ -911,6 +1046,51 @@ function turnedOff(path, before, after, sections, context) {
     }
   }
   return rules.length > 0 && passes(was, fixed) ? rules : null;
+}
+
+// The `report*` rules of pyright the change lowers, and its table with the base values put back.
+function pyrightLowered(was, now) {
+  if (!isPlainObject(was) || !isPlainObject(now)) return { rules: [], table: now };
+  const table = { ...now };
+  const rules = [];
+  for (const key of Object.keys(now).filter((name) => name.startsWith('report') && !deepEqual(was[name], now[name]))) {
+    const [old, fresh] = [was[key] === undefined ? null : REPORT.rank(was[key]), REPORT.rank(now[key])];
+    if (old !== null && fresh >= old) continue;
+    rules.push({ rule: key, owners: ['pyright'] });
+    if (was[key] === undefined) delete table[key];
+    else table[key] = was[key];
+  }
+  return { rules, table };
+}
+
+// NB-377: Round 17, track A1. 17 Dec 2026, replay of round 17: four rules of pyright turned off in its
+// configuration, in a change that took out the inline suppressions of each, needed a record. A rule
+// turned off, ignored or lowered in a configuration, where the same change takes out at least one inline
+// suppression that names that rule, in the syntax of its tool, and adds none, is read as what the
+// change says of itself: the rule was silenced line by line, and now is silenced whole. The rest of the
+// edit must pass on its own. It is a loosening the approval of the pull request settles in mode review
+// (NB-190), the approver told which rules and how many suppressions went; in the other modes a record
+// covers it. A comment beside the relaxed rule is not read: any text would pass. A rule relaxed where
+// the suppressions taken out name another rule, or where one is added elsewhere, stays judged.
+// `context.suppressionsOf(rule, tool)` gives { removed, added } over the change.
+const SUPPRESSION_TOOL = (owners) => (owners.includes('pyright') ? 'pyright' : owners.includes('ruff') ? 'ruff' : owners.includes('pylint') ? 'pylint' : owners.includes('oxlint') ? 'oxlint' : 'eslint');
+export function suppressionsClaim(path, before, after, sections, context) {
+  if (before === null || after === null || typeof context?.suppressionsOf !== 'function') return null;
+  let rules = null;
+  try {
+    rules = turnedOff(path, before, after, sections, context);
+  } catch {
+    rules = null;
+  }
+  if (rules === null) return null;
+  const said = [];
+  for (const { rule, owners } of rules) {
+    const name = rule.split(' ').at(-1);
+    const found = context.suppressionsOf(name, SUPPRESSION_TOOL(owners));
+    if (found.removed < 1 || found.added > 0) return null;
+    said.push(`${name} (${found.removed} taken out)`);
+  }
+  return [`these rules were turned off where the change takes out their inline suppressions: ${said.join(', ')}`];
 }
 
 export function ignoresClaim(path, before, after, sections, context) {
@@ -1042,10 +1222,35 @@ export function addedNotes(path, text, context) {
     // Not read as data, or a setting not known: the other case may still hold.
   }
   try {
-    return withReach(freshPackage(path, text, reader, context));
+    const fresh = withReach(freshPackage(path, text, reader, context));
+    if (fresh !== null) return fresh;
+  } catch {
+    // Not a new package: the last case may still hold.
+  }
+  try {
+    return reader.compare === tsconfig ? unreachedOnly(path, text, context) : null;
   } catch {
     return null;
   }
+}
+
+// NB-369: Round 17, track A1. 17 Dec 2026, replay of round 17: a tsconfig added to type check, strict,
+// a JavaScript file no configuration checked (a service worker script) stopped as a loosening. An added
+// tsconfig or jsconfig whose name no tool reads by default (not `tsconfig.json` or `jsconfig.json`,
+// which a compiler, a bundler or an editor finds by its folder), and whose every included file is one no
+// configuration of the base included, read at the base and followed through the renames, can loosen no
+// check the base ran: whatever it sets reaches only files nothing type checked. A command or a reference
+// pointed at it is judged where it is written. A file that includes nothing, or a file of the base,
+// keeps it judged.
+const DEFAULT_CONFIG_NAMES = new Set(['tsconfig.json', 'jsconfig.json']);
+function unreachedOnly(path, text, context) {
+  if (DEFAULT_CONFIG_NAMES.has(posix.basename(path)) || !canReach(context)) return null;
+  const value = addedTsconfig(parseJsonc(text));
+  const reached = reachedNow(path, value, context);
+  if (reached.length === 0) return null;
+  const before = reachedAtBase(context);
+  if (before === null || reached.some((file) => before.has(file))) return null;
+  return [`it type checks only files no configuration of the base included: ${reached.slice(0, 3).join(', ')}${reached.length > 3 ? ` and ${reached.length - 3} more` : ''}`];
 }
 
 // NB-76: a workflow whose only change is the version of an action it already uses. Each changed line

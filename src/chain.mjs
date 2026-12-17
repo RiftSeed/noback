@@ -18,8 +18,25 @@ const commands = (script) => {
   return parts.some((part) => part === '' || UNSAFE.test(part)) ? null : parts;
 };
 
-// The notes of a script that only gained check commands joined by `&&`, or null.
-export function chainedChecks(was, now) {
+// NB-372: Round 17, track A1. 17 Dec 2026, replay of round 17: a test script gained `&& pnpm
+// test:memory`, a call of a new script that runs Vitest on a new suite, and stopped. A call of another
+// script of the same package.json (`pnpm <name>`, `pnpm run <name>`, `npm run <name>`, `yarn <name>`,
+// `yarn run <name>`, `bun run <name>`) counts as a check when that script, read in the change, is made
+// only of such checks joined by `&&` (up to four calls deep) and no `pre<name>` or `post<name>` hook
+// stands beside it.
+const CALL = /^(?:pnpm(?:\s+run)?|npm\s+run|yarn(?:\s+run)?|bun\s+run)\s+([\w:.-]+)$/;
+const MAX_CALLS = 4;
+function isCheck(part, scriptOf, depth = 0) {
+  if (CHECKS.test(part) && !WRITES.test(part)) return true;
+  const call = typeof scriptOf === 'function' && depth < MAX_CALLS ? CALL.exec(part) : null;
+  if (call === null || scriptOf(`pre${call[1]}`) !== null || scriptOf(`post${call[1]}`) !== null) return false;
+  const parts = commands(scriptOf(call[1]));
+  return parts !== null && parts.every((item) => isCheck(item, scriptOf, depth + 1));
+}
+
+// The notes of a script that only gained check commands joined by `&&`, or null. `scriptOf(name)` gives
+// the text of a script of the same package.json in the change, or null.
+export function chainedChecks(was, now, scriptOf = null) {
   const [before, after] = [commands(was), commands(now)];
   if (before === null || after === null || after.length <= before.length) return null;
   const added = [];
@@ -29,7 +46,7 @@ export function chainedChecks(was, now) {
       at += 1;
       continue;
     }
-    if (!CHECKS.test(part) || WRITES.test(part)) return null;
+    if (!isCheck(part, scriptOf)) return null;
     added.push(part);
   }
   return at === before.length ? [`a check added with &&, every command of the base kept in order: ${added.join(', ')}`] : null;
