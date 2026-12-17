@@ -7,6 +7,7 @@
 // `yarn workspaces foreach`, `lerna run`, `turbo run` and `nx run`, with the scripts those run in turn.
 // A script rewritten is read by the rules of NB-110; a script added passes, one removed is a loosening.
 import { posix } from 'node:path';
+import { chainedChecks } from './chain.mjs';
 import { overridesChange, TOOL_OVERRIDES } from './overrides.mjs';
 import { rewriteChange } from './rewrite.mjs';
 import { workspaceList } from './stricter.mjs';
@@ -106,6 +107,12 @@ export function scriptsChange(path, before, after, context) {
     }
     if (fresh === null) {
       out.loosened.push(`${key} removed`);
+      continue;
+    }
+    // NB-268: a check command added with `&&`, every command of the base kept in order.
+    const chained = chainedChecks(old, fresh);
+    if (chained !== null) {
+      out.stricter.push(...chained.map((text) => `${key}: ${text}`));
       continue;
     }
     const command = testCommand(old, []);

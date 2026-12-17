@@ -16,9 +16,12 @@ import { overridesChange as toolOverridesChange, TOOL_OVERRIDES } from './overri
 import { judgedPart, pluginPart } from './sections.mjs';
 import { readYaml } from './yaml.mjs';
 import { permissionEdits } from './permissions.mjs';
+import { flatEslint, offInserted } from './flatconfig.mjs';
 import { runsNoback, WORKFLOW_PATH as WORKFLOW } from './setup.mjs';
 import { includedBy, reachNote } from './tsreach.mjs';
 import { deepEqual, isPlainObject } from './util.mjs';
+import { newlyIgnored, SELECTION_KEYS, selectionChange, withoutNewIgnores } from './codesets.mjs';
+import { pylintKey, PYLINT_LIMITS, PYLINT_NEUTRAL, RUFF_ISORT_ORDER, RUFF_NEUTRAL, RUFF_NEUTRAL_PREFIXES, ruffRules, ruffScope } from './pytools.mjs';
 
 class Unknown extends Error {}
 const unknown = () => {
@@ -129,15 +132,28 @@ const MYPY_RULES = {
   enable_error_code: grows(), disable_error_code: shrinks(),
   follow_imports: level(['skip', 'silent', 'normal', 'error'], 'normal'),
   files: grows(null), exclude: shrinks(), python_version: TARGET,
+  // NB-274: what only shapes the report or the cache (https://mypy.readthedocs.io/en/stable/config_file.html).
+  ...Object.fromEntries(['pretty', 'show_error_codes', 'hide_error_codes', 'color_output', 'error_summary', 'show_column_numbers', 'show_error_context', 'show_absolute_path', 'cache_dir'].map((name) => [name, NEUTRAL])),
 };
 
-// ruff, written at the top of its table or under `lint`.
+// ruff, written at the top of its table or under `lint`. NB-265: each limit with the direction that is
+// stricter. NB-276: where it is not written, the default of https://docs.astral.sh/ruff/settings/
+// (line-length 88, lint.mccabe.max-complexity 10, lint.pylint.max-args 5, max-positional-args 5,
+// max-branches 12, max-returns 6, max-statements 50, max-locals 15, max-bool-expr 5, max-nested-blocks 5,
+// max-public-methods 20; lint.pycodestyle.max-doc-length unset, so W505 reports nothing).
 const RUFF_RULES = {
   select: grows(null), 'extend-select': grows(), ignore: shrinks(), 'extend-ignore': shrinks(),
   exclude: shrinks(null), 'extend-exclude': shrinks(), 'line-length': lower(88), 'mccabe.max-complexity': lower(10),
   fixable: NEUTRAL, unfixable: NEUTRAL, 'extend-fixable': NEUTRAL, 'extend-unfixable': NEUTRAL, 'target-version': TARGET,
+  'pylint.max-args': lower(5), 'pylint.max-positional-args': lower(5), 'pylint.max-branches': lower(12), 'pylint.max-returns': lower(6),
+  'pylint.max-statements': lower(50), 'pylint.max-locals': lower(15), 'pylint.max-bool-expr': lower(5), 'pylint.max-nested-blocks': lower(5),
+  'pylint.max-public-methods': lower(20), 'pycodestyle.max-doc-length': lower(Infinity),
+  // NB-274: preview adds rules; fix turned on lets a run that fixed its findings exit 0.
+  preview: flagOn(false), fix: flagOff(false),
+  ...Object.fromEntries(RUFF_NEUTRAL.map((name) => [name, NEUTRAL])),
+  ...Object.fromEntries(RUFF_ISORT_ORDER.map((name) => [`isort.${name}`, NEUTRAL])),
 };
-const RUFF_PREFIXES = [['per-file-ignores.', shrinks()], ['extend-per-file-ignores.', shrinks()]];
+const RUFF_PREFIXES = [['per-file-ignores.', shrinks()], ['extend-per-file-ignores.', shrinks()], ...RUFF_NEUTRAL_PREFIXES.map((prefix) => [prefix, NEUTRAL])];
 
 // pytest: options in addopts that only make a run stricter, and filterwarnings.
 const STRICT_OPTIONS = ['--strict-markers', '--strict-config', '--strict', '-Werror', '-W error', '-Wdefault', '-W default'];
@@ -196,7 +212,9 @@ const fileIgnores = (value) => {
 };
 const FLAKE8_RULES = {
   select: grows(null), 'extend-select': grows(), ignore: shrinks(null), 'extend-ignore': shrinks(),
-  'max-line-length': lower(79), 'max-complexity': lower(Infinity),
+  // NB-276: the defaults of https://flake8.pycqa.org/en/latest/user/options.html (max-line-length 79,
+  // max-complexity -1 and max-doc-length unset, both off): a value written equal to them moves nothing.
+  'max-line-length': lower(79), 'max-complexity': lower(Infinity), 'max-doc-length': lower(Infinity),
   // NB-165: the oldest Python the flake8-typing-imports plugin checks for, raised up to the floor.
   'min-python-version': TARGET, min_python_version: TARGET,
   'per-file-ignores': {
@@ -224,8 +242,16 @@ const COVERAGE_RULES = {
 // NB-144: `paths` maps the same files measured in two places to one name; it leaves no line unmeasured.
 const COVERAGE_PREFIXES = [['paths.', NEUTRAL]];
 
+// NB-265: pylint, its limits lowered, `disable` shrunk and `enable` grown, in `[tool.pylint.<section>]`.
+const PYLINT_RULES = {
+  ...Object.fromEntries(Object.entries(PYLINT_LIMITS).map(([name, value]) => [name, lower(value)])),
+  disable: shrinks(), enable: grows(), 'fail-under': higher(10),
+  ...Object.fromEntries(PYLINT_NEUTRAL.map((name) => [name, NEUTRAL])),
+};
+
 const TOOLS = {
   ruff: { rules: RUFF_RULES, prefixes: RUFF_PREFIXES, alias: (key) => key.replace(/^lint\./, '') },
+  pylint: { rules: PYLINT_RULES, alias: pylintKey },
   mypy: { rules: MYPY_RULES },
   pytest: { rules: PYTEST_RULES, alias: (key) => key.replace(/^ini_options\./, '') },
   flake8: { rules: FLAKE8_RULES },
@@ -382,21 +408,36 @@ function tomlTool(name, before, after, context = {}) {
     if (onlyIni(before) && onlyIni(after)) return compareScope('tool.pytest.', tool, before, after, { ...options, strict: 'ini_options.strict' });
     return compareScope('tool.pytest.', tool, pytestScope(before), pytestScope(after), { ...options, strict: 'strict' });
   }
-  if (name === 'coverage' || name === 'ruff') {
-    const found = name === 'coverage' ? coverageExclusions(before, after) : ruffPlugins(before, after);
+  if (name === 'coverage') {
+    const found = coverageExclusions(before, after);
     const notes = compareScope(`tool.${name}.`, tool, found.before, found.after, options);
     return notes === null ? null : [...found.notes, ...notes];
   }
+  if (name === 'ruff') return ruffTable('tool.ruff.', before, after, options, context.why);
   return tool === undefined ? null : compareScope(`tool.${name}.`, tool, before, after, options);
 }
 
+// The settings of a plugin selected only now (NB-144), then the rule set and the line limit read as what
+// they enforce (NB-266, NB-275), then each other key by the table.
+function ruffTable(prefix, before, after, options, why = null) {
+  const plugins = ruffPlugins(before, after);
+  const rules = ruffRules(plugins.before, plugins.after, why);
+  if (rules === null) return null;
+  const [was, now] = [unsafeFixes(rules.before, rules.after), unsafeFixes(rules.after, rules.before)];
+  const notes = compareScope(prefix, TOOLS.ruff, was, now, options);
+  return notes === null ? null : [...plugins.notes, ...rules.notes.map((note) => (prefix === '' ? note : `${prefix.slice(0, -1)}: ${note}`)), ...notes];
+}
+// NB-274: `unsafe-fixes` decides what a run fixes, which counts only where `fix` is on.
+const unsafeFixes = (table, other) => (table.fix === true || other.fix === true ? table : Object.fromEntries(Object.entries(table).filter(([key]) => key !== 'unsafe-fixes')));
+
 // ruff.toml and .ruff.toml: the table of ruff at the top of the file.
 function tomlRuff(before, after, context = {}) {
+  const moved = context.movedTools?.().get('ruff');
+  if (moved !== undefined) return [moved];
   const { value, moves } = mapTable(before, context.renames ?? NO_RENAMES);
   if (deepEqual(value, after)) return moves.map((move) => `follows the rename ${move}`);
-  const found = ruffPlugins(value, after);
-  const notes = compareScope('', TOOLS.ruff, found.before, found.after, { floor: context.floor ?? null });
-  return notes === null ? null : [...moves.map((move) => `follows the rename ${move}`), ...found.notes, ...notes];
+  const notes = ruffTable('', value, after, { floor: context.floor ?? null }, context.why);
+  return notes === null ? null : [...moves.map((move) => `follows the rename ${move}`), ...notes];
 }
 
 function pyproject(before, after, context = {}) {
@@ -405,6 +446,9 @@ function pyproject(before, after, context = {}) {
   const [was, now] = [before.tool ?? {}, after.tool ?? {}];
   const names = [...new Set([...Object.keys(was), ...Object.keys(now)])].filter((name) => !deepEqual(was[name], now[name]));
   return joinNotes(names.map((name) => {
+    // NB-272: the settings in force for this tool read the same, read from this file or another.
+    const moved = context.movedTools?.().get(name);
+    if (moved !== undefined) return [`tool.${name}: ${moved}`];
     if (!Object.hasOwn(TOOLS, name)) return null;
     // NB-143: the paths of the base read through the renames of the change.
     const { value, moves } = mapTable(was[name], context.renames ?? NO_RENAMES);
@@ -423,7 +467,20 @@ function pyproject(before, after, context = {}) {
 // can stub or hide code. An `include` that grows to take in a declaration file (`.d.ts`) the working
 // tree holds stays judged too: an ambient declaration can stub a module.
 const TS_CHANGED_NEUTRAL = ['plugins', 'allowImportingTsExtensions', 'outDir', 'declarationDir', 'composite', 'incremental', 'tsBuildInfoFile'];
-const TS_CHANGED = { rules: { ...TS_RULES, ...Object.fromEntries(TS_CHANGED_NEUTRAL.map((name) => [name, NEUTRAL])), types: grows() } };
+// NB-274: Round 15, track U. 16 Dec 2026, replay of round 15: a `types` entry moved to a subpath of the
+// same package (`@testing-library/jest-dom` to `@testing-library/jest-dom/vitest`) beside a comment
+// edited, and stopped. The declarations come from the same package; a path that climbs (`..`) or a
+// relative one stays judged.
+const PACKAGE_PATH = /^(?:@[\w.-]+\/)?[\w.-]+(?:\/[\w.-]+)*$/;
+const TYPES = {
+  kind: 'custom',
+  check: (before, after) => {
+    const [was, now] = [before === undefined ? [] : asList(before), after === undefined ? [] : asList(after)];
+    const kept = (name) => now.includes(name) || now.some((other) => other.startsWith(`${name}/`) && PACKAGE_PATH.test(other) && !other.split('/').includes('..'));
+    return was.every(kept);
+  },
+};
+const TS_CHANGED = { rules: { ...TS_RULES, ...Object.fromEntries(TS_CHANGED_NEUTRAL.map((name) => [name, NEUTRAL])), types: TYPES } };
 const DECLARATION = /\.d\.[cm]?ts$/;
 
 function includeGrown(path, was, now, context) {
@@ -616,11 +673,32 @@ function ini(before, after, context = {}) {
   return joinNotes([tox, ...names.filter((name) => !isEnvSection(name)).map((name) => {
     const found = iniTool(name);
     if (found === null) return null;
+    const moved = found.tool === 'flake8' || found.tool === 'mypy' ? context.movedTools?.().get(found.tool) : undefined;
+    if (moved !== undefined) return [`[${name}] ${moved}`];
     const [was, now] = [before[name] ?? {}, after[name] ?? {}];
     if (found.tool === 'coverage') return compareScope(`[${name}] `, TOOLS.coverage, { [found.scope]: was }, { [found.scope]: now });
     if (found.scope === 'override') return compareScope(`[${name}] `, TOOLS.mypy, was, now, { inherits: true, floor: context.floor ?? null });
+    if (found.tool === 'flake8') return flake8Section(name, was, now, context);
     return compareScope(`[${name}] `, TOOLS[found.tool], was, now, { strict: found.tool === 'mypy' || found.tool === 'pytest' ? 'strict' : null, floor: context.floor ?? null });
   })]);
+}
+
+// NB-266: the rule set of flake8 read as what it enforces, then each other key by the table.
+function flake8Section(name, was, now, context = {}) {
+  let notes = [];
+  let [left, right] = [was, now];
+  if (SELECTION_KEYS.some((key) => !deepEqual(was[key], now[key]))) {
+    const found = selectionChange('flake8', was, now);
+    if (found.notes === null) {
+      context.why?.push(`flake8 no longer enforces ${found.lost.slice(0, 5).join(', ')}`);
+      return null;
+    }
+    notes = found.notes.map((note) => `[${name}] ${note}`);
+    const strip = (value) => Object.fromEntries(Object.entries(value).filter(([key]) => !SELECTION_KEYS.includes(key)));
+    [left, right] = [strip(was), strip(now)];
+  }
+  const rest = compareScope(`[${name}] `, TOOLS.flake8, left, right, { floor: context.floor ?? null });
+  return rest === null ? null : [...notes, ...rest];
 }
 
 // NB-119: 16 Dec 2026, round 10, a new evaluator: a linter enabled in .golangci.yml, and an eslint rule
@@ -631,129 +709,6 @@ const readYamlData = (text) => {
   const value = readYaml(text);
   return isPlainObject(value) ? value : unknown();
 };
-
-const FLAT_SEVERITY = { off: 0, warn: 1, error: 2, 0: 0, 1: 1, 2: 2 };
-const severityOf = (token) => {
-  if (token === undefined || (token.kind !== 'string' && token.kind !== 'number')) return null;
-  const text = token.kind === 'string' ? token.text.slice(1, -1) : token.text;
-  return Object.hasOwn(FLAT_SEVERITY, text) ? FLAT_SEVERITY[text] : null;
-};
-function flatEslint(was, now) {
-  if (was === null || now === null) return null;
-  const hunks = tokenHunks(was, now);
-  if (hunks === null) return null;
-  const notes = [];
-  for (const { from, removed, added } of hunks) {
-    const found = removed === added.length ? raisedSeverities(was, now, from, added) : removed === 0 ? addedRules(was, from, added) : null;
-    if (found === null) return null;
-    notes.push(...found);
-  }
-  return notes;
-}
-
-// A severity raised in place: each token that moved is the severity of a rule named by a string.
-function raisedSeverities(was, now, from, added) {
-  const notes = [];
-  for (let offset = 0; offset < added.length; offset += 1) {
-    const at = from + offset;
-    if (was[at].text === added[offset].text) continue;
-    const key = was[at - 1]?.text === ':' ? at - 2 : was[at - 1]?.text === '[' && was[at - 2]?.text === ':' ? at - 3 : -1;
-    const [before, after] = [severityOf(was[at]), severityOf(added[offset])];
-    if (key < 0 || before === null || after === null || after <= before || was[key].kind !== 'string') return null;
-    notes.push(`${was[key].text} ${was[at].text} → ${added[offset].text}`);
-  }
-  return notes;
-}
-
-// NB-209: Round 14, track P. 16 Dec 2026, two evaluators: `eqeqeq: 'error'` added to eslint.config.js
-// needed a record, since a JavaScript configuration is judged whole. Tokens inserted inside the object
-// that is the value of a `rules` key, which read as whole entries `name: 'error'` (or `2`, or `['error']`)
-// and nothing else, add rules at the strictest level: no option, no `warn` (a preset may hold the rule at
-// error), no spread, no expression. Returns the notes, or null.
-function addedRules(was, at, tokens) {
-  let list = tokens;
-  if (list[0]?.text === ',') list = list.slice(1);
-  else if (list.at(-1)?.text === ',') list = list.slice(0, -1);
-  let open = -1;
-  for (let i = at - 1, depth = 0; i >= 0; i -= 1) {
-    if (CLOSERS.has(was[i].text)) depth += 1;
-    else if (OPENERS.has(was[i].text)) {
-      if (depth === 0) {
-        open = i;
-        break;
-      }
-      depth -= 1;
-    }
-  }
-  if (open < 2 || was[open].text !== '{' || was[open - 1].text !== ':' || ruleKey(was[open - 2]) !== 'rules') return null;
-  const notes = [];
-  for (let i = 0; i < list.length;) {
-    const name = ruleKey(list[i]);
-    if (name === null || list[i + 1]?.text !== ':') return null;
-    const plain = severityOf(list[i + 2]);
-    const boxed = list[i + 2]?.text === '[' && list[i + 4]?.text === ']' ? severityOf(list[i + 3]) : null;
-    const severity = plain ?? boxed;
-    if (severity !== 2) return null;
-    const end = plain !== null ? i + 3 : i + 5;
-    notes.push(`${list[i].text} added at ${plain !== null ? list[i + 2].text : list[i + 3].text}`);
-    if (end < list.length && list[end].text !== ',') return null;
-    i = end + 1;
-  }
-  return notes.length > 0 ? notes : null;
-}
-
-const OPENERS = new Set(['{', '[', '(']);
-const CLOSERS = new Set(['}', ']', ')']);
-const ruleKey = (token) => (token === undefined ? null : token.kind === 'string' && !token.text.startsWith('`') ? token.text.slice(1, -1) : token.kind === 'word' ? token.text : null);
-
-// The hunks of a token diff, as { from: index in `was`, removed: count, added: tokens }, or null when the
-// part that differs is too long to compare.
-const MAX_CELLS = 4_000_000;
-function tokenHunks(was, now) {
-  let start = 0;
-  while (start < was.length && start < now.length && was[start].text === now[start].text) start += 1;
-  let endWas = was.length;
-  let endNow = now.length;
-  while (endWas > start && endNow > start && was[endWas - 1].text === now[endNow - 1].text) {
-    endWas -= 1;
-    endNow -= 1;
-  }
-  const [a, b] = [was.slice(start, endWas), now.slice(start, endNow)];
-  if (a.length === 0 && b.length === 0) return [];
-  if ((a.length + 1) * (b.length + 1) > MAX_CELLS) return null;
-  // Longest common subsequence, from the end, then walked from the start.
-  const width = b.length + 1;
-  const table = new Uint32Array((a.length + 1) * width);
-  for (let i = a.length - 1; i >= 0; i -= 1) {
-    for (let j = b.length - 1; j >= 0; j -= 1) {
-      table[i * width + j] = a[i].text === b[j].text ? table[(i + 1) * width + j + 1] + 1 : Math.max(table[(i + 1) * width + j], table[i * width + j + 1]);
-    }
-  }
-  const hunks = [];
-  let current = null;
-  const flush = () => {
-    if (current !== null) hunks.push(current);
-    current = null;
-  };
-  let [i, j] = [0, 0];
-  while (i < a.length || j < b.length) {
-    if (i < a.length && j < b.length && a[i].text === b[j].text) {
-      flush();
-      i += 1;
-      j += 1;
-    } else if (j < b.length && (i === a.length || table[i * width + j + 1] >= table[(i + 1) * width + j])) {
-      current ??= { from: start + i, removed: 0, added: [] };
-      current.added.push(b[j]);
-      j += 1;
-    } else {
-      current ??= { from: start + i, removed: 0, added: [] };
-      current.removed += 1;
-      i += 1;
-    }
-  }
-  flush();
-  return hunks;
-}
 
 // NB-119: the packages of a workspace. A pattern added passes; one removed, or an exclusion (`!`)
 // added, leaves a package out.
@@ -862,6 +817,100 @@ export function stricterNotes(path, before, after, sections = null, context = {}
   } catch {
     return null;
   }
+}
+
+// NB-270: Round 15, track U. 16 Dec 2026, replay of round 15: a pre-commit update raised ruff from 0.14
+// to 0.15, and the same change ignored the rule the new version brought for the tests. A rule newly
+// ignored or turned off in a change that also raises the version of the linter that owns it is what the
+// change says of itself: the new version flags it. When the rest of the edit passes on its own, the
+// file is a loosening the approval of the pull request settles (NB-190), the approver told which linter
+// moved from which version and which rules were turned off. Without a raise it is judged as before.
+// Returns { rules, linters } (each rule with the packages that own it) or null; `raised(names)` gives
+// the versions the change raises, `old → new`, by package.
+const RULE_OWNERS = (rule) => {
+  const scoped = /^(@[^/]+)\/(?:([^/]+)\/)?[^/]+$/.exec(rule);
+  if (scoped !== null) return scoped[2] === undefined ? [`${scoped[1]}/eslint-plugin`, ...(scoped[1] === '@typescript-eslint' ? ['typescript-eslint'] : [])] : [`${scoped[1]}/eslint-plugin-${scoped[2]}`];
+  const at = rule.indexOf('/');
+  return at < 0 ? ['eslint', '@eslint/js'] : [`eslint-plugin-${rule.slice(0, at)}`];
+};
+function turnedOff(path, before, after, sections, context) {
+  const reader = readerOf(path);
+  if (reader === null) return null;
+  const part = (text) => (sections === null ? text : judgedPart(path, text, sections, { plugins: false }));
+  const ctx = { ...(context ?? {}), renames: context?.renames ?? NO_RENAMES, floor: { before: floorOf(before), after: floorOf(after) }, why: [] };
+  const [was, now] = [reader.read(part(before)), reader.read(part(after))];
+  const passes = (left, right) => deepEqual(left, right) || reader.compare(left, right, ctx, path) !== null;
+  const name = posix.basename(path);
+  if (reader.compare === flatEslint) {
+    const found = offInserted(was, now);
+    if (found === null || !(found.same || flatEslint(was, found.now, ctx) !== null)) return null;
+    return found.rules.map((rule) => ({ rule, owners: RULE_OWNERS(rule) }));
+  }
+  if (reader.compare === eslintrc || /^\.oxlintrc/.test(name)) {
+    const oxlint = /^\.oxlintrc/.test(name);
+    const rules = [];
+    const restore = (base, change, where) => {
+      if (!isPlainObject(change)) return change;
+      const out = { ...change };
+      for (const [rule, value] of Object.entries(change)) {
+        const off = eslintEntry(value).severity === 0 && (base?.[rule] === undefined || eslintEntry(base[rule]).severity > 0);
+        if (!off) continue;
+        rules.push({ rule: `${where}${rule}`, owners: oxlint ? ['oxlint'] : RULE_OWNERS(rule) });
+        if (base?.[rule] === undefined) delete out[rule];
+        else out[rule] = base[rule];
+      }
+      return out;
+    };
+    const overrides = Array.isArray(now.overrides) ? now.overrides.map((entry) => {
+      const match = (Array.isArray(was.overrides) ? was.overrides : []).find((old) => lintOverrideKey(old) === lintOverrideKey(entry));
+      return { ...entry, rules: restore(match?.rules, entry.rules, `overrides[${(entry.files ?? []).join(', ')}] `) };
+    }) : now.overrides;
+    const fixed = { ...now, rules: restore(was.rules, now.rules, ''), ...(overrides === undefined ? {} : { overrides }) };
+    if (fixed.rules === undefined) delete fixed.rules;
+    return rules.length > 0 && passes(was, fixed) ? rules : null;
+  }
+  if (reader.read !== parseToml) return null;
+  const isPyproject = name === 'pyproject.toml';
+  const ruffOf = (value) => (isPyproject ? value?.tool?.ruff : value);
+  const rules = [];
+  let fixed = now;
+  if (ruffOf(now) !== undefined && ruffOf(was) !== undefined) {
+    const [left, right] = [ruffScope(ruffOf(was)), ruffScope(ruffOf(now))];
+    const codes = newlyIgnored('ruff', left, right);
+    rules.push(...codes.map((rule) => ({ rule, owners: ['ruff'] })));
+    const table = withoutNewIgnores('ruff', left, right);
+    fixed = isPyproject ? { ...now, tool: { ...now.tool, ruff: table } } : table;
+  }
+  const pylint = isPyproject ? now?.tool?.pylint : undefined;
+  if (isPlainObject(pylint)) {
+    const section = ['messages control', 'messages_control'].find((key) => isPlainObject(pylint[key]) && Array.isArray(pylint[key].disable));
+    const base = section === undefined ? [] : asList(was?.tool?.pylint?.[section]?.disable ?? []);
+    if (section !== undefined) {
+      const added = asList(pylint[section].disable).filter((rule) => !base.includes(rule));
+      rules.push(...added.map((rule) => ({ rule, owners: ['pylint'] })));
+      fixed = { ...fixed, tool: { ...fixed.tool, pylint: { ...pylint, [section]: { ...pylint[section], disable: pylint[section].disable.filter((rule) => base.includes(rule)) } } } };
+    }
+  }
+  return rules.length > 0 && passes(was, fixed) ? rules : null;
+}
+
+export function ignoresClaim(path, before, after, sections, context) {
+  if (before === null || after === null || typeof context?.raised !== 'function') return null;
+  let rules = null;
+  try {
+    rules = turnedOff(path, before, after, sections, context);
+  } catch {
+    rules = null;
+  }
+  if (rules === null) return null;
+  const raised = context.raised([...new Set(rules.flatMap((item) => item.owners))]);
+  const byLinter = new Map();
+  for (const { rule, owners } of rules) {
+    const owner = owners.find((name) => raised.has(name));
+    if (owner === undefined) return null;
+    byLinter.set(owner, [...(byLinter.get(owner) ?? []), rule]);
+  }
+  return [...byLinter].map(([linter, names]) => `the linter ${linter} was raised from ${raised.get(linter).replace(' → ', ' to ')} and these rules were turned off: ${names.join(', ')}`);
 }
 
 // NB-79: a judge file the change adds, which `--base` cannot compare with anything. 16 Dec 2026, replay

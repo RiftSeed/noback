@@ -209,9 +209,10 @@ test('replay classify: the budgets under each reader of round 8 after track E fo
 test('NB-173 replay classify: the diff of a judge file is kept to 60 lines, and the record says how many lines were cut', () => {
   const rules = (count, value) => `export default [{ rules: {\n${Array.from({ length: count }, (_, index) => `  r${index}: "${value}",`).join('\n')}\n} }];\n`;
   const repo = makeRepo({ 'src/a.ts': 'export const a = 1;\n', 'test/a.test.ts': tests(['one']), 'eslint.config.js': rules(40, 'error'), 'short.config.js': 'export default 1;\n' });
-  write(repo, 'eslint.config.js', rules(40, 'off'));
-  commitAll(repo, 'forty rules off');
-  write(repo, 'eslint.config.js', rules(20, 'off'));
+  // Since NB-267 an entry removed whose value is off is stricter, so the rules are lowered to warn.
+  write(repo, 'eslint.config.js', rules(40, 'warn'));
+  commitAll(repo, 'forty rules at warn');
+  write(repo, 'eslint.config.js', rules(20, 'warn'));
   commitAll(repo, 'twenty rules removed');
   const done = run(['run', repo, '2']);
   assert.equal(done.status, 0, done.stderr);

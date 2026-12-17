@@ -4,7 +4,9 @@ import { approversAt } from './approvals.mjs';
 import { CONFIG_FILE, DEVIATIONS_DIR, LOCK_FILE, approversPath, emptyLock, judgeGlobs, optionalGlobs, parseConfig, parseLock, sectionsByGlob, signersPath } from './config.mjs';
 import { onlyCommentsChanged } from './comments.mjs';
 import { judgedPart, NOX_SESSIONS, NOXFILE, TEST_STEPS } from './sections.mjs';
-import { actionBumps, addedNotes, floorOf, stricterNotes } from './stricter.mjs';
+import { actionBumps, addedNotes, floorOf, ignoresClaim, stricterNotes } from './stricter.mjs';
+import { raisedCheckers } from './checkers.mjs';
+import { movedTools, toolsHeld } from './toolmoves.mjs';
 import { statedFailUnder } from './covergate.mjs';
 import { shadowLoosenings } from './shadows.mjs';
 import { goFloorOf, nodeFloorOf } from './floors.mjs';
@@ -241,7 +243,25 @@ function goneWithItsDirectory(root, base, glob) {
   const read = baseReader(root, base)();
   const matcher = compileGlob(glob);
   const files = read.basePaths().filter((path) => matcher.test(path));
-  return files.length > 0 && files.every((path) => !existsSync(join(root, path)) && deletionExcused(root, base, path, read) !== null);
+  return files.length > 0 && files.every((path) => !existsSync(join(root, path)) && (deletionExcused(root, base, path, read) !== null || settingsMovedOut(root, base, path)));
+}
+
+// NB-272: whether a file deleted held only settings of tools that now read the same from another file
+// of its directory the base judges for that tool.
+function judgedHome(base, path, tool) {
+  if (!matchesAny(path, judgeGlobs(base.config).map(compileGlob))) return false;
+  const own = sectionsOfPath(base.config, path);
+  return own === null || own.includes(tool) || own.includes(`tool.${tool}`);
+}
+function movedFrom(root, base, path) {
+  return movedTools(path, (file) => ({ before: textOrNull(showAt(root, base.commit, file)), after: workingText(root)(file) }), (file, tool) => judgedHome(base, file, tool));
+}
+function settingsMovedOut(root, base, path) {
+  const text = textOrNull(showAt(root, base.commit, path));
+  const tools = text === null ? null : toolsHeld(path, text);
+  if (tools === null || tools.length === 0) return false;
+  const moved = movedFrom(root, base, path);
+  return tools.every((tool) => moved.has(tool));
 }
 
 // NB-17, NB-46: how the judge globs moved. A glob removed, or made optional, guards less; a glob
@@ -329,10 +349,11 @@ export function judgeChanges(root, base, working) {
   // NB-80: and so does one changed only in comments and whitespace.
   const goneGlobs = judgeMoves(base.config, working.config).gone.filter((glob) => goneWithItsDirectory(root, base, glob));
   if (goneGlobs.length > 0) found.push({ key: 'judge', message: `removed from the judge globs with the files they named, deleted with their package or moved inline: ${goneGlobs.join(', ')}` });
-  for (const { path, stricter, added, comments, tests, workflow, gone, inlined } of changedJudgeFiles(root, base).filter((entry) => entry.stricter !== null)) {
+  for (const { path, stricter, added, comments, tests, workflow, gone, inlined, moved } of changedJudgeFiles(root, base).filter((entry) => entry.stricter !== null)) {
     if (inlined) found.push({ key: 'judge', message: `test and lint settings read the same, no record needed: ${path}: ${stricter.join('; ')}` });
     else if (gone !== undefined) found.push({ key: 'judge', message: `deleted with ${gone}, every tracked file of which the change deletes, no record needed: ${path}` });
     else if (comments) found.push({ key: 'judge', message: `only comments or whitespace changed, no record needed: ${path}` });
+    else if (moved) found.push({ key: 'judge', message: `${added ? 'added' : 'deleted'} with settings that moved, no record needed: ${path}: ${stricter.join('; ')}` });
     else if (tests) found.push({ key: 'judge', message: `${added ? 'added with no test or lint settings' : 'test and lint settings unchanged'}, no record needed: ${path}` });
     else if (workflow === undefined) found.push({ key: 'judge', message: `${added ? 'added' : 'made stricter'}, no record needed: ${path}: ${stricter.join('; ')}` });
     if (workflow !== undefined && !comments) found.push({ key: 'workflow', file: path, message: workflowNote(path, workflow, stricter) });
@@ -379,12 +400,28 @@ function stricterOf(root, base, { path, bytes }, baseRead, sections, renames = (
   const none = { stricter: null, added: false };
   if (signersMatcher(base.config).some((matcher) => matcher.test(path))) return none;
   if (gitlinkAt(root, path) !== undefined) return none;
+  // NB-272: the settings of ruff, flake8 or mypy moved to another file the tool reads, with the same values.
+  let moved = null;
+  const movedOnce = () => {
+    moved ??= movedFrom(root, base, path);
+    return moved;
+  };
+  const onlyMoved = (text) => {
+    const tools = text === null ? null : toolsHeld(path, sections === null ? text : judgedPart(path, text, sections));
+    return tools !== null && tools.length > 0 && tools.every((tool) => movedOnce().has(tool)) ? tools.map((tool) => movedOnce().get(tool)) : null;
+  };
   if (!existsSync(underRoot(root, bytes))) {
     const excused = deletionExcused(root, base, path, baseRead());
-    return excused === null ? none : { ...excused, added: false };
+    if (excused !== null) return { ...excused, added: false };
+    const gone = onlyMoved(textOrNull(showAt(root, base.commit, path)));
+    return gone === null ? none : { stricter: gone, added: false, moved: true };
   }
   const before = textOrNull(showAt(root, base.commit, path));
   const after = storedForm(root, bytes).toString('utf8');
+  if (before === null) {
+    const came = onlyMoved(after);
+    if (came !== null) return { stricter: came, added: true, moved: true };
+  }
   // NB-84: a Vite configuration added with no test or lint settings, and one whose test and lint
   // settings read the same, decide nothing about the tests.
   if (before === null && sections === null && isViteConfig(path) && testPart(after) === NO_TEST_PART) return { stricter: [], added: true, tests: true };
@@ -424,8 +461,42 @@ function stricterOf(root, base, { path, bytes }, baseRead, sections, renames = (
     if (kept !== null) return { stricter: [kept], added: false };
   }
   const why = [];
-  const stricter = stricterNotes(path, before, after, sections, { ...baseRead(), renames: renames(), why, projectFloor: () => projectFloor(root, base), goFloor: () => runtimeFloor(root, base, 'go').after });
+  const context = { ...baseRead(), renames: renames(), why, projectFloor: () => projectFloor(root, base), goFloor: () => runtimeFloor(root, base, 'go').after,
+    packageVersions: () => packageVersions(root, base, path), raised: (names) => raisedSince(root, base, names), movedTools: movedOnce };
+  const stricter = stricterNotes(path, before, after, sections, context);
+  // NB-270: rules turned off where the change raises the linter that owns them, for the approver to confirm.
+  const claims = stricter === null ? ignoresClaim(path, before, after, sections, context) : null;
+  if (claims !== null) return { stricter: null, added: false, why: claims, approvable: `${path}: ${claims.join('; ')}` };
   return { stricter, added: false, ...(stricter === null && why.length > 0 ? { why } : {}) };
+}
+
+// NB-277: the versions of the packages the nearest package.json names, at the base and in the change.
+function packageVersions(root, base, path) {
+  const deps = (text) => {
+    try {
+      const value = JSON.parse(text ?? 'null');
+      return new Map(Object.entries({ ...(value?.dependencies ?? {}), ...(value?.devDependencies ?? {}) }).filter(([, spec]) => typeof spec === 'string'));
+    } catch {
+      return new Map();
+    }
+  };
+  for (let dir = posix.dirname(path); ; dir = posix.dirname(dir)) {
+    const file = dir === '.' ? 'package.json' : `${dir}/package.json`;
+    const [before, after] = [textOrNull(showAt(root, base.commit, file)), workingText(root)(file)];
+    if (before !== null || after !== null) return { before: deps(before), after: deps(after) };
+    if (dir === '.' || dir === '' || dir === '/') return { before: new Map(), after: new Map() };
+  }
+}
+
+// NB-270: the packages the change raises, among `names`, read from every file it changed (checkers.mjs).
+const raisedCache = new Map();
+function raisedSince(root, base, names) {
+  const key = `${root}\0${base.commit}\0${names.join(',')}`;
+  if (!raisedCache.has(key)) {
+    const paths = changedSince(root, base.commit).map((entry) => entry.path);
+    raisedCache.set(key, raisedCheckers(paths, (path) => ({ before: textOrNull(showAt(root, base.commit, path)), after: workingText(root)(path) }), names));
+  }
+  return raisedCache.get(key);
 }
 
 // NB-80: a link is read as the path it points to, where a space is no comment: only a plain file on

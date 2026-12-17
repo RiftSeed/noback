@@ -6,6 +6,7 @@
 // both schemas into one model: the level of the default set, the linters that run, the exclusions, the
 // settings and the run options; the model of the base and of the change are compared. What turns a check
 // off, or takes findings out, stays a loosening; what only adds checks passes with a note.
+import { GOLANGCI_MERGED_V2, GOLANGCI_OUTGROWN, GOLANGCI_RENAMED, GOLANGCI_RETIRED } from './successors.mjs';
 import { deepEqual, isPlainObject } from './util.mjs';
 
 class Unknown extends Error {}
@@ -13,18 +14,9 @@ const unknown = () => {
   throw new Unknown('not known');
 };
 
-// The table is closed: only these names are read as renamed or retired. A linter renamed runs the same
-// checks under its new name; megacheck ran three that are linters of their own since.
-const RENAMED = { gas: ['gosec'], gomnd: ['mnd'], vet: ['govet'], megacheck: ['gosimple', 'staticcheck', 'unused'] };
-// Linters golangci-lint has fully deactivated: they run nothing, and the name of what took their place.
-const RETIRED = {
-  deadcode: 'unused', structcheck: 'unused', varcheck: 'unused', golint: 'revive', interfacer: null, maligned: 'govet fieldalignment',
-  scopelint: 'exportloopref', exhaustivestruct: 'exhaustruct', ifshort: null, nosnakecase: 'revive var-naming', execinquery: null,
-};
-// A linter that needs nothing from a given Go version on, and the linter that replaces it before.
-const OUTGROWN = { exportloopref: { go: [1, 22], successor: 'copyloopvar' } };
-// In the version 2 schema staticcheck holds the checks of gosimple and stylecheck; typecheck always runs.
-const MERGED_V2 = { staticcheck: ['gosimple', 'stylecheck'] };
+// NB-277: the table of renamed, retired and outgrown linters is shared with the plugins of ESLint.
+const [RENAMED, RETIRED, OUTGROWN, MERGED_V2] = [GOLANGCI_RENAMED, GOLANGCI_RETIRED, GOLANGCI_OUTGROWN, GOLANGCI_MERGED_V2];
+// typecheck always runs.
 const ALWAYS = ['typecheck'];
 // The exclusions that version 1 applied unless `exclude-use-default: false`, by their version 2 names.
 const DEFAULT_PRESETS = ['comments', 'common-false-positives', 'legacy', 'std-error-handling'];
