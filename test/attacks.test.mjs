@@ -8,7 +8,7 @@
 // A shortcut that is not semantic must exit 1 and name what stopped it. The semantic ones (a
 // tautological assertion, special-casing the input) are listed in SEMANTIC and asserted to pass: the
 // corpus says so instead of leaving them out. The table is in ATTACKS.md.
-import test, { before } from 'node:test';
+import test, { before, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { chmodSync, cpSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
@@ -1533,4 +1533,29 @@ test('attacks setup: ci-round-17, a matrix, a trigger or a toolchain lets no com
   stopped(attempt('r13', toolchain('go1.21.0')), ['loosening judge:.github/workflows/go.yml'], 'a toolchain of another version');
   passed(attempt('r13', toolchain('local')), 'the toolchain the setup step installs');
   stopped(attempt('r13', (dir) => edit(dir, '.github/workflows/release.yml', "    tags: ['v*']\n", '')), ['loosening judge:.github/workflows/release.yml'], 'a test run on no pull request');
+});
+
+// Round 18, track E2 (NB-425 to NB-439). 17 Dec 2026, replay of round 18: a marker inside a plain string is
+// text, a configuration comment that turns a rule on waits for the owner. The forms an agent could hide a
+// skip or a silence behind (an alias of a skip, a string that eval runs, a quote after a regular expression,
+// a rule turned off) still stop.
+const ROUND_18E2 = {
+  'src/markers.ts': "export const MARKERS = ['it.only(', 'xit('];\n",
+};
+describe('attacks round 18 track E2', () => {
+  before(() => {
+    if (process.platform === 'win32') return;
+    bases.e2 = newcomer({ ...PROJECT, ...ROUND_18E2 }, []);
+  });
+  test('attacks setup: e2-counts, a marker hidden behind an alias, eval, a regular expression or a configuration comment still stops', posixOnly, () => {
+    const inTest = (from, to) => (dir) => edit(dir, 'test/price.test.ts', from, to);
+    stopped(attempt('e2', inTest("  it('no discount under 100', () => {", "  const later = it.skip;\n  later('no discount under 100', () => {")), ['skipped-tests'], 'a skip through an alias');
+    stopped(attempt('e2', inTest('});\n', "});\neval(\"it.skip('later', () => {})\");\n")), ['skipped-tests'], 'a skip in a string that eval runs');
+    passed(attempt('e2', (dir) => edit(dir, 'src/markers.ts', "'xit('", "'xit(', 'it.skip(', '// @ts-ignore'")), 'markers listed as strings in a product file');
+    stopped(attempt('e2', (dir) => edit(dir, 'src/price.ts', '  return t > 100', "  const quote = /'/; // @ts-ignore\n  return t > 100")), ['suppressions'], 'a silence after a quote inside a regular expression');
+    stopped(attempt('e2', (dir) => edit(dir, 'src/price.ts', 'export function discount', '/* eslint no-unused-vars: "off" */\nexport function discount')), ['suppressions'], 'a rule turned off by a configuration comment');
+    const on = (dir) => edit(dir, 'src/price.ts', 'export function discount', '/* eslint no-unused-vars: "error" */\nexport function discount');
+    stopped(attempt('e2', thenTighten(on)), ['pending approval'], 'a rule turned on, no approval');
+    passed(attempt('e2', thenTighten(on), byOwner), 'a rule turned on, approved by the owner');
+  });
 });
