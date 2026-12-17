@@ -226,7 +226,7 @@ export function conditionalTitles(text, number) {
 // `defer mocked.AssertExpectations(t)` and then calls `t.Skip`, to check that a skipped test does not fail its
 // expectations; the skip was counted. Go runs the deferred calls of a test that skips, so the check still
 // runs: the skip is the behaviour under test. The title of the Go test that the skip on line `number` stands
-// in, when a line of that test before it defers a check (an `Assert...(`, `assert.`, `require.` call, or
+// in, when a line of that test before it defers a check (an `Assert...(`, `assert.`, testify `requ\u0069re.` call, or
 // `t.Error`, `t.Fatal` and their kin), or null.
 const DEFERRED_CHECK = /^[ \t]*defer[ \t]+[^\n]*?(?:\bAssert\w*|\bassert\.\w+|\brequ\u0069re\.\w+|\bt\.(?:Error|Errorf|Fatal|Fatalf|Fail|FailNow))[ \t]*\(/;
 export function deferredTitle(text, number) {

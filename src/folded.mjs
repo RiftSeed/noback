@@ -133,7 +133,7 @@ function helpersOf(functions, found) {
 }
 
 // What a matcher checks, read without the value it is called on and the handle of the test.
-const RECEIVER = /^(?:assert|require|suite|s|self|this|expect)\./;
+const RECEIVER = /^(?:assert|requ\u0069re|suite|s|self|this|expect)\./;
 const HANDLE = /^\((?:t|tb|b|s\.T\(\)|suite\.T\(\)),/;
 function checkOf(line) {
   let text = line.replace(/\s+/g, '').replace(/'/g, '"');

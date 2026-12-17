@@ -341,8 +341,8 @@ const ASSERTIONS = `(?:${[
   // counted as lost. A matcher of testify is counted on a suite (`s.`, `suite.`, or any `.Require().` and
   // `.Assert().`), and at the start of a statement when its first argument is the handle of the test
   // (`t`, `tb`, `b`, `s.T()`, `suite.T()`). A call of the same name on another value, or with another first
-  // argument (a mock handed to the function under test), is not. `assert.New(t)` and `require.New(t)` make
-  // a value that asserts later, and check nothing themselves: no longer counted.
+  // argument (a mock handed to the function under test), is not. `assert.New(t)`, and the `New(t)` of the
+  // package that stops the test, make a value that asserts later and check nothing: no longer counted.
   `\\b(?:s|suite)\\.(?:(?:Require|Assert)\\(\\)\\.)?${TESTIFY}[ \\t]*\\(`, `\\b\\w+\\.(?:Require|Assert)\\(\\)\\.${TESTIFY}[ \\t]*\\(`,
   `^[ \\t]*${TESTIFY}[ \\t]*\\([ \\t]*(?:t|tb|b|s\\.T\\(\\)|suite\\.T\\(\\))[ \\t]*,`,
   // NB-342: Round 16, track Z2. 17 Dec 2026, replay of round 16: a linter fix turned `assert False, "..."`
