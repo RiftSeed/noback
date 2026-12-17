@@ -262,6 +262,7 @@
         "not_searched": { "type": "array", "description": "Paths the globs reached and `match` did not search: submodules and links to directories.", "items": { "type": "string" } },
         "emptied": { "type": "boolean", "description": "True when a `run` printed nothing while the lock holds something: the ratchet passes, and the command may be broken." },
         "narrow": { "type": "boolean", "description": "Since 0.2. Present, and true, only on a slip made of narrow suppressions (NB-74): in mode review, tighten takes it into the lock and the approval of the pull request settles it." },
+        "claim": { "type": "boolean", "description": "Since 0.2. Present, and true, only on a slip that tighten --base would take as a claim of the change (NB-468): a fall a feature removed with its tests explains (NB-296), or findings the change says it brings (NB-190, NB-455). In mode review the fix is tighten, then the approval of the pull request." },
         "idle_globs": { "type": "array", "description": "Globs of `match.in` that reach no tracked file now, and did when the rule was last accepted: their last file was deleted.", "items": { "type": "string" } },
         "outside_include": {
           "type": "array",

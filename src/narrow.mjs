@@ -16,6 +16,7 @@ import { lockEntry } from './state.mjs';
 import { globsOf, measureDetailed } from './measure.mjs';
 import { removalAsks, removalClaim, removalLines } from './removed.mjs';
 import { testMoves } from './testmoves.mjs';
+import { statedJudge } from './stated.mjs';
 
 const EMPTY = Buffer.alloc(0);
 // The lines shown to the person who approves, at most this many for one ratchet.
@@ -70,6 +71,20 @@ export function isNarrowSlip(root, name, def, commit, ratchet) {
   return head !== null && keys.every((key) => readNow(root, key).equals(showAt(root, head, key) ?? EMPTY)) ? 'committed' : 'narrow';
 }
 
+// NB-468: Round 18, track E4. 17 Dec 2026, a new evaluator: after a feature removed with its tests the check
+// said "Undo it, or deviate", though `tighten` would settle the fall with the approval alone. For `check`
+// in mode review: whether `tighten --base` would take this slip as a claim of the change (a fall a removal
+// explains, NB-296; findings the change says it brings, NB-190, NB-455), so that the fix names tighten
+// and then the approval.
+export function isClaimSlip(root, name, def, commit, ratchet, ratchets) {
+  if (!commit || ratchet.worse.length === 0) return false;
+  if (def.better === 'higher') return removalClaim(root, name, def, commit, ratchet.measured, ratchet.lock, ratchets) !== null;
+  if (!hasFileKeys(def) || def.better !== 'lower') return false;
+  const lines = lineMoves(root, name, def, commit, ratchet.measured, ratchet.lock, { asserted: true });
+  if ((lines?.claimed ?? []).length === 0) return false;
+  return worsening(def.type, def.better, ratchet.measured, ratchet.lock, goneKeys(true, ratchet.lock, root), lines?.excuse ?? null).length === 0;
+}
+
 // For `tighten` in mode review: 'narrow' when the rise since `since` is narrow, 'committed' when the
 // files that rose read the same there (the rise was committed before: NB-62, read it with --base), or
 // null. The check judges the step again against its base: tighten only writes the lock.
@@ -98,6 +113,8 @@ const CLAIMS = [
   ['boilerplate', 'the change adds test files that repeat lines test files of the base hold in the same position'],
   // NB-253: a type test new in the change, in a folder the base did not hold.
   ['typed', 'the change says these files are type tests, where a @ts-expect-error fails once its error is gone'],
+  // NB-455: a skip, an xfail, a pragma or a suppression that says why, in words the change wrote.
+  ['reasoned', 'the change adds findings that say why, in words it wrote itself'],
 ];
 function asksOf(name, claimed) {
   return CLAIMS.flatMap(([kind, text]) => {
@@ -189,6 +206,13 @@ export function settleNarrow(root, base, working, loosenings) {
     if (item.covered || !item.coverable || item.refused.length > 0) return item;
     if (typeof item.approvable === 'string') {
       settled.push({ id: `settled:${item.key}`, ...settledJudge(item) });
+      return { ...item, covered: true, settled: true };
+    }
+    // NB-465, NB-466: a judge file the change returns to before a commit it inverts whole, or says why it relaxes.
+    if (item.key.startsWith('judge:')) {
+      const stated = statedJudge(root, base, item);
+      if (stated === null) return item;
+      settled.push({ id: `settled:${item.key}`, ratchet: null, key: item.key, why: stated, from: {}, to: {}, lines: [], asks: [stated] });
       return { ...item, covered: true, settled: true };
     }
     if (!item.key.startsWith('lock:')) return item;

@@ -11,7 +11,7 @@ import { matchAtCommit, searchAll } from './match.mjs';
 import { globsOf, measureDetailed } from './measure.mjs';
 import { firstGained, goneKeys, hasFileKeys, lineMoves, lostLines } from './moved.mjs';
 import { testMoves } from './testmoves.mjs';
-import { hasNarrow, isNarrowSlip, settleNarrow } from './narrow.mjs';
+import { hasNarrow, isClaimSlip, isNarrowSlip, settleNarrow } from './narrow.mjs';
 import { assertUnchanged, trackedState } from './tree.mjs';
 import { cmp } from './util.mjs';
 import { lockEntry } from './state.mjs';
@@ -396,7 +396,11 @@ function narrowSlipOf(root, base, picks) {
   if (base?.config?.approval.mode !== 'review') return () => false;
   return (ratchet) => {
     const def = picks.find((pick) => pick.name === ratchet.name)?.def;
-    return ratchet.verdict === 'slipped' && ratchet.expired.length === 0 && def !== undefined && hasNarrow(def) ? isNarrowSlip(root, ratchet.name, def, base.commit, ratchet) : false;
+    if (ratchet.verdict !== 'slipped' || ratchet.expired.length > 0 || def === undefined) return false;
+    const narrow = hasNarrow(def) ? isNarrowSlip(root, ratchet.name, def, base.commit, ratchet) : false;
+    if (narrow !== false) return narrow;
+    // NB-468: what tighten would take as a claim of the change.
+    return isClaimSlip(root, ratchet.name, def, base.commit, ratchet, base.config.ratchets) ? 'claim' : false;
   };
 }
 
@@ -421,7 +425,7 @@ function lostOf(root, picks, commit, ratchet) {
 }
 
 // NB-90: a narrow slip already committed is settled by tighten with the base, which the output names.
-const narrowOf = (found) => (found === false ? {} : { narrow: true, ...(found === 'committed' ? { narrowCommitted: true } : {}) });
+const narrowOf = (found) => (found === false ? {} : found === 'claim' ? { claim: true } : { narrow: true, ...(found === 'committed' ? { narrowCommitted: true } : {}) });
 
 export function evaluate({ root, working, base, today, before, tight = false, approvals = null, event = null, annotate = false }) {
   const first = base ? approvedRecords(root, base, working, today) : { approved: [], invalid: [], signed: new Set() };

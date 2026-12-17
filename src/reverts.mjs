@@ -6,6 +6,16 @@
 // change says it, the base proves the lines are that commit's), or, with no such message, when the change
 // removes every line that commit wrote in product code and that still stands at the base (the base and
 // the change prove it whole). Either way the approval of the pull request settles it, with no record.
+// NB-465: Round 18, track E4. 17 Dec 2026, replay of round 18: a project reverted the commit before it
+// (a lint rule enabled with every test rewritten for it), and the fall of 317 subtests took two records.
+// That commit touched no product code, so NB-352 did not read it; its message named the commit, but the
+// replay, as a squash would, gave its lines to a commit of its own. A lost finding is also covered when the
+// commit that wrote its line, one parent, is inverted whole by the change: the change touches exactly the
+// files that commit touched (Noback's own files aside), each reads at the base as that commit left it and
+// reads now as it was before that commit. The base and the change prove it; the counts come back to what
+// the base of that commit held, and the approval settles it with no record. A partial revert is no exact one.
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { gitOrNull, showAt } from './git.mjs';
 
 const HEADER = /\bThis reverts commit ([0-9a-f]{7,40})\b/g;
@@ -13,7 +23,18 @@ const HEADER = /\bThis reverts commit ([0-9a-f]{7,40})\b/g;
 const MAX_HEADERS = 20;
 const MAX_TOUCHED = 100;
 const MAX_LINES = 5000;
+// NB-465: how far back the base is read for a commit the change inverts whole.
+const RECENT = 30;
 const COMMENT_OR_BLANK = /^[ \t]*(?:$|#|\/\/|\/\*|\*)/;
+const NOBACK_FILES = /^(?:noback\.json|noback\.lock\.json|\.noback\/)/;
+const nowOf = (root, path) => {
+  try {
+    return readFileSync(join(root, path));
+  } catch {
+    return null;
+  }
+};
+const same = (a, b) => (a === null || b === null ? a === b : a.equals(b));
 
 const full = (root, sha) => gitOrNull(root, ['rev-parse', '--verify', '--quiet', `${sha}^{commit}`])?.trim() ?? null;
 const isAncestor = (root, sha, of) => gitOrNull(root, ['merge-base', '--is-ancestor', sha, of]) !== null;
@@ -132,6 +153,28 @@ export function revertReader(root, commit, { isProduct }) {
     whole.set(sha, result);
     return result;
   };
+  // NB-465: the change inverts `sha` whole, in every file but Noback's own.
+  const exact = new Map();
+  let touchedNow = null;
+  const invertsWhole = (sha) => {
+    if (exact.has(sha)) return exact.get(sha);
+    touchedNow ??= (gitOrNull(root, ['diff', '--name-only', '-z', '--no-renames', commit, '--']) ?? '').split('\0').filter(Boolean).filter((path) => !NOBACK_FILES.test(path)).sort();
+    const parents = parentsOf(root, sha);
+    const listed = parents.length !== 1 ? null : gitOrNull(root, ['diff', '--name-only', '-z', '--no-renames', parents[0], sha, '--']);
+    const paths = (listed ?? '').split('\0').filter(Boolean).filter((path) => !NOBACK_FILES.test(path)).sort();
+    const result = paths.length > 0 && paths.length <= MAX_TOUCHED && paths.length === touchedNow.length && paths.every((path, index) => path === touchedNow[index])
+      && paths.every((path) => same(showAt(root, commit, path), showAt(root, sha, path)) && same(nowOf(root, path), showAt(root, parents[0], path)));
+    exact.set(sha, result);
+    return result;
+  };
+  // NB-465: the commit of the recent history of the base, first parents, that the change inverts whole.
+  let inverted;
+  const invertedCommit = () => {
+    if (inverted !== undefined) return inverted;
+    const recent = (gitOrNull(root, ['rev-list', '--first-parent', `--max-count=${RECENT}`, commit]) ?? '').split('\n').map((line) => line.trim()).filter(Boolean);
+    inverted = recent.find((sha) => invertsWhole(sha)) ?? null;
+    return inverted;
+  };
   // What reverts the finding at `line` of `path` in the base: the commit the change names, or the one
   // whose lines it takes back whole, each with its subject; null when neither.
   const of = (path, line) => {
@@ -140,8 +183,16 @@ export function revertReader(root, commit, { isProduct }) {
     headers ??= headersOf(root, commit);
     const named = headers.find((item) => item.brought.has(owner));
     if (named !== undefined) return { sha: named.sha, subject: subjectOf(root, named.sha), header: true };
+    const back = invertsWhole(owner) ? owner : invertedCommit();
+    // Every file the change touches reads as before that commit: what it lost there is what the commit added.
+    if (back !== null && touchedNow.includes(path)) return { sha: back, subject: subjectOf(root, back), header: false, whole: true };
     if (!takesBack(owner)) return null;
     return { sha: owner, subject: subjectOf(root, owner), header: false };
   };
-  return { of };
+  // NB-465: the commit of the recent history the change inverts whole, and the files it touches.
+  const wholeInverse = () => {
+    const sha = invertedCommit();
+    return sha === null ? null : { sha, subject: subjectOf(root, sha), files: touchedNow };
+  };
+  return { of, whole: wholeInverse };
 }
