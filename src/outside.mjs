@@ -3,13 +3,14 @@
 // it, since the ratchet read as emptied (NB-132), and every later check ended in an error, since its globs
 // reached nothing. A file that the globs of a ratchet reached in the base, and that git's rename detection
 // maps to a path the globs of the change do not reach, left the ratchet: that is a loosening of what it
-// reaches, `moved-out:<ratchet>`, which names where the files went. A file deleted outright is no move,
+// reaches, `moved-out:<ratchet>`, which names where the files went, when the files held findings or the
+// ratchet reaches no file after the move. A file deleted outright is no move,
 // and stays with NB-132. Globs the change edits so that they reach the new place, and change nothing
 // else, follow the move: no change of the ratchet, and the counts follow the files.
 import { CONFIG_FILE } from './config.mjs';
 import { changedFields } from './fields.mjs';
-import { listAt, trackedPaths } from './git.mjs';
-import { reachedBy } from './match.mjs';
+import { listAt, showAt, trackedPaths } from './git.mjs';
+import { countsIn, reachedBy } from './match.mjs';
 import { renamesSince } from './renames.mjs';
 import { cmp, deepEqual } from './util.mjs';
 
@@ -23,14 +24,21 @@ function renamesOf(root, base) {
   return renamesByBase.get(base);
 }
 
-// The renames whose old path `before` reaches and whose new path `after` does not.
-export function movedOutside(root, base, before, after) {
+// The renames whose old path `before` reaches and whose new path `after` does not, where the move matters:
+// the file held findings of the ratchet at the base, or the ratchet reaches no file once they left.
+// 17 Dec 2026, replay of a public TypeScript repository: two test mocks with no finding moved into a test
+// folder that a ratchet of product code leaves out, which took nothing from what it counts.
+export function movedOutside(root, base, name, before, after) {
   if (!before?.match || !after?.match) return [];
   const renames = renamesOf(root, base);
   if (renames.length === 0) return [];
   const from = new Set(reachedBy(before, renames.map(([path]) => path)));
   const to = new Set(reachedBy(after, renames.map(([, path]) => path)));
-  return renames.filter(([was, now]) => from.has(was) && !to.has(now));
+  const left = renames.filter(([was, now]) => from.has(was) && !to.has(now));
+  if (left.length === 0 || reachedBy(after, trackedPaths(root)).length === 0) return left;
+  const texts = left.map(([was]) => showAt(root, base.commit, was) ?? Buffer.alloc(0));
+  const counts = countsIn(name, before, root, texts);
+  return left.filter((move, index) => counts[index] > 0);
 }
 
 const moveList = (moves) => {

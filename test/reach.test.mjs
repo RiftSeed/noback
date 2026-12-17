@@ -47,7 +47,7 @@ test('NB-315 moved out: a ratchet whose files held no finding still stops when t
 });
 
 test('NB-315 moved out: a record on the judge covers the move, and binds the files the ratchet reaches', () => {
-  const repo = typed(silences(['**/tests/typing/**', 'pkg/**']), { 'type-silences': {} });
+  const repo = typed(silences(['**/tests/typing/**', 'pkg/**']), { 'type-silences': { 'pkg/b.py': 1, 'tests/typing/api.py': 1 } }, { 'tests/typing/api.py': 'x = 1  # noqa\n', 'pkg/b.py': 'B = 1  # noqa\n' });
   moveTo(repo, 'tests/typing/api.py', 'typing_tests/api.py');
   commitAll(repo, 'move the typing tests out of tests');
   const made = cli(repo, ['deviate', '--judge', '--base', 'main', '--why', 'the typing tests are checked by their own job now']);
@@ -56,7 +56,7 @@ test('NB-315 moved out: a record on the judge covers the move, and binds the fil
   commitAll(repo, 'record');
   const run = cli(repo, ['check', '--base', 'main']);
   assert.equal(run.status, 0, run.stdout + run.stderr);
-  moveTo(repo, 'pkg/a.py', 'other/a.py');
+  moveTo(repo, 'pkg/b.py', 'other/b.py');
   commitAll(repo, 'and one more file out');
   assert.equal(cli(repo, ['check', '--base', 'main']).status, 1, 'a record made for one move does not cover another');
 });
@@ -75,6 +75,23 @@ test('NB-315 moved out: a file deleted outright, or renamed inside the globs, is
   commitAll(inside, 'lock');
   const kept = cli(inside, ['check', '--base', 'main']);
   assert.equal(kept.status, 0, kept.stdout + kept.stderr);
+});
+
+// 17 Dec 2026, replay of a public TypeScript repository: two test mocks with no finding moved into a test
+// folder, which a ratchet of product code leaves out. The ratchet lost no finding and still reaches files.
+test('NB-315 moved out: a file with no finding moved out while the ratchet still reaches other files passes, one with a finding stops', () => {
+  const product = config({ 'expect-error': ratchet({ type: 'counts', better: 'lower', match: { pattern: '@ts-expect-error', in: ['**', '!**/test/**/*.ts'] } }) });
+  for (const [mock, expected] of [['export const mock = 1;\n', 0], ['// @ts-expect-error\nexport const mock: string = 1;\n', 1]]) {
+    const counts = { 'src/a.ts': 1, ...(expected === 1 ? { 'runtime-tests/lambda/mock.ts': 1 } : {}) };
+    const repo = typed(product, { 'expect-error': counts }, { 'src/a.ts': '// @ts-expect-error\nexport const a: string = 1;\n', 'runtime-tests/lambda/mock.ts': mock });
+    moveTo(repo, 'runtime-tests/lambda/mock.ts', 'adapters/aws-lambda/test/mock.ts');
+    commitAll(repo, 'the mocks move with their tests');
+    assert.equal(cli(repo, ['tighten']).status, 0);
+    commitAll(repo, 'lock');
+    const run = cli(repo, ['check', '--base', 'main', '--json']);
+    assert.equal(run.status, expected, run.stdout + run.stderr);
+    assert.deepEqual(uncovered(run), expected === 1 ? ['moved-out:expect-error'] : []);
+  }
 });
 
 test('NB-316 follows: the move and the glob that reaches the new place, in the same change, pass and the counts follow', () => {

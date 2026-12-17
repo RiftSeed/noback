@@ -197,7 +197,7 @@ function ratchetLoosenings(root, base, working) {
     // NB-316: globs edited only to follow the files the change moved are no change of the ratchet.
     if (fields.length > 0 && followedMoves(root, base, name, before, after) === null) found.push(loosening(`ratchet-changed:${name}`, `ratchet "${name}" changed: ${fields.join(', ')}`));
     // NB-315: a file of the ratchet renamed to where its globs do not reach left it.
-    const left = movedOutside(root, base, before, after);
+    const left = movedOutside(root, base, name, before, after);
     if (left.length > 0) found.push(loosening(`${MOVED_OUT}${name}`, movedOutMessage(name, left)));
     const weaker = lockLoosening(root, name, before, { baseLock: base.lock, workLock: working.lock, turned: after.better, commit: base.commit });
     if (weaker) found.push(weaker);
