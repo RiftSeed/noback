@@ -391,10 +391,15 @@ function goTable(text, match) {
 // array literal, or over a name set once by `const` to one (at any indentation, used nowhere but as a whole
 // argument, element, loop target or `.forEach` receiver), whose body declares a test (`it(`, `test(`, or a
 // subtest `t.test(`), runs that body once per element, as a table does. A loop over anything else counts once.
-const JS_FOR_OF = /^[ \t]*for[ \t]*\([ \t]*(?:const|let|var)[ \t]+[^\n;]{1,200}?[ \t]of[ \t]+/gm;
+const JS_FOR_OF = /^[ \t]*for[ \t]*\([ \t]*(?:const|let|var)[ \t]+[^;]{1,300}?\sof[ \t]+/gm;
 const JS_FOR_EACH = /^[ \t]*(?:([A-Za-z_$][\w$]*)(?=\.forEach[ \t]*\()|\[)/gm;
 const DECLARES_TEST = /^[ \t]*(?:await[ \t]+)?(?:it|test|t\.test)(?:\.\w+)*[ \t]*\(/m;
 
+// 17 Dec 2026, replay of round 18 with this rule: the same library destructured the row over several lines,
+// and read the names of a table with `.map(` to clear them around each subtest. A method that reads the array
+// and leaves it whole, or its length, is a use that keeps its rows; a mutator (`.push(`, `.splice(`, `.sort(`,
+// an index set) counts the loop once.
+const READS = /^\.(?:map|filter|some|every|find|findIndex|findLast|includes|indexOf|join|slice|concat|reduce|flatMap|keys|values|entries|at)[ \t]*\(|^\.length\b(?![ \t]*=(?!=))/;
 // The rows of a name set once by `const` to an array literal, whatever its indentation; null otherwise.
 function jsConstantRows(text, name) {
   if (!/^[A-Za-z_$][\w$]*$/.test(name)) return null;
@@ -413,7 +418,8 @@ function jsConstantRows(text, name) {
     const isWhole = /[(,\[][ \t\r\n]*$/.test(before) && /^[ \t\r\n]*[,)\]]/.test(after);
     const isLooped = /\bof[ \t]+$/.test(before) && /^[ \t]*\)/.test(after);
     const isEach = /^\.forEach[ \t]*\(/.test(after);
-    if (!isWhole && !isLooped && !isEach) return null;
+    const isRead = READS.test(after);
+    if (!isWhole && !isLooped && !isEach && !isRead) return null;
   }
   return table.rows;
 }

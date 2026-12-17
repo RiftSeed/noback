@@ -198,13 +198,17 @@ test('NB-431 check: tests moved into subtests of one test hold; a case dropped o
 const looped = (loop) => lines("describe('x', () => {", '  const cases = [', "    ['a', 1],", "    ['b', 2],", "    ['c', 3],", '  ];', ...loop, '});');
 const FOR_OF = ['  for (const [name, n] of cases) {', '    test(`case ${name}`, () => {', '      expect(n).toBeTruthy();', '    });', '  }'];
 const FOR_EACH = ['  cases.forEach(([name, n]) => {', '    test(`case ${name}`, () => {', '      expect(n).toBeTruthy();', '    });', '  });'];
-test('NB-432 rows: a test declared in a for-of or a forEach over a constant table set once counts once per row; a table mutated, or read from a call, counts once', () => {
+test('NB-432 rows: a test declared in a for-of or a forEach over a constant table set once counts once per row, the row destructured over lines and the table read by a method that leaves it whole; a table mutated, or read from a call, counts once', () => {
   const forOf = looped(FOR_OF);
   assert.equal(weightAt(forOf)(forOf.indexOf('test(')), 3);
   const each = looped(FOR_EACH);
   assert.equal(weightAt(each)(each.indexOf('test(')), 3);
   const pushed = looped(['  cases.push([\'d\', 4]);', ...FOR_OF]);
   assert.equal(weightAt(pushed)(pushed.indexOf('test(')), 1);
+  const spread = looped(['  const names = cases.map(([name]) => name);', '  for (const [', '    name,', '    n,', '  ] of cases) {', '    test(`case ${name}`, () => {', '      expect(n).toBeTruthy();', '    });', '  }']);
+  assert.equal(weightAt(spread)(spread.indexOf('test(')), 3);
+  const spliced = looped(['  cases.splice(0, 1);', ...FOR_OF]);
+  assert.equal(weightAt(spliced)(spliced.indexOf('test(')), 1);
   const called = lines('for (const [name, n] of getCases()) {', '  test(`case ${name}`, () => {', '    expect(n).toBeTruthy();', '  });', '}');
   assert.equal(weightAt(called)(called.indexOf('test(')), 1);
 });
