@@ -177,3 +177,12 @@ test('NB-313 marker moves: a coded type ignore moved onto another statement, the
   assert.doesNotMatch(added.stdout, /moved: /);
   passedAsMove(moved(repo, { 'pkg/a.py': 'from pkg.mod import load\n', 'pkg/b.py': `${SUPPRESSED('b', false)}\n\n${SUPPRESSED('a', true).split('\n').slice(3).join('\n').replace('def show', 'def show_a')}` }), 'pkg/a.py', 'pkg/b.py');
 });
+
+test('NB-314 marker moves: a test file renamed with its skip, and a skipped test moved with its body edited but its name kept, pass', () => {
+  const repo = adopted(PYTHON);
+  git(repo, 'mv', 'tests/test_a.py', 'tests/test_renamed.py');
+  const renamed = moved(repo, {});
+  assert.equal(renamed.status, 0, `${renamed.tightened.stdout}\n${renamed.stdout}`);
+  const edited = `${SKIP_SLOW}\ndef test_slow():\n    value = 1\n    assert compute(1) == 1\n`;
+  passedAsMove(moved(repo, { 'tests/test_a.py': KEPT, 'tests/test_b.py': `${PY_B(false)}\n\n${edited}` }), 'tests/test_a.py', 'tests/test_b.py');
+});
