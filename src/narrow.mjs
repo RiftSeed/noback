@@ -13,6 +13,9 @@ import { gainedLines, goneKeys, hasFileKeys, lineMoves } from './moved.mjs';
 import { checkValue, normalizeValue, worsening } from './values.mjs';
 import { deepEqual } from './util.mjs';
 import { lockEntry } from './state.mjs';
+import { globsOf, measureDetailed } from './measure.mjs';
+import { removalAsk, removalClaim, removalLines } from './removed.mjs';
+import { testMoves } from './testmoves.mjs';
 
 const EMPTY = Buffer.alloc(0);
 // The lines shown to the person who approves, at most this many for one ratchet.
@@ -113,7 +116,9 @@ function claimedBy(claimed) {
 function settledStep(root, base, working, name) {
   const def = Object.hasOwn(base.config.ratchets, name) ? base.config.ratchets[name] : null;
   const mine = Object.hasOwn(working.config.ratchets, name) ? working.config.ratchets[name] : null;
-  if (def === null || mine === null || !hasFileKeys(def) || def.better !== 'lower' || !deepEqual(def, { ...mine, why: def.why, refs: def.refs })) return null;
+  if (def === null || mine === null || !deepEqual(def, { ...mine, why: def.why, refs: def.refs })) return null;
+  if (def.better === 'higher') return removalStep(root, base, working, name, def);
+  if (!hasFileKeys(def) || def.better !== 'lower') return null;
   const [held, next] = [lockEntry(base.lock, name), lockEntry(working.lock, name)];
   if (held === undefined || next === undefined || checkValue(def.type, held) !== null || checkValue(def.type, next) !== null) return null;
   const [was, now] = [normalizeValue(def.type, held, name), normalizeValue(def.type, next, name)];
@@ -134,6 +139,29 @@ function settledStep(root, base, working, name) {
   const asks = asksOf(name, used);
   // NB-197: every line the change claims for itself is shown and annotated, up to CLAIMED_LINES.
   return { ratchet: name, why: def.why, from: pick(was, keys), to: pick(now, keys), lines: [...shown.slice(0, CLAIMED_LINES), ...narrow.lines].slice(0, shown.length > 0 ? CLAIMED_LINES : SHOWN_LINES), ...(asks.length > 0 ? { asks } : {}) };
+}
+
+// NB-296: a lock entry the change lowered, where higher is better, that a feature removed with its tests
+// explains (removed.mjs): read against the base, with the lines moved to other files left out, and never
+// lower than what is measured now, so that it leaves no room for a later test deleted with no reason.
+function removalStep(root, base, working, name, def) {
+  const [held, next] = [lockEntry(base.lock, name), lockEntry(working.lock, name)];
+  if (held === undefined || next === undefined || checkValue(def.type, held) !== null || checkValue(def.type, next) !== null) return null;
+  const [was, now] = [normalizeValue(def.type, held, name), normalizeValue(def.type, next, name)];
+  const lines = hasFileKeys(def) ? lineMoves(root, name, def, base.commit, now, was, { asserted: false }) : testMoves(root, def, base.commit, now, was);
+  const worse = worsening(def.type, def.better, now, was, goneKeys(hasFileKeys(def), was, root), lines?.excuse ?? null);
+  if (worse.length === 0) return null;
+  // A set is listed by running a command: its ids that went are read one by one by the claim instead.
+  if (def.type !== 'set') {
+    const { value: measured } = measureDetailed(name, def, root, globsOf(def), { lockRaw: next, before: base.commit });
+    if (def.type === 'number' ? now < measured : Object.keys(measured).some((key) => own(now, key) < measured[key])) return null;
+  }
+  const claim = removalClaim(root, name, def, base.commit, now, was, base.config.ratchets);
+  if (claim === null) return null;
+  const keys = hasFileKeys(def) ? worse.map((entry) => entry.key) : null;
+  const from = def.type === 'number' ? was : def.type === 'set' ? was : pick(was, keys);
+  const to = def.type === 'number' ? now : def.type === 'set' ? now : pick(now, keys);
+  return { ratchet: name, why: def.why, from, to, lines: removalLines(claim), asks: [removalAsk(name, claim)] };
 }
 
 // The findings `keys` gained since `commit`, as lines a person can read.

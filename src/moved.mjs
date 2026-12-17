@@ -451,32 +451,106 @@ function movedLines(root, name, def, commit, value, lock) {
   const now = (key) => found[files.indexOf(key)];
   const before = (key) => found[files.length + files.indexOf(key)];
   const live = (key) => liveIdentities(key, def.better, texts.get(key), was[files.indexOf(key)], placed[files.indexOf(key)], before(key));
-  const countsOf = (key) => ({ now: lineCounts(now(key)), before: lineCounts(before(key)) });
+  // NB-295: a line stands once where it stands at one place, though a table counts it once per row (NB-65).
+  const countsOf = (key) => ({ now: placeCounts(placed[files.indexOf(key)]), before: placeCounts(placed[files.length + files.indexOf(key)]) });
   const sources = falling.map((key) => ({ from: key, left: minus(before(key), now(key)), room: own(lock, key) - own(value, key), counts: countsOf(key) }));
   const excuse = {};
   const moves = new Map();
+  const rooms = new Map();
+  const alives = new Map();
+  const taken = [];
+  const take = (source, to) => {
+    source.room -= 1;
+    rooms.set(to, rooms.get(to) - 1);
+    const excused = def.better === 'lower' ? to : source.from;
+    excuse[excused] = own(excuse, excused) + 1;
+    const pair = `${source.from}\0${to}`;
+    moves.set(pair, { from: source.from, to, count: (moves.get(pair)?.count ?? 0) + 1 });
+  };
   for (const to of rising) {
-    let room = own(value, to) - own(lock, to);
+    rooms.set(to, own(value, to) - own(lock, to));
     const counts = countsOf(to);
     const alive = live(to);
+    alives.set(to, alive);
     for (const [identity, count] of minus(now(to), before(to))) {
-      for (let taken = 0; taken < count && room > 0; taken += 1) {
+      for (let times = 0; times < count && rooms.get(to) > 0; times += 1) {
         const paired = sources.find((candidate) => candidate.room > 0 && (candidate.left.get(identity) ?? 0) > 0);
         const found = paired === undefined ? byLineAlone(identity, counts, sources, def.better) : { source: paired, key: identity };
         if (found === null || (alive !== null && (alive.get(identity) ?? 0) <= 0)) break;
         if (alive !== null) alive.set(identity, alive.get(identity) - 1);
         const { source, key } = found;
         source.left.set(key, source.left.get(key) - 1);
-        source.room -= 1;
-        room -= 1;
-        const excused = def.better === 'lower' ? to : source.from;
-        excuse[excused] = own(excuse, excused) + 1;
-        const pair = `${source.from}\0${to}`;
-        moves.set(pair, { from: source.from, to, count: (moves.get(pair)?.count ?? 0) + 1 });
+        taken.push({ to, identity, from: source.from, key });
+        take(source, to);
       }
     }
   }
+  byContext({ def, files, placed, sources, rising, rooms, alives, taken, take });
   return moves.size === 0 ? null : { excuse, moves: [...moves.values()] };
+}
+
+// NB-295: the number of places each line stands at, whatever the weight of each place.
+function placeCounts(list) {
+  const places = new Map();
+  for (const [identity, line] of list) {
+    const text = lineOf(identity);
+    if (!places.has(text)) places.set(text, new Set());
+    places.get(text).add(line);
+  }
+  return new Map([...places].map(([text, lines]) => [text, lines.size]));
+}
+
+// What `a` holds that `b` does not, as items [identity, line, context]: one item of `a` goes for each item
+// of `b` of the same identity, the one of the same context first.
+function itemsMinus(a, b) {
+  const left = [...a];
+  for (const [identity, , context] of b) {
+    let at = left.findIndex((item) => item[0] === identity && item[2]?.key === context?.key);
+    if (at === -1) at = left.findIndex((item) => item[0] === identity);
+    if (at !== -1) left.splice(at, 1);
+  }
+  return left;
+}
+
+// NB-295: the findings the identity and the line alone left unpaired are paired by the statement before
+// them and their own line, a local renamed the same way in both (match-worker). Where higher is better the
+// line must say more than the match, and the finding is received inside a test declaration (NB-126); where
+// lower is better only a call that acts where it stands is so paired (`t.Skip(...)`), never a marker in a
+// comment or above a line, which silences the line after it.
+function byContext({ def, files, placed, sources, rising, rooms, alives, taken, take }) {
+  const at = (key, side) => placed[(side === 'before' ? files.length : 0) + files.indexOf(key)];
+  const gained = new Map(rising.map((to) => [to, itemsMinus(at(to, 'now'), at(to, 'before'))]));
+  const lost = new Map(sources.map((source) => [source.from, itemsMinus(at(source.from, 'before'), at(source.from, 'now'))]));
+  for (const { to, identity, from, key } of taken) {
+    const mine = gained.get(to);
+    const theirs = lost.get(from);
+    let pair = null;
+    for (const [i, item] of mine.entries()) {
+      if (item[0] !== identity) continue;
+      const j = theirs.findIndex((other) => other[0] === key && other[2]?.key === item[2]?.key);
+      if (j !== -1) {
+        pair = [i, j];
+        break;
+      }
+    }
+    pair ??= [mine.findIndex((item) => item[0] === identity), theirs.findIndex((item) => item[0] === key)];
+    if (pair[0] !== -1) mine.splice(pair[0], 1);
+    if (pair[1] !== -1) theirs.splice(pair[1], 1);
+  }
+  const usable = ([identity, , context]) => context !== null && (def.better === 'higher' ? saysMore(identity, 'higher') : context.call);
+  for (const to of rising) {
+    const alive = alives.get(to);
+    for (const item of gained.get(to)) {
+      if (rooms.get(to) <= 0) break;
+      if (!usable(item) || (alive !== null && (alive.get(item[0]) ?? 0) <= 0)) continue;
+      const source = sources.find((candidate) => candidate.room > 0 && lost.get(candidate.from).some((other) => usable(other) && other[2].key === item[2].key));
+      if (source === undefined) continue;
+      const list = lost.get(source.from);
+      list.splice(list.findIndex((other) => usable(other) && other[2].key === item[2].key), 1);
+      if (alive !== null) alive.set(item[0], alive.get(item[0]) - 1);
+      take(source, to);
+    }
+  }
 }
 
 // NB-74, NB-92: the findings each text in `now` holds and the same text in `before` did not, by their
