@@ -8,6 +8,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { testSteps, testStepsChange } from '../src/workflow.mjs';
+import { judgedPart } from '../src/sections.mjs';
 
 const judge = (from, to, context = {}) => testStepsChange(testSteps(from, []), testSteps(to, []), { runtimeFloor: () => null, ...context });
 const loose = (result) => result.loosened.join('; ');
@@ -150,4 +151,66 @@ test('NB-412 jobs: jobs renamed together are each matched to the new job that ru
 test('NB-412 attack: a renamed job that runs less, or two jobs folded into one that runs less, stays a loosening', () => {
   assert.match(loose(judge(TWO_JOBS('test', 'lint'), TWO_JOBS('unit-tests', 'linting').replace('      - run: tox -e docs\n', ''))), /tox/, 'a step dropped from the renamed job');
   assert.match(loose(judge(TWO_JOBS('test', 'lint'), TWO_JOBS('unit-tests', 'linting').replace('tox -e lint -- --show-diff-on-failure', 'tox -e py'))), /lint/, 'the lint step replaced by the tests');
+});
+
+// A conftest.py with a hook, an autouse fixture and a plain fixture, as the judge reads it (NB-123).
+const HOOKS = ['pytest-hooks'];
+const CONFTEST = (extra = '', fixture = 'return 1') => `import sys
+
+import pytest
+${extra}
+
+def pytest_collection_modifyitems(items):
+    for item in items:
+        item.add_marker(pytest.mark.timeout(10))
+
+
+@pytest.fixture(autouse=True)
+def quiet():
+    yield
+
+
+@pytest.fixture
+def value():
+    ${fixture}
+`;
+const sameJudged = (before, after) => judgedPart('tests/conftest.py', before, HOOKS) === judgedPart('tests/conftest.py', after, HOOKS);
+
+test('NB-413 conftest: type variables, an optional import and a helper defined by version branches are read as helpers, and their edits pass', () => {
+  const base = CONFTEST();
+  assert.ok(sameJudged(base, CONFTEST('T = TypeVar("T")\nP = ParamSpec("P")\n\n\ndef wrap(func: Callable[P, T]) -> Callable[P, T]:\n    return func\n')), 'type variables for a helper');
+  assert.ok(sameJudged(base, CONFTEST('try:\n    from zoneinfo import ZoneInfo\nexcept ImportError:\n    from backports.zoneinfo import ZoneInfo\n', 'return ZoneInfo("UTC")')), 'an import made optional, used by a plain fixture');
+  const branches = (middle) => CONFTEST(`if sys.version_info >= (3, 14):\n\n    def refs():\n        return [1]\n${middle}else:\n\n    def refs():\n        return []\n`);
+  assert.ok(sameJudged(branches('\nelif sys.version_info >= (3, 11):\n\n    def refs():\n        return [2]\n'), branches('\n')), 'a version branch of a helper dropped');
+});
+
+test('NB-413 attack: a binding pytest reads, a binding a hook or an autouse fixture uses, a branch that runs code, and a decorated fixture under a version branch stay judged', () => {
+  const base = CONFTEST();
+  for (const [what, extra] of [
+    ['collect_ignore bound', 'collect_ignore = "tests/test_slow.py"\n'],
+    ['pytestmark bound', 'pytestmark = pytest.mark.skip\n'],
+    ['a value made by a call', 'LIMIT = compute_limit()\n'],
+    ['a try that calls code', 'try:\n    import uvloop\nexcept ImportError:\n    sys.exit(0)\n'],
+    ['a branch on a variable', 'if SLOW:\n\n    def refs():\n        return []\n'],
+    ['a fixture under a version branch', 'if sys.version_info >= (3, 11):\n\n    @pytest.fixture(autouse=True)\n    def skip_all():\n        pytest.skip("x")\n'],
+    ['a hook under a version branch', 'if sys.version_info >= (3, 11):\n\n    def pytest_collection_modifyitems(items):\n        items.clear()\n'],
+    ['a star import in a try', 'try:\n    from helpers import *\nexcept ImportError:\n    pass\n'],
+  ]) {
+    assert.ok(!sameJudged(base, CONFTEST(extra)), what);
+  }
+  const used = (limit) => CONFTEST(`LIMIT = ${limit}\n`).replace('pytest.mark.timeout(10)', 'pytest.mark.timeout(LIMIT)');
+  assert.ok(!sameJudged(used(10), used(1000)), 'a binding the hook reads');
+});
+
+test('NB-413 conftest: the statements that only bind names are read in linear time on long lines', () => {
+  const long = [
+    `T = TypeVar(${'"T", '.repeat(2000)}`,
+    `X: ${'a,'.repeat(3000)} ${' '.repeat(3000)}`,
+    `LIMIT = ${'abc'.repeat(3000)}(`,
+    `if sys.version_info >= (${'3, '.repeat(3000)}`,
+    `try:\n    from ${'m.'.repeat(2000)} import ${'a, '.repeat(2000)}(\nexcept ImportError:\n    pass`,
+  ].join('\n\n');
+  const started = Date.now();
+  judgedPart('tests/conftest.py', CONFTEST(long), HOOKS);
+  assert.ok(Date.now() - started < 2000, `read in ${Date.now() - started} ms`);
 });
