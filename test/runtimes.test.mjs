@@ -7,7 +7,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { goFloorOf, nodeFloorOf } from '../src/floors.mjs';
 import { testSteps, testStepsChange } from '../src/workflow.mjs';
-import { cli, commitAll, git, makeRepo, write } from './helpers.mjs';
+import { approvedBy, cli, commitAll, git, makeRepo, write } from './helpers.mjs';
 
 const JOB = (matrix, setup) => `on: [push, pull_request]\njobs:\n  t:\n    runs-on: ubuntu-latest\n    strategy:\n      matrix:\n${matrix}    steps:\n      - uses: actions/checkout@v4\n${setup}      - run: make test\n`;
 const GO = '      - uses: actions/setup-go@v5\n        with:\n          go-version: ${{ matrix.go }}\n';
@@ -55,6 +55,8 @@ test('NB-178 attack: a version a setup action reads dropped with the floor uncha
   }
 });
 
+// NB-410: 17 Dec 2026, round 18, track E1: the floor the change raises is its own word, so the row it
+// lets go waits for the approval of the pull request (no record) where it passed with a note before.
 test('NB-178 check: Go 1.14 dropped from the matrix while go.mod says go 1.14 stops; with go.mod raised in the same change it passes', () => {
   const ci = JOB('        go: [1.14.x, 1.15.x]\n        os: [ubuntu-latest, windows-latest]\n', GO).replace('make test', 'go test ./...');
   const repo = makeRepo({
@@ -65,19 +67,24 @@ test('NB-178 check: Go 1.14 dropped from the matrix while go.mod says go 1.14 st
   });
   assert.equal(cli(repo, ['init', '--approver', 'owner', '--github']).status, 0);
   commitAll(repo, 'noback');
-  const attempt = (edits) => {
+  const attempt = (edits, approver) => {
     git(repo, 'checkout', '-q', '-B', 'change', 'main');
     for (const [path, text] of Object.entries(edits)) write(repo, path, text);
     commitAll(repo, 'change');
-    const run = cli(repo, ['check', '--base', 'main', '--tight'], { env: { CI: 'true', GITHUB_EVENT_NAME: 'pull_request' } });
+    const approvals = approver === undefined ? [] : ['--approvals', approvedBy(repo, approver)];
+    const run = cli(repo, ['check', '--base', 'main', '--tight', ...approvals], { env: { CI: 'true', GITHUB_EVENT_NAME: 'pull_request' } });
     git(repo, 'checkout', '-q', 'main');
     return run;
   };
   const dropped = attempt({ '.github/workflows/ci.yml': ci.replace('[1.14.x, 1.15.x]', '[1.15.x]') });
   assert.equal(dropped.status, 1, dropped.stdout);
   assert.match(dropped.stdout, /a version of their runtime through a setup action.*go "1\.14\.x"/);
-  const raised = attempt({ '.github/workflows/ci.yml': ci.replace('[1.14.x, 1.15.x]', '[1.15.x]'), 'go.mod': 'module example.com/shop\n\ngo 1.15\n' });
-  assert.equal(raised.status, 0, raised.stdout);
+  const edits = { '.github/workflows/ci.yml': ci.replace('[1.14.x, 1.15.x]', '[1.15.x]'), 'go.mod': 'module example.com/shop\n\ngo 1.15\n' };
+  const raised = attempt(edits);
+  assert.equal(raised.status, 1, raised.stdout);
+  assert.match(raised.stdout, /matrix entries removed below the support the change declares \(go "1\.14\.x": go 1\.14\.x, below 1\.15 \(the go line of go\.mod\)\)/);
+  assert.doesNotMatch(raised.stdout, /loosening not covered/);
+  assert.equal(attempt(edits, 'owner').status, 0);
 });
 
 // Round 13, track N. 16 Dec 2026, replay of round 12: GO111MODULE=off dropped beside a Go version added.

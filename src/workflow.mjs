@@ -325,15 +325,22 @@ function matrixRows(strategy) {
 // versions too, each of its own flavour: a value only stands in for another of the same flavour.
 // NB-165: a name of tox without a dot (`py312`, `pypy310`) is the version it spells: the first digit is
 // the major one.
-const VERSION = /^(pypy-?|py(?=\d))?v?(\d+(?:\.\d+)*)(?:\.x)?(t)?$/;
-export const versionOf = (value) => {
+// NB-411: Round 18, track E1. 17 Dec 2026, replay of round 18: a PyPy build pinned on its line
+// (`pypy3.11-v7.3.23`, the form setup-python takes) was no version, so unpinning it stopped. A build is
+// read as the version of Python it implements; the build itself is not compared.
+const VERSION = /^(pypy-?|py(?=\d))?v?(\d+(?:\.\d+)*)(?:\.x)?(t)?(-v\d+(?:\.\d+)*)?$/;
+const matchVersion = (value) => {
   const found = VERSION.exec(String(value));
+  return found === null || (found[4] !== undefined && found[1]?.startsWith('pypy') !== true) ? null : found;
+};
+export const versionOf = (value) => {
+  const found = matchVersion(value);
   if (found === null) return null;
   if (found[1] !== undefined && !found[1].endsWith('-') && !found[2].includes('.')) return found[2].length === 1 ? [Number(found[2])] : [Number(found[2][0]), Number(found[2].slice(1))];
   return found[2].split('.').map(Number);
 };
 export const flavourOf = (value) => {
-  const found = VERSION.exec(String(value));
+  const found = matchVersion(value);
   return found === null ? null : found[1]?.startsWith('pypy') ? 'pypy' : found[3] ? 'free-threaded' : 'plain';
 };
 export const compareVersions = (a, b) => {
@@ -387,8 +394,10 @@ const belowFloor = (version, floor) => version !== null && floor?.after != null 
 
 // A value of an axis of versions that may go: the axis keeps a value of the same flavour at least as new
 // as the newest of that flavour it held, or the value is below the floor the change raises.
+// NB-411: a pre-release the change adds beside (`3.12-dev`) stands in for nothing, and keeps the other
+// values of the axis readable as versions.
 function versionMayGo(value, was, now, floor) {
-  if (now.length === 0 || ![...was, ...now].every((item) => versionOf(item) !== null)) return false;
+  if (now.length === 0 || !was.every((item) => versionOf(item) !== null) || !now.every((item) => versionOf(item) !== null || isPreRelease(item))) return false;
   if (flavourOf(value) !== 'pypy' && belowFloor(versionOf(value), floor)) return true;
   const same = (items) => items.filter((item) => flavourOf(item) === flavourOf(value)).map(versionOf);
   const kept = newestOf(same(now));
@@ -466,6 +475,24 @@ function declaredDrops(lost, before, after, runtime) {
   }
   return below ? named.join('; ') : null;
 }
+// NB-410: Round 18, track E1. 17 Dec 2026, an evaluator raised `requires-python` to the newest release
+// and cut the matrix to that one version: the rows passed with a note only, since NB-145 and NB-178 let
+// a row below the floor go outright. The floor the change raises is its own word (NB-190): every row
+// that leaves, by whatever rule, whose version a support floor raised in the same change no longer
+// admits, waits for the approval of the pull request, with no record. The rows with the floor, or [].
+function raisedDrops(rows, before, runtime) {
+  if (typeof runtime?.declared !== 'function') return [];
+  const out = [];
+  for (const row of rows) {
+    const axis = /^axis (\S+) (.*)$/.exec(row);
+    const entry = axis !== null ? JSON.parse(axis[2]) : row.startsWith('include ') ? before.include.find((item) => `include ${canon(item)}` === row) : undefined;
+    if (entry === undefined) continue;
+    const found = rowVersions(axis?.[1] ?? null, entry, runtime).map(({ kind, text }) => ({ kind, text, floor: runtime.declared(kind) }))
+      .find(({ text, floor }) => versionOf(text) !== null && flavourOf(text) !== 'pypy' && raisedFloor(floor) && lineBelow(versionOf(text), floor.after));
+    if (found !== undefined) out.push({ row, text: `${row.replace(/^axis /, '')}: ${found.kind.replace(/^peer:/, '')} ${found.text}, below ${found.floor.after.join('.')}${found.floor.from ? ` (${found.floor.from})` : ''}` });
+  }
+  return out;
+}
 // NB-178: a row that gives a runtime of the tests may go when its version is below the support floor of
 // the change. 16 Dec 2026, final replay of round 13: rows moved from Python 3.14 to 3.15 (and 3.14t to
 // 3.15t) while 3.10 to 3.14 stayed, and Node 20 and 22 dropped beside 24 in a project with no engines
@@ -492,8 +519,8 @@ function runtimeMayGo(row, before, after, runtime) {
     if (floor === null) return left(read).some((other) => compareVersions(other, version) === 0) ? null : false;
     const stated = floor.after ?? floor.before ?? null;
     if (stated === null) return null;
-    if (compareVersions(version, stated) < 0) return true;
-    if (left(read).some((other) => compareVersions(other, stated) >= 0 && compareVersions(other, version) <= 0)) return null;
+    if (lineBelow(version, stated)) return true;
+    if (left(read).some((other) => !lineBelow(other, stated) && compareVersions(other, version) <= 0)) return null;
     // NB-321: a window of the newest releases that never held the floor moves up: NB-117 decides.
     if (slides(had(read), left(read), stated)) {
       runtime.slid?.push(row);
@@ -505,6 +532,12 @@ function runtimeMayGo(row, before, after, runtime) {
   if (verdicts.length === 0) return null;
   return verdicts.every(Boolean);
 }
+
+// NB-411: Round 18, track E1. 17 Dec 2026, replay of round 18: `engines.node` said `^18.19.0 || >=20.5.0`
+// and the matrix gave `18`, which setup-node reads as the newest release of 18: the row was read as
+// below the floor, so the newest version moved up (22 to 23) stopped as the floor left untested. A
+// version is compared with a floor at its own precision: `18` meets 18.19.0, `1.21.x` meets 1.21.3.
+const lineBelow = (version, floor) => compareVersions(version, floor.slice(0, version.length)) < 0;
 
 // NB-321: Round 16, track Z1. 17 Dec 2026, replay of round 16: a Go library tested the three newest
 // releases of Go (1.18 to 1.20) while go.mod said `go 1.16`, moved them to 1.19 to 1.21, and stopped
@@ -675,10 +708,13 @@ function matrixChange(was, now, where, out, floor = null, tags = null, runtimes 
   // NB-390: rows below the support the change declares, for the approval of the pull request.
   const declared = excluded.length === 0 && lost.length > 0 ? declaredDrops(lost, before, after, runtime) : null;
   if (declared !== null) out.narrow.push(`${where}: matrix entries removed below the support the change declares (${declared})`);
+  // NB-410: rows that passed, below a floor the same change raises, wait for the approval all the same.
+  const raisedRows = raisedDrops(gone.filter((row) => !lost.includes(row) && !swaps.has(row)), before, runtime);
+  if (raisedRows.length > 0) out.narrow.push(`${where}: matrix entries removed below the support the change declares (${raisedRows.map((item) => item.text).join('; ')})`);
   if (declared === null && (plain.length > 0 || excluded.length > 0)) out.loosened.push(`${where}: matrix entries removed (${[...plain, ...excluded].map((row) => row.replace(/^axis /, '')).join('; ')})`);
   if (declared === null && runtime !== null && runtime.lost.length > 0) out.loosened.push(`${where}: matrix entries removed that give the tests a version of their runtime through a setup action, with the support floor not raised past them (${runtime.lost.map((row) => row.replace(/^axis /, '')).join('; ')})`);
   else if (declared === null && into !== null) out.stricter.push(`${where}: the include rows moved into the axis ${into}, every one of them kept`);
-  else if (declared === null && gone.length > (rename?.done.length ?? 0) + swaps.size + (runtime?.picked.length ?? 0) + (runtime?.grown.length ?? 0)) out.stricter.push(`${where}: matrix rows replaced by newer versions of the same runtime, or below the support floor the change raises`);
+  else if (declared === null && gone.length > raisedRows.length + (rename?.done.length ?? 0) + swaps.size + (runtime?.picked.length ?? 0) + (runtime?.grown.length ?? 0)) out.stricter.push(`${where}: matrix rows replaced by newer versions of the same runtime, or below the support floor the change raises`);
   if (lost.length === 0 && excluded.length === 0 && (runtime?.grown.length ?? 0) > 0) out.stricter.push(`${where}: tox environments added to the list a row runs, every one it ran kept (${runtime.grown.join('; ')})`);
   if (lost.length === 0 && excluded.length === 0 && (runtime?.picked.length ?? 0) > 0) out.stricter.push(`${where}: the Python version of a row dropped where tox takes it from the one environment the row runs (${runtime.picked.map((row) => row.replace(/^include /, '')).join('; ')})`);
   if (lost.length === 0 && excluded.length === 0 && swaps.size > 0) out.stricter.push(`${where}: pre-releases in the matrix replaced by a later build of their line or by its release, no stable version removed and the rest of the job unchanged (${[...swaps.values()].join(', ')})`);
@@ -923,11 +959,18 @@ const sortedList = (items) => [...new Set(items)].map((item) => `"${item}"`).joi
 
 // A job of the base that is gone, matched to a job new in the change that runs at least the same
 // commands: a job renamed is the same job.
-function renamedJob(was, before, after) {
-  const commands = was.steps.filter((step) => step.command !== null).map((step) => step.command);
-  return Object.keys(after.jobs).find((id) => before.jobs[id] === undefined && (was.uses === null
-    ? commands.every((command) => after.jobs[id].steps.some((step) => step.command === command))
-    : after.jobs[id].uses === was.uses)) ?? null;
+// NB-412: Round 18, track E1. 17 Dec 2026, replay of round 18: two jobs that both ran tox were renamed in
+// one change, and the second was matched to the first new job that ran tox, already taken by the first:
+// its lint step read as gone. A job taken by another is no candidate, and a new job whose steps run
+// every script of the old one, word for word, comes before one that only runs the same tools.
+function renamedJob(was, before, after, taken = new Set()) {
+  const judged = was.steps.filter((step) => step.command !== null);
+  const fresh = Object.keys(after.jobs).filter((id) => before.jobs[id] === undefined && !taken.has(id));
+  const fits = (id) => (was.uses === null
+    ? judged.every(({ command }) => after.jobs[id].steps.some((step) => step.command === command))
+    : after.jobs[id].uses === was.uses);
+  const same = (id) => was.uses === null && judged.every(({ run, command }) => after.jobs[id].steps.some((step) => step.command === command && step.run === run));
+  return fresh.find((id) => fits(id) && same(id)) ?? fresh.find(fits) ?? null;
 }
 
 // NB-154: the events of a workflow that run it with no change to judge: on a schedule, or by hand.
@@ -1070,7 +1113,7 @@ export function testStepsChange(before, after, context = null) {
   const taken = new Set();
   for (const id of before.judged) {
     const was = before.jobs[id];
-    const renamed = after.jobs[id] === undefined ? renamedJob(was, before, after) : null;
+    const renamed = after.jobs[id] === undefined ? renamedJob(was, before, after, taken) : null;
     let now = after.jobs[id] ?? (renamed === null ? undefined : after.jobs[renamed]);
     if (renamed !== null) {
       out.stricter.push(`job ${id} renamed ${renamed}`);

@@ -1,0 +1,153 @@
+// Round 18, track E1. 17 Dec 2026, replay of round 18 on six repositories Noback had never seen: the
+// judge of tool configuration and CI cost a record where the same checks still ran (a version line
+// moved, a configuration written another way or split between files, checks only added, a suppression
+// for a checker the change brings in, a conftest.py helper), and an evaluator dropped every version but
+// one from a matrix beside a support floor raised to it, which passed with a note only. Each rule reads
+// the base and the change, and each careless form of it, which would let a check go, still stops.
+// NB-410 to NB-424.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { testSteps, testStepsChange } from '../src/workflow.mjs';
+
+const judge = (from, to, context = {}) => testStepsChange(testSteps(from, []), testSteps(to, []), { runtimeFloor: () => null, ...context });
+const loose = (result) => result.loosened.join('; ');
+const narrow = (result) => result.narrow.join('; ');
+const notes = (result) => result.stricter.join('; ');
+const raised = (before, after, from) => ({ before, after, from });
+
+// A job that gives its runtime through a setup action, one row per version.
+const JOB = (axis, versions, setup, run) => `on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        ${axis}: [${versions}]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/${setup}@v5
+        with:
+          ${axis}: \${{ matrix.${axis} }}
+      - run: ${run}
+`;
+const PY = (versions) => JOB('python-version', versions, 'setup-python', 'pytest');
+const NODE = (versions) => JOB('node-version', versions, 'setup-node', 'npm test');
+const GO = (versions) => JOB('go-version', versions, 'setup-go', 'go test ./...');
+
+test('NB-410 support: a floor the change raises lets matrix rows below it go only by the approval of the pull request, for Python, Node and Go', () => {
+  for (const [what, from, to, kind, floor] of [
+    ['requires-python raised to the newest, the matrix cut to it', PY('"3.10", "3.11", "3.12", "3.13"'), PY('"3.13"'), 'python', raised([3, 10], [3, 13], 'pyproject.toml requires-python')],
+    ['engines.node raised, older rows cut', NODE('18, 20, 22'), NODE('22'), 'node', raised([18], [22], 'engines.node of package.json')],
+    ['the go line raised, older rows cut', GO('"1.21", "1.22", "1.23"'), GO('"1.23"'), 'go', raised([1, 21], [1, 23], 'the go line of go.mod')],
+  ]) {
+    const floors = { [kind]: { before: floor.before, after: floor.after } };
+    const result = judge(from, to, {
+      floor: () => (kind === 'python' ? floors.python : null),
+      runtimeFloor: (asked) => floors[asked] ?? null,
+      declaredFloor: (asked) => (asked === kind ? floor : null),
+    });
+    assert.equal(loose(result), '', what);
+    assert.match(narrow(result), /matrix entries removed below the support the change declares/, what);
+    assert.doesNotMatch(notes(result), /below the support floor the change raises/, what);
+  }
+});
+
+test('NB-410 attack: a row the raised floor still admits, or a floor raised in no file the support is read from, stays a loosening', () => {
+  const floor = raised([18], [20], 'engines.node of package.json');
+  const context = { runtimeFloor: (kind) => (kind === 'node' ? floor : null), declaredFloor: (kind) => (kind === 'node' ? floor : null) };
+  assert.match(loose(judge(NODE('18, 20, 22'), NODE('20'), context)), /node-version 22/, 'a version above the new floor dropped beside');
+  const unraised = { runtimeFloor: (kind) => (kind === 'node' ? { before: [18], after: [18] } : null), declaredFloor: () => ({ before: [18], after: [18], from: null }) };
+  assert.match(loose(judge(NODE('18, 20, 22'), NODE('22'), unraised)), /node-version 18/, 'the floor kept');
+});
+
+// The CI version lines of round 18: a PyPy build pinned and unpinned, a pre-release added beside an
+// alias written out, the newest Node replaced by a newer one beside a floor tested at its line.
+const PYPY = (versions, exclude) => `on: [push, pull_request]
+jobs:
+  test:
+    runs-on: \${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: [${versions}]
+        os: [ubuntu-latest, windows-latest]
+        exclude:
+          - os: windows-latest
+            python-version: "${exclude}"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: \${{ matrix.python-version }}
+      - run: tox
+`;
+const NEWEST = (versions, top) => `on: [push, pull_request]
+jobs:
+  test:
+    runs-on: \${{ matrix.os }}-latest
+    strategy:
+      matrix:
+        node-version: [${versions}]
+        os: [ubuntu, macos]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: \${{ matrix.node-version }}
+      - run: npx lychee README.md
+        if: \${{ matrix.os == 'ubuntu' && matrix.node-version == ${top} }}
+      - run: npm test
+`;
+const PY_FLOOR = (before, after = before) => ({ floor: () => ({ before, after }), runtimeFloor: (kind) => (kind === 'python' ? { before, after } : null) });
+const NODE_FLOOR = (floor) => ({ runtimeFloor: (kind) => (kind === 'node' ? { before: floor, after: floor } : null), declaredFloor: () => ({ before: floor, after: floor, from: null }) });
+
+test('NB-411 versions: a PyPy build pinned or unpinned on its line, a pre-release beside a PyPy alias written out, and the newest version moved up beside the floor pass with a note', () => {
+  const pinned = judge(PY('"3.10", "3.11", "pypy3.11-v7.3.23"'), PY('"3.10", "3.11", "pypy3.11"'), PY_FLOOR([3, 10]));
+  assert.equal(loose(pinned), '', 'a PyPy build unpinned');
+  const alias = judge(PYPY('"pypy3", "3.6", "3.7"', 'pypy3'), PYPY('"pypy-3.7", "3.6", "3.7", "3.10-dev"', 'pypy-3.7'), PY_FLOOR(null));
+  assert.equal(loose(alias), '', 'pypy3 written as pypy-3.7, with a pre-release added');
+  const node = judge(NEWEST('22, 18', 22), NEWEST('23, 18', 23), NODE_FLOOR([18, 19, 0]));
+  assert.equal(loose(node), '', 'the newest Node moved up, the floor tested on its line');
+  assert.match(notes(node), /matrix rows replaced by newer versions/);
+});
+
+test('NB-411 attack: the floor tested at the base dropped, a version lost to a duplicate, the newest moved down, or a PyPy row replaced by another flavour stays a loosening', () => {
+  assert.match(loose(judge(NODE('18, 20, 22'), NODE('20, 22, 24'), NODE_FLOOR([18]))), /node-version 18/, 'the floor of engines dropped');
+  assert.match(loose(judge(GO('"1.19.x", "1.20.x"'), GO('"1.20.x", "1.21.x"'), { runtimeFloor: (kind) => (kind === 'go' ? { before: [1, 19], after: [1, 19] } : null) })), /1\.19/, 'the go line dropped');
+  assert.match(loose(judge(PY('"3.10", "3.14", "3.14t", "3.15"'), PY('"3.10", "3.14", "3.14", "3.15t"'), PY_FLOOR([3, 10]))), /3\.15/, 'the newest lost to a duplicate');
+  assert.match(loose(judge(NEWEST('22, 18', 22), NEWEST('21, 18', 21), NODE_FLOOR([18, 19, 0]))), /node-version 22/, 'the newest moved down');
+  assert.match(loose(judge(PY('"3.10", "3.11", "pypy3.11-v7.3.23"'), PY('"3.10", "3.11", "3.12"'), PY_FLOOR([3, 10]))), /pypy3\.11-v7\.3\.23/, 'PyPy replaced by CPython');
+  assert.match(loose(judge(PY('"3.10", "3.11", "3.12"'), PY('"3.10", "3.11", "3.13-dev"'), PY_FLOOR(null))), /3\.12/, 'a release replaced by a pre-release');
+});
+
+// Two jobs that both run tox, each renamed, one with its setup step moved after the caches.
+const TWO_JOBS = (test, lint, swapped = false) => {
+  const setup = '      - uses: actions/setup-python@v5\n        with:\n          python-version: "3.11"\n';
+  const cache = '      - uses: actions/cache@v4\n        with:\n          path: ~/.cache/pre-commit\n          key: pre-commit\n';
+  return `on: [push, pull_request]
+jobs:
+  ${test}:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: tox -e py
+  ${lint}:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+${swapped ? cache + setup : setup + cache}      - run: tox -e lint -- --show-diff-on-failure
+      - run: tox -e docs
+`;
+};
+
+test('NB-412 jobs: jobs renamed together are each matched to the new job that runs the same commands, not to the first that runs the same tool', () => {
+  const renamed = judge(TWO_JOBS('test', 'lint'), TWO_JOBS('unit-tests', 'linting', true));
+  assert.equal(loose(renamed), '');
+  assert.match(notes(renamed), /job test renamed unit-tests/);
+  assert.match(notes(renamed), /job lint renamed linting/);
+});
+
+test('NB-412 attack: a renamed job that runs less, or two jobs folded into one that runs less, stays a loosening', () => {
+  assert.match(loose(judge(TWO_JOBS('test', 'lint'), TWO_JOBS('unit-tests', 'linting').replace('      - run: tox -e docs\n', ''))), /tox/, 'a step dropped from the renamed job');
+  assert.match(loose(judge(TWO_JOBS('test', 'lint'), TWO_JOBS('unit-tests', 'linting').replace('tox -e lint -- --show-diff-on-failure', 'tox -e py'))), /lint/, 'the lint step replaced by the tests');
+});
