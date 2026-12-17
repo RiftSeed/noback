@@ -104,7 +104,10 @@ test('NB-142 attack: a rename to fewer environments, another factor, other comma
   assert.equal(toxNotes(RENAMED('py3{10,11,12}-tests'), RENAMED('py312-tests')), null, 'fewer environments');
   assert.equal(toxNotes(RENAMED('py31{0,4}-tests'), RENAMED('py31{0,4}-unit')), null, 'another factor');
   assert.equal(toxNotes(RENAMED('py31{0,4}-tests'), RENAMED('3.1{0,4}-tests', 'commands = coverage run -m pytest -x')), null, 'other commands');
-  assert.equal(toxNotes(RENAMED('py31{0,4}-tests', ''), RENAMED('3.1{0,4}-tests', '')), null, 'commands inherited from [testenv]');
+  // NB-320, round 16: commands inherited from [testenv] are read per environment, so a rename whose
+  // inherited commands stay the same passes; one whose commands hang on the old name does not.
+  assert.notEqual(toxNotes(RENAMED('py31{0,4}-tests', ''), RENAMED('3.1{0,4}-tests', '')), null, 'commands inherited from [testenv], the same');
+  assert.equal(toxNotes(RENAMED('py31{0,4}-tests', '').replace('tests: pytest', 'py310-tests: pytest'), RENAMED('3.1{0,4}-tests', '').replace('tests: pytest', 'py310-tests: pytest')), null, 'commands inherited from [testenv] on the old name');
 });
 
 test('NB-143 renames: the helper reads a list of the base through the renames of the change', () => {
