@@ -86,7 +86,7 @@ function goDir(modules, pkg) {
 // White space outside strings and comments goes, every quote of a string reads as a double quote, and
 // a comma before a closing bracket or a final semicolon goes. Python keeps its lines and their
 // indentation, which decide what runs (normalizePython).
-function squeeze(text, comment) {
+export function squeeze(text, comment) {
   let out = '';
   for (let at = 0; at < text.length;) {
     const c = text[at];
@@ -107,7 +107,7 @@ function squeeze(text, comment) {
   }
   return out.replace(/,(?=[)\]}])/g, '').replace(/;(?=})/g, '').replace(/;$/, '');
 }
-const C_COMMENT = /^(?:\/\/|\/\*)/;
+export const C_COMMENT = /^(?:\/\/|\/\*)/;
 const PY_COMMENT = /^#/;
 
 const indentOf = (line) => line.length - line.trimStart().length;
@@ -130,7 +130,7 @@ const JS_CALL = /\b(describe|suite|context|it|test)((?:\.\w+)*)[ \t]*\(/g;
 const JS_EACH = /\b(?:it|test)(?:\.\w+)*\.each[ \t]*([(`])/g;
 
 // The literal that opens at `at`, as its text and its end, or null when it is not a plain string.
-function literalAt(text, at) {
+export function literalAt(text, at) {
   const quote = text[at];
   if (quote !== '"' && quote !== "'" && quote !== '`') return null;
   const end = quote === '`' ? templateEnd(text, at) : skipJs(text, at) - 1;
@@ -189,7 +189,7 @@ const PY_CLASS = (name) => new RegExp(`^([ \\t]*)class[ \\t]+${name.replace(/[^\
 
 // The decorators above the line that starts at `at`, at the same indentation, with the lines of
 // each that run on: the block starts at the highest of them, and stops at a blank line or any other line.
-function decoratorsStart(text, at, indent) {
+export function decoratorsStart(text, at, indent) {
   const above = text.slice(0, at).split('\n').slice(0, -1);
   let start = at;
   let offset = at;
