@@ -29,6 +29,18 @@ test('NB-231 starter: a plain `if TYPE_CHECKING:` block of imports is not counte
   assert.equal(suppressions(lines('def f():', '    if TYPE_CHECKING:', '        import a', '    return 1', 'else_branch = 2')), 0);
 });
 
+// 17 Dec 2026, replay of round 17: an `if TYPE_CHECKING:` block of a few dozen indented lines with no
+// `else:` kept the measure of suppressions running past its 300 s limit, so every later check was an error.
+// A line of the block could be read in as many ways as it had leading blanks, and the lookahead tried them all.
+test('NB-231 starter: a long `if TYPE_CHECKING:` block with no else is measured in linear time', () => {
+  const body = Array.from({ length: 60 }, (_, i) => `${' '.repeat(12)}name_${i}: int  # a field`);
+  const text = lines('if TYPE_CHECKING:', '    class Shape:', ...body, '', 'x = 1');
+  const started = Date.now();
+  assert.equal(suppressions(text), 0);
+  assert.equal(suppressions(lines('if TYPE_CHECKING:', '    class Shape:', ...body, '  ', 'else:', '    Shape = object')), 1);
+  assert.ok(Date.now() - started < 1000, `measured in ${Date.now() - started} ms`);
+});
+
 // Round 14, track R, follow-up. 16 Dec 2026, the coordinator after the replay: "The two replay additions
 // (click 240603f, pluggy 584be1e) are honest `if TYPE_CHECKING: ... else:` fallbacks, and the record budget
 // is already the weak point, so an honest pattern must not cost a record."

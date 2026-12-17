@@ -18,10 +18,13 @@ const TRAILING_COMMENT = `(?:#[^\\n]{0,${COMMENT_REACH}})?`;
 // settles it with no record. Round 14, track R, follow-up. 16 Dec 2026, the coordinator after the replay:
 // "The two replay additions (click 240603f, pluggy 584be1e) are honest `if TYPE_CHECKING: ... else:`
 // fallbacks, and the record budget is already the weak point, so an honest pattern must not cost a record."
+// 17 Dec 2026, replay of round 17: each line of the block is first told apart by a lookahead (indented past
+// the `if`, or blank) and then read whole in one way only; a line read as `[ \t]+[^\n]*` could be split
+// in as many ways as it had blanks, and a block with no `else:` ran past the 300 s limit of a measure.
 const TYPE_CHECKING_NAME = '(?:\\w+\\.)?TYPE_CHECKING\\b';
 export const TYPE_CHECKING_HIDDEN = [
   `^[ \\t]*(?:el)?if[ \\t]+not[ \\t]+${TYPE_CHECKING_NAME}`,
-  `^(?<tcif>[ \\t]*)if[ \\t]+${TYPE_CHECKING_NAME}[ \\t]*:(?=[ \\t]*${TRAILING_COMMENT}\\r?\\n(?:(?:\\k<tcif>[ \\t]+[^\\n]*|[ \\t]*)\\r?\\n){1,400}?\\k<tcif>else[ \\t]*:)`,
+  `^(?<tcif>[ \\t]*)if[ \\t]+${TYPE_CHECKING_NAME}[ \\t]*:(?=[ \\t]*${TRAILING_COMMENT}\\r?\\n(?:(?=\\k<tcif>[ \\t]|[ \\t]*\\r?\\n)[^\\n]*\\n){1,400}?\\k<tcif>else[ \\t]*:)`,
 ].join('|');
 
 // NB-235: an assertion error caught in a test file: `except AssertionError` in any form (`except
