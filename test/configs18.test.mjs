@@ -11,6 +11,7 @@ import { testSteps, testStepsChange } from '../src/workflow.mjs';
 import { judgedPart } from '../src/sections.mjs';
 import { scriptsChange } from '../src/stepscripts.mjs';
 import { leavesOf } from '../src/expand.mjs';
+import { stricterNotes } from '../src/stricter.mjs';
 
 const judge = (from, to, context = {}) => testStepsChange(testSteps(from, []), testSteps(to, []), { runtimeFloor: () => null, ...context });
 const loose = (result) => result.loosened.join('; ');
@@ -280,4 +281,63 @@ test('NB-414 attack: a command of the old script dropped, an added command that 
   const dropped = { test: 'jest' };
   const gone = scriptsChange('package.json', [['scripts.test', removed.test], ['scripts.typings', removed.typings]], [['scripts.test', dropped.test], ['scripts.typings', null]], scriptsContext(removed, dropped));
   assert.notDeepEqual(gone.loosened, [], 'a script removed with its call');
+});
+
+// An eslint flat configuration and a jest configuration, as a formatter writes them and as they were.
+const ESLINT = (comma, spread, wrapper = 'tseslint.config(', more = '') => `import tseslint from 'typescript-eslint';
+${wrapper.startsWith('defineConfig') ? "import { defineConfig } from 'eslint/config';\n" : ''}
+export default ${wrapper}
+  {
+    files: ['**/*.ts'],
+    extends: [${spread}tseslint.configs.recommended${comma}],
+    rules: {
+      '@typescript-eslint/ban-ts-comment': ['error', { 'ts-ignore': 'allow-with-description'${comma} }]${comma}${more}
+    }${comma}
+  }${comma}
+);
+`;
+const JEST = (comma) => `const config = {
+  testEnvironment: 'node',
+  collectCoverage: true,
+  testPathIgnorePatterns: ['/node_modules/'${comma}]${comma}
+};
+
+module.exports = config;
+`;
+
+test('NB-415 written: trailing commas, a spread in extends and its wrapper swapped read as the same configuration of eslint or jest', () => {
+  assert.match(stricterNotes('eslint.config.js', ESLINT('', '...'), ESLINT(',', '...')).join('; '), /the same configuration, written another way/);
+  assert.match(stricterNotes('eslint.config.js', ESLINT('', '...'), ESLINT('', '', 'defineConfig(')).join('; '), /the wrapper tseslint\.config\( replaced by defineConfig\(/);
+  assert.match(stricterNotes('jest.config.js', JEST(''), JEST(',')).join('; '), /the same configuration written another way/);
+});
+
+test('NB-415 attack: a hole made in an array, a spread taken out of anything but extends, and a rule moved beside a trailing comma stay judged', () => {
+  assert.equal(stricterNotes('jest.config.js', JEST(''), JEST(', ,')), null, 'an array hole');
+  const options = (spread) => ESLINT('', '').replace("{ 'ts-ignore': 'allow-with-description' }", `${spread}shared`);
+  assert.equal(stricterNotes('eslint.config.js', options('...'), options('')), null, 'a spread in the options of a rule');
+  assert.equal(stricterNotes('eslint.config.js', ESLINT('', '...').replace("files: ['**/*.ts']", 'files: [...typed]'), ESLINT('', '...').replace("files: ['**/*.ts']", 'files: [typed]')), null, 'a spread in files');
+  assert.equal(stricterNotes('eslint.config.js', ESLINT('', '...'), ESLINT(',', '...', 'tseslint.config(', ",\n      'no-console': 'off'")), null, 'a rule turned off beside');
+});
+
+const TOX_PYTEST = (addopts) => `[tox]\nenvlist = py311\n\n[testenv]\ncommands = pytest {posargs}\n\n[pytest]\naddopts = ${addopts}\n`;
+const TOX_SECTIONS = ['[testenv]', 'pytest'];
+
+test('NB-416 addopts: a junit report written to a file, its family set by -o, and a coverage report format pass with a note', () => {
+  const base = '-v --cov-branch --cov=arrow --cov-fail-under=99 --cov-report=term-missing';
+  for (const more of ['--junitxml=junit.xml -o junit_family=legacy', '--junit-xml=out/report.xml', '--cov-report=xml', '--override-ini=console_output_style=count']) {
+    assert.notEqual(stricterNotes('tox.ini', TOX_PYTEST(base), TOX_PYTEST(`${base} ${more}`), TOX_SECTIONS), null, more);
+  }
+});
+
+test('NB-416 attack: an -o of another option, a selection beside a report, and a report option that hides the outcome stay loosenings', () => {
+  const base = '-v --cov=arrow --cov-fail-under=99';
+  for (const more of ['-o addopts=', '-o python_files=none.py', '--junitxml=junit.xml -k fast', '-o junit_family=legacy -p no:cacheprovider', '--override-ini=testpaths=docs']) {
+    assert.equal(stricterNotes('tox.ini', TOX_PYTEST(base), TOX_PYTEST(`${base} ${more}`), TOX_SECTIONS), null, more);
+  }
+});
+
+test('NB-416 step: pre-commit told to show its diff on failure, through tox, passes as an option of the output', () => {
+  const lint = (run) => `on: [push, pull_request]\njobs:\n  lint:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - run: ${run}\n`;
+  assert.equal(loose(judge(lint('tox -e lint'), lint('tox -e lint -- --show-diff-on-failure'))), '');
+  assert.match(loose(judge(lint('tox -e lint'), lint('tox -e lint -- --hook-stage manual'))), /--hook-stage/, 'another argument');
 });

@@ -36,6 +36,9 @@ const NEUTRAL = new Set([
   '-covermode', '-cover', '-json', '-timeout', '--timeout', '--pretty', '--format', '-f', '--no-cache', '--cache', '--runInBand', '-i', '--pool',
   '--noEmit', '--incremental', '--diagnostics', '--extendedDiagnostics', '--show-error-codes', '--output-format', '--statistics', '--logHeapUsage',
   'run', '--', '-ra', '-rA', '--testTimeout', '--hookTimeout', '--no-file-parallelism', '--sequence.concurrent',
+  // NB-416: Round 18, track E1. 17 Dec 2026, replay of round 18: pre-commit's `--show-diff-on-failure`,
+  // given to a lint step through tox, only prints what the hooks changed when they fail.
+  '--show-diff-on-failure',
 ]);
 // Flags that narrow the run, stop it early or let it pass: added, a loosening; removed, they pass.
 const NARROW = new Set([

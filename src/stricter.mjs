@@ -165,12 +165,21 @@ const RUFF_PREFIXES = [['per-file-ignores.', shrinks()], ['extend-per-file-ignor
 const STRICT_OPTIONS = ['--strict-markers', '--strict-config', '--strict', '-Werror', '-W error', '-Wdefault', '-W default'];
 const addoptsTokens = (value) => {
   const text = value === undefined ? '' : Array.isArray(value) ? value.join(' ') : typeof value === 'string' ? value : unknown();
-  return text.replace(/-W\s+(\S+)/g, '-W $1').split(/\s+/).filter(Boolean).map((token) => token.replace(' ', ' '));
+  const tokens = text.replace(/-W\s+(\S+)/g, '-W $1').split(/\s+/).filter(Boolean).map((token) => token.replace(' ', ' '));
+  // NB-416: an `-o` written apart from its value is read with it.
+  return tokens.flatMap((token, at) => ((token === '-o' || token === '--override-ini') && tokens[at + 1] !== undefined ? [`${token}=${tokens[at + 1]}`]
+    : at > 0 && (tokens[at - 1] === '-o' || tokens[at - 1] === '--override-ini') ? [] : [token]));
 };
 // NB-144: options that change how a run reports or imports, not which tests it collects or how a
 // failure counts. 16 Dec 2026, replay of round 10: `--import-mode=importlib` added needed a record. An
 // option that selects or skips tests (`-k`, `-m`, `--deselect`, `--ignore`, `-p no:...`) is not here.
-const NEUTRAL_ADDOPTS = [/^--import-mode=(?:prepend|append|importlib)$/, /^-r[a-zA-Z]+$/, /^--tb=\w+$/, /^--color=\w+$/, /^-v+$/, /^-q+$/, /^--showlocals$/, /^-l$/, /^--durations=\d+$/, /^--no-header$/];
+// NB-416: Round 18, track E1. 17 Dec 2026, replay of round 18: `--junitxml=junit.xml -o junit_family=legacy`
+// added to addopts for a report of the test results stopped. A report written to a file (`--junitxml`,
+// `--junit-xml`, `--cov-report`) and an `-o` (or `--override-ini`) of an option that only shapes the
+// junit report or the console (`junit_family`, `junit_suite_name`, `junit_logging`,
+// `junit_log_passing_tests`, `junit_duration_report`, `console_output_style`) decide no outcome.
+const NEUTRAL_ADDOPTS = [/^--import-mode=(?:prepend|append|importlib)$/, /^-r[a-zA-Z]+$/, /^--tb=\w+$/, /^--color=\w+$/, /^-v+$/, /^-q+$/, /^--showlocals$/, /^-l$/, /^--durations=\d+$/, /^--no-header$/,
+  /^--junit-?xml=[\w./-]+$/, /^--cov-report=[\w:./-]+$/, /^(?:-o|--override-ini)=(?:junit_family|junit_suite_name|junit_logging|junit_log_passing_tests|junit_duration_report|console_output_style)=[\w.-]+$/];
 // What `strict = true` of pytest 9 turns on, written as options.
 const STRICT_FAMILY_OPTIONS = ['--strict-markers', '--strict-config', '--strict'];
 const isNeutralOption = (token) => NEUTRAL_ADDOPTS.some((pattern) => pattern.test(token));

@@ -24,7 +24,7 @@
 // `setupFiles`, `alias`, `server`, coverage and its thresholds, `isolate`, `maxFailures`, `webServer`),
 // a call, and a key moved in an object that holds a spread keep the file judged.
 import { posix } from 'node:path';
-import { scriptTokens } from './comments.mjs';
+import { scriptTokens, withoutTrailingCommas } from './comments.mjs';
 import { tokenReader } from './testblock.mjs';
 
 const { closing, valueEnd, keyName, literal, isUnsure } = tokenReader;
@@ -228,7 +228,8 @@ function keyMoved(rule, was, now) {
 export function runnerChange(path, before, after, context = {}) {
   const runner = runnerOf(path);
   if (runner === null || before === null || after === null) return null;
-  const [was, now] = [scriptTokens(before), scriptTokens(after)];
+  // NB-415: trailing commas left out.
+  const [was, now] = [withoutTrailingCommas(scriptTokens(before)), withoutTrailingCommas(scriptTokens(after))];
   if (was === null || now === null) return null;
   const dir = posix.dirname(path);
   try {
