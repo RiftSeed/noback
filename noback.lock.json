@@ -819,6 +819,7 @@
       "NB-230 judge: a type stub added beside a module the type checker reads is a loosening, also beside a package __init__.py and after a rename",
       "NB-231 review: a TYPE_CHECKING branch added waits for the approval of the pull request, with no record and a warning on its line",
       "NB-231 starter: a TYPE_CHECKING branch is narrow, and a suppression inside its block still counts on its own",
+      "NB-231 starter: a long `if TYPE_CHECKING:` block with no else is measured in linear time",
       "NB-231 starter: a plain `if TYPE_CHECKING:` block of imports is not counted, nor an else of another if after it",
       "NB-231 starter: code under `if not TYPE_CHECKING:`, or in the else branch of `if TYPE_CHECKING:`, counts as a suppression",
       "NB-232 judge: a .gitignore line added that names a tracked file ruff reads is a loosening, at the root and in a folder",
