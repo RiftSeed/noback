@@ -102,10 +102,7 @@ const COMMENT_LINE = /^[ \t]*(?:\/\/|#|\/\*|\*)/;
 const within = (found, from, to) => found.filter(([, line]) => line >= from && line <= to);
 
 // The findings a test runs: its own, and those of each helper of the file it calls, by the rows around the call.
-function runs(text, test, helpers, found) {
-  const lines = text.split('\n');
-  const starts = lineStarts(text);
-  const weight = weightAt(text);
+function runs({ lines, starts, weight }, test, helpers, found) {
   let count = within(found, test.from, test.to).length;
   for (const [name, held] of helpers) {
     const call = new RegExp(`(?<![\\w$])${escapeRegex(name)}[ \\t]*\\(`, 'g');
@@ -171,42 +168,44 @@ export function foldedLines(root, def, commit, value, lock, found) {
   if (def.better !== 'higher' || !commit) return [];
   const falling = Object.keys(lock).filter((key) => own(lock, key) > own(value, key));
   if (falling.length === 0 || falling.length > MAX_FILES) return [];
+  const read = falling.map((file) => ({ file, was: showAt(root, commit, file), is: readNow(root, file) }))
+    .filter(({ was, is }) => was !== null && is !== null)
+    .map((item) => ({ ...item, before: item.was.toString('utf8'), after: item.is.toString('utf8') }))
+    .map((item) => ({ ...item, baseFunctions: functionsOf(item.file, item.before), nowFunctions: functionsOf(item.file, item.after) }))
+    .filter(({ baseFunctions, nowFunctions }) => baseFunctions !== null && nowFunctions !== null);
+  if (read.length === 0) return [];
+  const all = found(read.flatMap(({ was, is }) => [was, is ?? EMPTY])).map((list) => list.map(([identity, line]) => [identity, line]));
   const out = [];
-  for (const file of falling) {
-    const was = showAt(root, commit, file);
-    const is = readNow(root, file);
-    if (was === null || is === null) continue;
-    const [before, after] = [was.toString('utf8'), is.toString('utf8')];
-    const [baseFunctions, nowFunctions] = [functionsOf(file, before), functionsOf(file, after)];
-    if (baseFunctions === null || nowFunctions === null) continue;
-    const [baseFound, nowFound] = found([was, is ?? EMPTY]).map((list) => list.map(([identity, line]) => [identity, line]));
-    const [baseLines, nowLines] = [before.split('\n'), after.split('\n')];
+  read.forEach(({ file, before, after, baseFunctions, nowFunctions }, index) => {
+    const [baseFound, nowFound] = [all[index * 2], all[index * 2 + 1]];
+    const context = (text) => ({ lines: text.split('\n'), starts: lineStarts(text), weight: weightAt(text) });
+    const [base, now] = [context(before), context(after)];
     const head = (lines, test) => (lines[test.from - 1] ?? '').trim();
     const nowTests = new Map();
     for (const test of nowFunctions.filter((item) => item.test)) {
-      const key = head(nowLines, test);
+      const key = head(now.lines, test);
       nowTests.set(key, nowTests.has(key) ? null : test);
     }
     const [baseHelpers, nowHelpers] = [helpersOf(baseFunctions, baseFound), helpersOf(nowFunctions, nowFound)];
     let folded = 0;
     let doubled = 0;
     for (const test of baseFunctions.filter((item) => item.test)) {
-      const now = nowTests.get(head(baseLines, test));
-      if (now === undefined || now === null) continue;
-      const lost = within(baseFound, test.from, test.to).length - within(nowFound, now.from, now.to).length;
+      const kept = nowTests.get(head(base.lines, test));
+      if (kept === undefined || kept === null) continue;
+      const lost = within(baseFound, test.from, test.to).length - within(nowFound, kept.from, kept.to).length;
       if (lost <= 0) continue;
-      const twice = Math.min(lost, repeated(baseLines, nowLines, baseFound, nowFound, test, now));
-      if (runs(after, now, nowHelpers, nowFound) >= runs(before, test, baseHelpers, baseFound) - twice) folded += lost - twice;
+      const twice = Math.min(lost, repeated(base.lines, now.lines, baseFound, nowFound, test, kept));
+      if (runs(now, kept, nowHelpers, nowFound) >= runs(base, test, baseHelpers, baseFound) - twice) folded += lost - twice;
       doubled += twice;
     }
     const room = own(lock, file) - own(value, file);
     const count = Math.min(folded + doubled, room);
-    if (count <= 0) continue;
+    if (count <= 0) return;
     const parts = [
       ...(doubled > 0 ? [`${Math.min(doubled, room)} that repeated a check the same test still makes`] : []),
       ...(folded > 0 && room > doubled ? [`${Math.min(folded, room - doubled)} folded into a helper of the file the same test calls`] : []),
     ];
     out.push({ file, count, reason: `findings lost, ${parts.join(', and ')}` });
-  }
+  });
   return out;
 }
