@@ -793,7 +793,17 @@ function envChange(was, now, where, out, every, matrix = null, runs = null) {
 
 // NB-118: golangci-lint-action told to pass whatever it finds, or to look at new issues only.
 const NEUTRAL_INPUTS = ['version', 'args', 'skip-cache', 'skip-save-cache', 'cache-invalidation-interval', 'install-mode', 'github-token', 'problem-matchers', 'verify'];
+// NB-418: Round 18, track E1. 17 Dec 2026, replay of round 18: the lint action was used only to install
+// golangci-lint (`args: --version`, the lint run by a later `make lint`), its args moved to `--help`, and
+// stopped. Args of the base that only print (`--version`, `--help`, `-h`) make the action check nothing,
+// so no change of them loosens a check: it passes with a note.
+const PRINTS_ONLY = new Set(['--version', '--help', '-h']);
 function actionChange(was, now, where, out) {
+  const printed = String(was.args ?? '').trim().split(/\s+/).filter(Boolean);
+  if (printed.length > 0 && printed.every((word) => PRINTS_ONLY.has(word)) && canon(was.args) !== canon(now.args ?? null)) {
+    out.stricter.push(`${where}: args ${printed.join(' ')} → ${String(now.args ?? '').trim() || 'unset'}, where the base only printed and checked nothing`);
+    was = { ...was, args: now.args };
+  }
   const flags = argsChange(was.args, now.args);
   for (const text of flags.loosened) out.loosened.push(`${where}: args ${text}`);
   for (const text of flags.stricter) out.stricter.push(`${where}: args ${text}`);
@@ -1105,6 +1115,32 @@ function triggersChange(triggers, before, out, context) {
   out.stricter.push(`${triggers.join('; ')}, while another workflow runs every test step of this one on every pull request (${sortedList(commands)})`);
 }
 
+// NB-417: Round 18, track E1. 17 Dec 2026, replay of round 18: a workflow that ran on `push` to every
+// branch and on every pull request narrowed `push` to the default branch, to stop running twice, and
+// stopped. Where the same workflow runs on `pull_request` at the base and in the change into every branch
+// `push` named at the base (no filter, `**`, or each pattern of those branches, and no other filter),
+// and no judged job or test step of the base runs under an `if:` that reads the event, the context of
+// GitHub or a secret, every change offered for merge is
+// still tested by it: the `branches` of `push` narrowed to a list, every other filter of it the same,
+// passes with a note. `push` removed, its `branches` dropped (pushes then run it only on tags), its
+// paths or tags narrowed, a filter on `pull_request`, and a job or step that ran only on a push stay
+// loosenings.
+function pushBesidePullRequests(event, narrowed, before, after) {
+  if (event !== 'push' || narrowed.length !== 1 || narrowed[0] !== 'branches') return false;
+  const [was, now] = [filters(before.on.push), filters(after.on.push)];
+  if (!Array.isArray(now.branches) || now.branches.length === 0 || ['tags', 'tags-ignore', 'paths', 'paths-ignore', 'branches-ignore'].some((key) => canon(was[key]) !== canon(now[key]))) return false;
+  const pushed = asList(was.branches);
+  const covers = (on) => {
+    if (!Object.hasOwn(on, 'pull_request')) return false;
+    const { branches, ...rest } = filters(on.pull_request);
+    return Object.values(rest).every((value) => value === null) && (branches === null || asList(branches).includes('**') || pushed.every((pattern) => asList(branches).includes(pattern)));
+  };
+  if (pushed.length === 0 || !covers(before.on) || !covers(after.on)) return false;
+  // A condition that reads nothing of the event (`matrix.latest`) holds alike on a push and a pull request.
+  const sameOnEvery = (condition) => condition === null || !/\bgithub\b|\bevent\b|\bsecrets\b/.test(String(condition));
+  return before.judged.every((id) => sameOnEvery(before.jobs[id].if) && before.jobs[id].steps.every((step) => step.command === null || sameOnEvery(step.if)));
+}
+
 // What the change loosened and what it made stricter in the test steps of a workflow read on both sides.
 export function testStepsChange(before, after, context = null) {
   const out = { loosened: [], stricter: [], narrow: [] };
@@ -1135,7 +1171,8 @@ export function testStepsChange(before, after, context = null) {
       continue;
     }
     const { narrowed, widened } = filtersChange(filters(settings), filters(after.on[event]));
-    if (narrowed.length > 0) triggers.push(`on: ${event} changed (${narrowed.join(', ')})`);
+    if (narrowed.length > 0 && pushBesidePullRequests(event, narrowed, before, after)) out.stricter.push(`on: ${event} changed (${narrowed.join(', ')}), while the same workflow runs on the pull requests into those branches, at the base and in the change, its test jobs and steps under no condition on the event`);
+    else if (narrowed.length > 0) triggers.push(`on: ${event} changed (${narrowed.join(', ')})`);
     else if (widened.length > 0) out.stricter.push(`on: ${event} widened (${widened.join(', ')})`);
   }
   triggersChange(triggers, before, out, context);

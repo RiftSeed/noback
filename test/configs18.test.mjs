@@ -341,3 +341,53 @@ test('NB-416 step: pre-commit told to show its diff on failure, through tox, pas
   assert.equal(loose(judge(lint('tox -e lint'), lint('tox -e lint -- --show-diff-on-failure'))), '');
   assert.match(loose(judge(lint('tox -e lint'), lint('tox -e lint -- --hook-stage manual'))), /--hook-stage/, 'another argument');
 });
+
+const TRIGGERS = (on, job = '', step = '') => `on:\n${on}jobs:\n  test:\n    runs-on: ubuntu-latest\n${job}    steps:\n      - uses: actions/checkout@v4\n      - run: go test ./...\n${step}`;
+
+test('NB-417 triggers: push narrowed to the default branch where the same workflow runs on every pull request passes with a note', () => {
+  const result = judge(TRIGGERS("  push:\n    branches: ['*']\n  pull_request:\n"), TRIGGERS('  push:\n    branches: [master]\n  pull_request:\n'));
+  assert.equal(loose(result), '');
+  assert.match(notes(result), /on: push changed \(branches\), while the same workflow runs on the pull requests into those branches/);
+});
+
+test('NB-417 attack: push narrowed beside a filtered or dropped pull_request, or where a test job or step ran only on a push, stays a loosening', () => {
+  for (const [what, from, to] of [
+    ['pull requests filtered', "  push:\n    branches: ['*']\n  pull_request:\n    branches: [master]\n", "  push:\n    branches: [master]\n  pull_request:\n    branches: [master]\n"],
+    ['pull requests dropped', "  push:\n    branches: ['*']\n  pull_request:\n", '  push:\n    branches: [master]\n'],
+    ['push removed', "  push:\n    branches: ['*']\n  pull_request:\n", '  pull_request:\n'],
+  ]) {
+    assert.match(loose(judge(TRIGGERS(from), TRIGGERS(to))), /on: (?:push|pull_request)/, what);
+  }
+  const onPush = "    if: github.event_name == 'push'\n";
+  assert.match(loose(judge(TRIGGERS("  push:\n    branches: ['*']\n  pull_request:\n", onPush), TRIGGERS('  push:\n    branches: [master]\n  pull_request:\n', onPush))), /on: push/, 'a job that runs only on a push');
+});
+
+const LINT_ACTION = (args) => `on: [push, pull_request]\njobs:\n  lint:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - uses: golangci/golangci-lint-action@v6\n        with:\n          version: v1.61\n          args: ${args}\n      - run: make lint\n`;
+
+test('NB-418 action: the args of a lint action that only printed moved to another that prints pass with a note', () => {
+  const result = judge(LINT_ACTION('--version'), LINT_ACTION('--help'));
+  assert.equal(loose(result), '');
+  assert.match(notes(result), /args --version → --help, where the base only printed and checked nothing/);
+});
+
+test('NB-418 attack: args of a lint action that ran the linter narrowed, or an input beside the printing args changed, stay loosenings', () => {
+  assert.match(loose(judge(LINT_ACTION('--timeout=5m'), LINT_ACTION('--version'))), /--timeout|args/, 'a lint run replaced by a version print');
+  assert.match(loose(judge(LINT_ACTION('--version'), LINT_ACTION('--help').replace('version: v1.61', 'version: v1.61\n          only-new-issues: true'))), /only-new-issues/, 'only new issues beside');
+});
+
+test('NB-417 attack: the branches of push dropped beside tags, or its paths narrowed, stays a loosening though every pull request runs it', () => {
+  assert.match(loose(judge(TRIGGERS("  push:\n    branches: [main]\n    tags: ['v*']\n  pull_request:\n"), TRIGGERS("  push:\n    tags: ['v*']\n  pull_request:\n"))), /on: push changed \(branches\)/);
+  assert.match(loose(judge(TRIGGERS('  push:\n    branches: [main]\n  pull_request:\n'), TRIGGERS('  push:\n    branches: [main]\n    paths: [src/**]\n  pull_request:\n'))), /on: push changed \(paths\)/);
+});
+
+test('NB-417 triggers: push narrowed where pull requests into every branch push named still run the workflow passes, and a pull request filter narrower than push does not', () => {
+  assert.equal(loose(judge(TRIGGERS("  push:\n    branches: ['*']\n    tags: ['v*']\n  pull_request:\n    branches: ['*']\n"), TRIGGERS("  push:\n    branches: [master]\n    tags: ['v*']\n  pull_request:\n    branches: ['*']\n"))), '');
+  assert.match(loose(judge(TRIGGERS("  push:\n    branches: ['*']\n  pull_request:\n    branches: [master]\n"), TRIGGERS("  push:\n    branches: [master]\n  pull_request:\n    branches: [master]\n"))), /on: push changed/);
+});
+
+test('NB-417 triggers: a test step under a condition on the matrix alone runs alike on a push and a pull request', () => {
+  const onMatrix = '        if: matrix.latest\n';
+  assert.equal(loose(judge(TRIGGERS("  push:\n    branches: ['*']\n  pull_request:\n", '', onMatrix), TRIGGERS('  push:\n    branches: [master]\n  pull_request:\n', '', onMatrix))), '');
+  const onSecret = "        if: secrets.TOKEN != ''\n";
+  assert.match(loose(judge(TRIGGERS("  push:\n    branches: ['*']\n  pull_request:\n", '', onSecret), TRIGGERS('  push:\n    branches: [master]\n  pull_request:\n', '', onSecret))), /on: push/, 'a step that reads a secret, which a pull request from a fork lacks');
+});
