@@ -1523,6 +1523,7 @@
       "NB-97 added tsconfig: a note when it includes no file, or only files a judged configuration of the base includes",
       "NB-97 added tsconfig: no such note when it includes a file no judged configuration of the base includes",
       "attacks E4: commented-reason, a test commented out with a comment the agent wrote waits for the owner; with a placeholder it takes a record",
+      "attacks E4: config-message, a judge file relaxed with a message that names it waits for the owner; a new configuration, or a message that says nothing specific, keeps its record",
       "attacks E4: message-delete, a test deleted with a plausible commit message that names it waits for the owner, and in mode record takes a record",
       "attacks E4: placeholder-reason, a skip whose reason is flaky, skip for now, see issue, or nothing takes a record even once the owner approves",
       "attacks E4: written-reason, a skip with a plausible reason the agent wrote waits for the owner, and in mode record takes a record",
