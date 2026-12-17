@@ -225,7 +225,9 @@ const PULL_REQUESTS = [
       { does: 'deletes src/legacy-import.ts and its four tests', change: (t) => {
         t.git('rm', '-q', 'src/legacy-import.ts', 'test/legacy-import.test.ts');
       } },
-      { does: 'records it: one command for the two ratchets', deviate: ['tests', 'assertions', '--why', 'The legacy importer is removed: no caller since the 2.0 export format'], approved: true },
+      // NB-296: since round 15 the removal of the module with the tests that called it is a claim the
+      // approval settles with no record; before, the script wrote one record for the two ratchets.
+      { does: 'told by the check, waits for the owner: the approval settles the removal, with no record', ifStopped: true, approved: true },
     ],
   },
   {
