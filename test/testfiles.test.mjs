@@ -274,3 +274,14 @@ test('NB-262 attack table: ATTACKS.md lists each careless form of round 15, trac
     assert.match(text, new RegExp(`^\\| \`${name}\` \\|[^\\n]*\\| ${held}`, 'm'), name);
   }
 });
+
+// 17 Dec 2026, replay of round 17: the narrow pattern of skipped tests opened with a lookbehind, which the
+// engine tried at every position of every file, looking back a few hundred characters each time; a page of
+// prose full of question marks took seconds. The skip is now looked ahead at first, and the cost is linear.
+test('NB-257 starter: the narrow skips of skipped-tests and the attributes of skipped-tests are measured in linear time on long prose', () => {
+  const prose = Array.from({ length: 600 }, () => 'Is the request trusted? Who sends it? '.repeat(8)).join('\n');
+  const all = Object.values(STARTER.ratchets).flatMap((def) => [def.match?.pattern, def.match?.narrow]).filter(Boolean);
+  const started = Date.now();
+  for (const pattern of all) assert.equal([...prose.matchAll(new RegExp(pattern, 'gm'))].length, 0);
+  assert.ok(Date.now() - started < 500, `measured in ${Date.now() - started} ms`);
+});

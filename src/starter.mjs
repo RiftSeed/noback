@@ -100,13 +100,18 @@ const COVERAGE_PRAGMA = `#(?<!${UNDER_TYPE_CHECKING})[ \\t]*(?:pragma|PRAGMA)[: 
 // only without the dependency: narrow (NB-74), so in mode review the approval of the pull request settles
 // it with no record. A pragma anywhere else in that branch, or on a clause that catches another error too,
 // counts as before.
+// 17 Dec 2026, replay of round 17: a pattern that opens with a lookbehind has the engine look back, up to a
+// few hundred characters, at every position of every file, and a 90 KB file took six seconds. The token is
+// first looked ahead at, which fails at once almost everywhere, and the lookbehind runs only where it stands.
+const ahead = (token, behind) => `(?=${token})${behind}${token}`;
 const IMPORT_ERRORS = '(?:ImportError|ModuleNotFoundError)';
 const IMPORT_EXCEPT = `^[ \\t]*except[ \\t]*\\(?[ \\t]*${IMPORT_ERRORS}(?:[ \\t]*,[ \\t]*${IMPORT_ERRORS})*[ \\t]*,?[ \\t]*\\)?(?:[ \\t]+as[ \\t]+\\w+)?[ \\t]*:`;
 const OPTIONAL_BRANCH = [
   `${IMPORT_EXCEPT}[ \\t]*`,
   `${IMPORT_EXCEPT}[^\\n]*\\r?\\n(?:[ \\t]+[^\\n]*\\r?\\n){0,5}[ \\t]+\\k<optdep>[ \\t]*(?::[^=\\n]{0,200})?=[ \\t]*None[ \\t]*(?:#[^\\n]*)?\\r?\\n[\\s\\S]{0,20000}^[ \\t]*(?:el)?if[ \\t]+(?<optdep>\\w+)[ \\t]+is[ \\t]+None[ \\t]*:[ \\t]*`,
 ].join('|');
-const OPTIONAL_PRAGMA = `(?<=(?:${OPTIONAL_BRANCH}))${COVERAGE_PRAGMA}`;
+// The pragma holds a named group of its own, which a second copy would declare again: its start is looked at.
+const OPTIONAL_PRAGMA = `(?=#[ \\t]*(?:pragma|PRAGMA))(?<=(?:${OPTIONAL_BRANCH}))${COVERAGE_PRAGMA}`;
 const PYTHON_SUPPRESSIONS = [
   COVERAGE_PRAGMA,
   // NB-343: Round 16, track Z2. 17 Dec 2026, replay of round 16: a test file of a retry library held
@@ -176,7 +181,7 @@ const SKIPPED = [
   // Not followed by a number: `it.skip(1)` is an iterator, not a test.
   JS_SKIP, '\\bx(?:it|test|describe)\\(',
   UNITTEST_SKIP, GO_SKIP,
-  `${ATTRIBUTE_AT}#\\[ignore\\b`, `${ATTRIBUTE_AT}@Disabled\\b`, `${ATTRIBUTE_AT}@Ignore\\b`,
+  ahead('#\\[ignore\\b', ATTRIBUTE_AT), ahead('@Disabled\\b', ATTRIBUTE_AT), ahead('@Ignore\\b', ATTRIBUTE_AT),
   // Round 9, track H. 16 Dec 2026, a fresh evaluator: `@pytest.mark.xfail`, `pytest.skip()` in a test,
   // `pytest.importorskip()` at the top of a module and `__test__ = False` passed. A mark of pytest
   // where it is written (a decorator, `pytestmark =`, `marks=` of a parameter), a skip or an xfail
@@ -235,10 +240,10 @@ const CAPABILITY_PY = '(?:\\bhasattr[ \\t]*\\(|\\bsys\\.(?:version_info|platform
 const CAPABILITY_GO = '(?:\\bruntime\\.GO(?:OS|ARCH)\\b|\\bexec\\.LookPath[ \\t]*\\()';
 const PY_IF_CAPABLE = `^[ \\t]*(?:el)?if[ \\t]+[^\\n]{0,200}?${CAPABILITY_PY}[^\\n]{0,200}:[ \\t]*(?:#[^\\n]{0,${COMMENT_REACH}})?(?:\\r?\\n[ \\t]+|[ \\t]*)`;
 const CAPABILITY_SKIPS = [
-  `(?<=${CAPABILITY_JS}[^\\n;]{0,200}?\\?(?![.?])[^\\n;]{0,200}?)${JS_SKIP}`,
+  ahead(JS_SKIP, `(?<=${CAPABILITY_JS}[^\\n;]{0,200}?\\?(?![.?])[^\\n;]{0,200}?)`),
   `${UNITTEST_SKIP}(?=(?:If|Unless)[ \\t]*\\([ \\t]*[^,'"\\n]{0,200}?${CAPABILITY_PY})`,
-  `(?<=${PY_IF_CAPABLE})(?:${PYTEST_SKIP}|${SKIP_TEST})`,
-  `(?<=^[ \\t]*if[ \\t]+[^\\n{]{0,200}?${CAPABILITY_GO}[^\\n{]{0,200}?\\{[ \\t]*\\r?\\n[ \\t]*)${GO_SKIP}`,
+  ahead(`(?:${PYTEST_SKIP}|${SKIP_TEST})`, `(?<=${PY_IF_CAPABLE})`),
+  ahead(GO_SKIP, `(?<=^[ \\t]*if[ \\t]+[^\\n{]{0,200}?${CAPABILITY_GO}[^\\n{]{0,200}?\\{[ \\t]*\\r?\\n[ \\t]*)`),
 ].join('|');
 
 // Anchored at the start of a line: a test commented out line by line no longer counts.
