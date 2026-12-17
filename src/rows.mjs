@@ -466,7 +466,7 @@ function jsLoops(text) {
 // counted two tests removed. A name bound once by `const`, `let` or `var` to `test` or `it` (with modifiers,
 // or one of two chosen by a ternary) declares a test where it is called at the start of a line: the call is
 // read as a call of `test`, written in place of the name with spaces after it, so that lines and offsets stay.
-// The skip such a binding may choose is counted where it is written, on `skipped-tests`; a binding whose every
+// The skip such a name may choose is counted where it is written, on `skipped-tests`; a name whose every
 // choice skips, marks a todo or fails declares no test.
 const ALIAS = /^[ \t]*(?:export[ \t]+)?(?:const|let|var)[ \t]+([A-Za-z_$][\w$]{1,80})[ \t]*=[ \t]*(?:[^;\n]{0,200}?\?[ \t]*)?(?:it|test)(?:\.\w+)*[ \t]*(?::[ \t]*(?:it|test)(?:\.\w+)*[ \t]*)?;?[ \t]*\r?$/gm;
 const RUNS = new Set(['concurrent', 'sequential', 'serial']);
@@ -483,7 +483,7 @@ export function aliasedTests(text) {
   for (const [name, times] of names) {
     if (times !== 1 || name === 'it' || name === 'test') continue;
     const escaped = name.replace(/\$/g, '\\$');
-    // A name set again after its binding may name anything by the time it is called.
+    // A name set again after it was declared may name anything by the time it is called.
     if ((text.match(new RegExp(`(?<![\\w$.])${escaped}[ \\t]*(?:[-+*/%&|^]|\\*\\*|<<|>>>?|&&|\\|\\||\\?\\?)?=(?![=>])`, 'g')) ?? []).length !== 1) continue;
     const word = name.length >= 4 ? 'test' : 'it';
     out = out.replace(new RegExp(`^([ \\t]*)${escaped}(?=[ \\t]*\\()`, 'gm'), (_, indent) => `${indent}${word}${' '.repeat(name.length - word.length)}`);

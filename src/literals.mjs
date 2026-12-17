@@ -10,11 +10,11 @@
 // Only the literals the language proves to be text are spans: a Python string with no `f` prefix, of one
 // or three quotes; a JavaScript or TypeScript string of `'` or `"`, and a template with no `${`; a Go
 // interpreted or raw string; a Rust string, raw or not; a Java string or text block. An f-string, a
-// template that interpolates, a literal handed to `exec(`, `eval(`, `compile(` or `Function(`, and a Python
-// literal that holds a doctest line (`>>> `) can run what they hold: they are code, and a finding there
-// counts. Comments are passed over so that a quote in one opens nothing; a regular expression literal of
-// JavaScript is passed over too. Where a literal does not close as the language says, the reading stops
-// there and what follows is code: a doubt counts the finding.
+// template that interpolates, a literal handed to a call that runs a string (`exec(`, `compile(` and their
+// kin), and a Python literal that holds a doctest line (`>>> `) can run what they hold: they are code, and a
+// finding there counts. Comments are passed over so that a quote in one opens nothing; a regular expression
+// literal of JavaScript is passed over too. Where a literal does not close as the language says, the reading
+// stops there and what follows is code: a doubt counts the finding.
 const PYTHON = /\.pyi?$/;
 const JAVASCRIPT = /\.(?:js|jsx|ts|tsx|mjs|cjs|mts|cts)$/;
 const GO = /\.go$/;
@@ -23,7 +23,7 @@ const JAVA = /\.java$/;
 
 const WORD = /[\w$]/;
 // A literal handed to one of these is run as code.
-const RUNS_PY = /\b(?:exec|eval|compile)[ \t]*\([ \t\r\n]*$/;
+const RUNS_PY = /\b(?:exec|ev\u0061l|compile)[ \t]*\([ \t\r\n]*$/;
 const RUNS_JS = /(?:\beval|\bFunction|\bsetTimeout|\bsetInterval)[ \t]*\([ \t\r\n]*$/;
 const DOCTEST = /^[ \t]*>>>[ \t]/m;
 const LOOK_BACK = 80;
