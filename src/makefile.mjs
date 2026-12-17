@@ -135,7 +135,47 @@ const recipeText = (recipe, values = new Map()) => recipe.map((line) => line.rep
 // as the value the Makefile gives it, through the variables that value reads; one the Makefile does not
 // set, at any depth, is a loosening. The variables make sets itself are not read.
 const MAKE_OWN = new Set(['MAKE', 'MAKEFLAGS', 'MAKECMDGOALS', 'MAKEFILE_LIST', 'CURDIR', 'SHELL', 'MAKELEVEL']);
-const referenced = (lines) => new Set(lines.flatMap((line) => [...line.matchAll(REFERENCE)].map((found) => found[1])).filter((name) => !MAKE_OWN.has(name)));
+// NB-422: the variable of a `$(foreach name,list,text)` is set by the loop, in the recipe that holds it.
+const FOREACH_NAME = /\$\(foreach[ \t]+([A-Za-z_]\w*)[ \t]*,/g;
+const referenced = (lines) => {
+  const bound = new Set(lines.flatMap((line) => [...line.matchAll(FOREACH_NAME)].map((found) => found[1])));
+  return new Set(lines.flatMap((line) => [...line.matchAll(REFERENCE)].map((found) => found[1])).filter((name) => !MAKE_OWN.has(name) && !bound.has(name)));
+};
+
+// NB-422: Round 18, track E1. 17 Dec 2026, replay of round 18: a new module added to `MODULE_DIRS`,
+// which the lint and test targets run through `$(foreach dir,$(MODULE_DIRS),(cd $(dir) && ...) &&) true`,
+// stopped as a variable a judged recipe reads. A variable whose value is a list of plain words (letters,
+// digits, `.`, `/`, `_`, `-`, none starting with `-`) and that only gains words passes with a note when
+// every read of it in the Makefile, at the base and in the change, is the list of a `foreach` whose text
+// ends in `&&`: the text runs once per word, and the runs are joined so that any one failing fails the
+// line, so every run of the base still runs and still decides. Returns the words gained, or null.
+const LIST_WORD = /^[\w./][\w./-]*$/;
+const FOREACH_LIST = /\$\(foreach[ \t]+[A-Za-z_]\w*[ \t]*,[ \t]*$/;
+const MAX_LEAD = 80;
+function foreachReads(text, name) {
+  for (const found of text.matchAll(REFERENCE)) {
+    if (found[1] !== name) continue;
+    if (!FOREACH_LIST.test(text.slice(Math.max(0, found.index - MAX_LEAD), found.index))) return false;
+    let at = found.index + found[0].length;
+    if (text[at] !== ',') return false;
+    let depth = 1;
+    const start = at + 1;
+    for (at = start; at < text.length && depth > 0; at += 1) {
+      if (text[at] === '(') depth += 1;
+      else if (text[at] === ')') depth -= 1;
+    }
+    if (depth !== 0 || !text.slice(start, at - 1).trimEnd().endsWith('&&')) return false;
+  }
+  return true;
+}
+function listGrown(name, was, now) {
+  const [old, fresh] = [was.vars.get(name), now.vars.get(name)].map((value) => (value === undefined ? null : value.split(/\s+/).filter(Boolean)));
+  if (old === null || fresh === null || ![...old, ...fresh].every((word) => LIST_WORD.test(word)) || !old.every((word) => fresh.includes(word))) return null;
+  const texts = (parsed) => [...[...parsed.targets.values()].flatMap(({ recipe }) => recipe), ...parsed.vars.values()];
+  if (![...texts(was), ...texts(now)].every((text) => foreachReads(text, name))) return null;
+  const gained = fresh.filter((word) => !old.includes(word));
+  return gained.length > 0 ? gained : null;
+}
 function valueOf(name, vars, seen = new Set()) {
   if (!vars.has(name) || seen.has(name)) return null;
   const inner = new Set([...seen, name]);
@@ -208,7 +248,10 @@ export function makeChange(before, after, sections, context = null, dir = null) 
     if (found.loosened.length === 0) out.stricter.push(`target ${name}: its recipe rewritten, the command "${command}" kept`);
   }
   for (const name of judged.vars) {
-    if (was.vars.get(name) !== now.vars.get(name)) out.loosened.push(`variable ${name} changed, which a judged recipe reads`);
+    if (was.vars.get(name) === now.vars.get(name)) continue;
+    const gained = listGrown(name, was, now);
+    if (gained !== null) out.stricter.push(`variable ${name} gained ${gained.join(', ')}, a list each recipe runs through foreach, its runs joined by &&`);
+    else out.loosened.push(`variable ${name} changed, which a judged recipe reads`);
   }
   return out;
 }

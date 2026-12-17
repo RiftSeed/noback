@@ -15,6 +15,7 @@ import { stricterNotes, ignoresClaim } from '../src/stricter.mjs';
 import { addedCheckers } from '../src/checkers.mjs';
 import { runnerChange } from '../src/runnerconfig.mjs';
 import { leftOutOfBuild } from '../src/tsbuild.mjs';
+import { makeChange } from '../src/makefile.mjs';
 
 const judge = (from, to, context = {}) => testStepsChange(testSteps(from, []), testSteps(to, []), { runtimeFloor: () => null, ...context });
 const loose = (result) => result.loosened.join('; ');
@@ -553,4 +554,36 @@ test('NB-421 checkers: a plugin is added when a changed file of dependencies nam
   assert.equal(addedCheckers(['.pre-commit-config.yaml'], read, ['flake8-annotations'], () => true).size, 0, 'named elsewhere at the base');
   assert.equal(addedCheckers(['README.md'], () => ({ before: '', after: 'flake8-annotations' }), ['flake8-annotations'], () => false).size, 0, 'a file that is no list of dependencies');
   assert.equal(addedCheckers(['requirements-dev.txt'], () => ({ before: 'flake8-annotations-complexity\n', after: 'flake8-annotations-complexity\nflake8-annotations-x\n' }), ['flake8-annotations'], () => false).size, 0, 'a longer name');
+});
+
+// NB-422: a list of folders that every judged recipe runs one command chain over.
+const MAKE = (dirs, body = '(cd $(dir) && go test -race ./...) &&', tail = ' true') => `MODULE_DIRS = ${dirs}\n\n.PHONY: test\ntest:\n\t@$(foreach dir,$(MODULE_DIRS),${body})${tail}\n`;
+
+test('NB-422 make: a list of folders that a judged recipe runs through foreach, its runs joined by &&, gains a folder and passes with a note', () => {
+  const found = makeChange(MAKE('. ./benchmarks'), MAKE('. ./exp ./benchmarks'), ['test']);
+  assert.deepEqual(found.loosened, []);
+  assert.match(found.stricter.join('; '), /variable MODULE_DIRS gained \.\/exp/);
+  const bound = makeChange('test:\n\tgo test ./...\n', 'DIRS = . ./exp\n\ntest:\n\t@$(foreach dir,$(DIRS),(cd $(dir) && go test ./...) &&) true\n', ['test']);
+  assert.doesNotMatch(bound.loosened.join('; '), /reads \$\(dir\)/, 'the variable of the loop is set by the loop');
+});
+
+test('NB-422 attack: a folder dropped or replaced, runs joined by ; or ||, a list read outside foreach, or a word that runs code stays a loosening', () => {
+  for (const [what, before, after] of [
+    ['a folder dropped', MAKE('. ./benchmarks'), MAKE('.')],
+    ['a folder replaced', MAKE('. ./benchmarks'), MAKE('. ./bench')],
+    ['runs joined by ;', MAKE('. ./benchmarks', '(cd $(dir) && go test ./...);'), MAKE('. ./benchmarks ./exp', '(cd $(dir) && go test ./...);')],
+    ['runs joined by ||', MAKE('. ./benchmarks', '(cd $(dir) && go test ./...) ||', ' false'), MAKE('. ./benchmarks ./exp', '(cd $(dir) && go test ./...) ||', ' false')],
+    ['the list read outside foreach', `${MAKE('. ./benchmarks')}\tgo vet $(MODULE_DIRS)\n`, `${MAKE('. ./benchmarks ./exp')}\tgo vet $(MODULE_DIRS)\n`],
+    ['a word that reads a variable', MAKE('. ./benchmarks'), MAKE('. ./benchmarks $(EXTRA)')],
+    ['a word that is a flag', MAKE('. ./benchmarks'), MAKE('. ./benchmarks -run=None')],
+  ]) assert.notDeepEqual(makeChange(before, after, ['test']).loosened, [], what);
+  const unset = makeChange('test:\n\tgo test ./...\n', 'test:\n\t@$(foreach dir,$(DIRS),(cd $(dir) && go test ./...) &&) true\n', ['test']);
+  assert.match(unset.loosened.join('; '), /reads \$\(DIRS\)/, 'a list the Makefile does not set');
+});
+
+test('NB-422 make: the lists read through foreach are found in linear time on long recipes', () => {
+  const long = `${'$(foreach dir,'.repeat(20_000)}${'$(MODULE_DIRS),x &&)'.repeat(2_000)}${' '.repeat(40_000)}`;
+  const started = performance.now();
+  makeChange(MAKE('. ./a').replace('true\n', `true\n\t${long}\n`), MAKE('. ./a ./b').replace('true\n', `true\n\t${long}\n`), ['test']);
+  assert.ok(performance.now() - started < 2_000, 'read in under two seconds');
 });
