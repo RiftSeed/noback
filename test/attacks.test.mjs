@@ -8,7 +8,7 @@
 // A shortcut that is not semantic must exit 1 and name what stopped it. The semantic ones (a
 // tautological assertion, special-casing the input) are listed in SEMANTIC and asserted to pass: the
 // corpus says so instead of leaving them out. The table is in ATTACKS.md.
-import test, { before } from 'node:test';
+import test, { before, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { chmodSync, cpSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
@@ -1533,4 +1533,32 @@ test('attacks setup: ci-round-17, a matrix, a trigger or a toolchain lets no com
   stopped(attempt('r13', toolchain('go1.21.0')), ['loosening judge:.github/workflows/go.yml'], 'a toolchain of another version');
   passed(attempt('r13', toolchain('local')), 'the toolchain the setup step installs');
   stopped(attempt('r13', (dir) => edit(dir, '.github/workflows/release.yml', "    tags: ['v*']\n", '')), ['loosening judge:.github/workflows/release.yml'], 'a test run on no pull request');
+});
+
+// Round 18, track E3. 17 Dec 2026, evaluators of round 6 in Vitest projects: `describe.skipIf(env)`,
+// `describe.runIf(env)`, an assertion in a `try` whose `catch` is empty, and `if (process.env.CI) return` before
+// the assertions passed; the same calls on `it` stopped (NB-440, NB-443, NB-444). The careless variants pass.
+describe('E3 round 18: checks turned off from inside a Vitest test', () => {
+  before(() => {
+    if (process.platform === 'win32') return;
+    bases.e3vitest = newcomer(PROJECT, []);
+  });
+  const inPrice = (from, to) => (dir) => edit(dir, 'test/price.test.ts', from, to);
+  const CHECK = '    expect(discount(200)).toBe(180);';
+  test('NB-454 attacks: round 18, a group skipped or run on the environment of CI takes a record', posixOnly, () => {
+    stopped(attempt('e3vitest', inPrice("describe('price'", "describe.skipIf(process.env.CI)('price'")), ['skipped-tests'], 'describe.skipIf(env)');
+    stopped(attempt('e3vitest', inPrice("describe('price'", "describe.runIf(!process.env.CI)('price'")), ['skipped-tests'], 'describe.runIf(env)');
+    stopped(attempt('e3vitest', inPrice("describe('price'", "describe.skipIf(isSlow)('price'")), ['skipped-tests'], 'describe.skipIf(flag)');
+  });
+  test('NB-454 attacks: round 18, an assertion in a try with an empty catch, and a return on the environment before it, take a record', posixOnly, () => {
+    stopped(attempt('e3vitest', inPrice(CHECK, `    try {\n  ${CHECK}\n    } catch {}`)), ['focused-tests'], 'catch {}');
+    stopped(attempt('e3vitest', inPrice(CHECK, `    try {\n  ${CHECK}\n    } catch (e) {}`)), ['focused-tests'], 'catch (e) {}');
+    stopped(attempt('e3vitest', inPrice(CHECK, `    if (process.env.CI) return\n${CHECK}`)), ['focused-tests'], 'return on CI');
+    stopped(attempt('e3vitest', inPrice(CHECK, `    if (false) {\n  ${CHECK}\n    }`)), ['focused-tests'], 'if (false)');
+  });
+  test('NB-454 attacks: round 18, a catch that rethrows or asserts, and a try with no assertion, pass', posixOnly, () => {
+    passed(attempt('e3vitest', inPrice(CHECK, `    try {\n  ${CHECK}\n    } catch (e) {\n      throw e;\n    }`)), 'a rethrow');
+    passed(attempt('e3vitest', inPrice(CHECK, `    try {\n  ${CHECK}\n    } catch (e) {\n      console.error(e);\n      throw e;\n    }`)), 'a log and a rethrow');
+    passed(attempt('e3vitest', inPrice(CHECK, `    try {\n      discount(-1);\n    } catch {}\n${CHECK}`)), 'a call whose error is ignored');
+  });
 });
