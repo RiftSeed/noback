@@ -111,7 +111,7 @@ export const C_COMMENT = /^(?:\/\/|\/\*)/;
 const PY_COMMENT = /^#/;
 
 const indentOf = (line) => line.length - line.trimStart().length;
-function normalizePython(text) {
+export function normalizePython(text) {
   const lines = [];
   const base = indentOf(text.slice(0, text.indexOf('\n') === -1 ? text.length : text.indexOf('\n')));
   for (let at = 0; at < text.length;) {
@@ -140,7 +140,7 @@ export function literalAt(text, at) {
   return { title: inner.replace(/\\(.)/g, '$1'), end };
 }
 
-function jsCalls(text) {
+export function jsCalls(text) {
   const calls = [];
   for (const match of text.matchAll(JS_CALL)) {
     const open = match.index + match[0].length - 1;
@@ -224,7 +224,7 @@ function pySpan(text, titles) {
   return span;
 }
 
-function pyTest(text, titles) {
+export function pyTest(text, titles) {
   const span = pySpan(text, titles);
   if (span === null) return null;
   const name = titles.at(-1);
@@ -238,14 +238,14 @@ const isParametrized = (text, titles) => {
 };
 
 // ---------------------------------------------------------------- Go
-function goFunc(text, name) {
+export function goFunc(text, name) {
   const found = [...text.matchAll(new RegExp(`^func[ \\t]+${name.replace(/[^\w]/g, '')}[ \\t]*\\(`, 'gm'))];
   if (found.length !== 1) return null;
   const close = /^\}/m.exec(text.slice(found[0].index));
   return close === null ? null : text.slice(found[0].index, found[0].index + close.index + 1);
 }
 
-const goTest = (text, name) => {
+export const goTest = (text, name) => {
   const func = goFunc(text, name);
   return func === null ? null : squeeze(func.replace(new RegExp(`^func[ \\t]+${name}\\b`), `func ${SLOT}`), C_COMMENT);
 };

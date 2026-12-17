@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gitOrNull, listAt, listTrackedEntries, showAt } from './git.mjs';
 import { customTags, testedTags } from './gotags.mjs';
+import { deadLines } from './dead.mjs';
 import { APPENDED, raisedCheckers } from './checkers.mjs';
 import { conditionalTitles, failingTitle } from './failing.mjs';
 import { sideOf, silentLines } from './silenced.mjs';
@@ -158,6 +159,7 @@ function liveIdentities(key, better, text, was, placed, before) {
 // the judge of the lock never takes them, and the approval of the pull request settles them (narrow.mjs).
 export function lineMoves(root, name, def, commit, whole, lock, { asserted = true } = {}) {
   const moved = movedLines(root, name, def, commit, whole, lock);
+  if (hasFileKeys(def) && commit && def.better === 'higher') return deadMoves(root, name, def, commit, whole, lock, moved);
   if (!hasFileKeys(def) || !commit || def.better !== 'lower') return moved;
   const left = worsening(def.type, def.better, whole, lock, goneKeys(true, lock, root), moved?.excuse ?? null).map((entry) => entry.key);
   if (left.length === 0) return moved;
@@ -178,6 +180,20 @@ export function lineMoves(root, name, def, commit, whole, lock, { asserted = tru
   const excuse = { ...(moved?.excuse ?? {}) };
   for (const { file, count } of excused) excuse[file] = Math.min(own(excuse, file) + count, own(value, file) - own(lock, file));
   return { excuse, moves: moved?.moves ?? [], excused, claimed };
+}
+
+// NB-358: where higher is better, the falls the moves leave are excused by the findings lost from a helper
+// nothing calls at the base (dead.mjs), a fact of the base: they pass with a note, and the lock follows.
+function deadMoves(root, name, def, commit, whole, lock, moved) {
+  const left = worsening(def.type, def.better, whole, lock, goneKeys(true, lock, root), moved?.excuse ?? null).map((entry) => entry.key);
+  if (left.length === 0) return moved;
+  const value = Object.fromEntries(left.map((key) => [key, own(whole, key)]));
+  const held = Object.fromEntries(left.map((key) => [key, own(lock, key)]));
+  const excused = deadLines(root, def, commit, value, held, (pairs) => gainedLines(name, def, root, pairs));
+  if (excused.length === 0) return moved;
+  const excuse = { ...(moved?.excuse ?? {}) };
+  for (const { file, count } of excused) excuse[file] = Math.min(own(excuse, file) + count, own(lock, file) - own(whole, file));
+  return { excuse, moves: moved?.moves ?? [], excused, claimed: [] };
 }
 
 // NB-185: Round 13, track N. 16 Dec 2026, a blind second reader of round 12: a project added a folder of

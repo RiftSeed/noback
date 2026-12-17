@@ -18,7 +18,9 @@ import { identitiesIn, reachedBy } from './match.mjs';
 import { gainedLines } from './moved.mjs';
 import { bodyEnd, logicalEnd } from './rows.mjs';
 import { DEFAULT_TEST_GLOBS, TYPE_TEST_GLOBS } from './starter.mjs';
+import { revertReader } from './reverts.mjs';
 import { parseId } from './testmoves.mjs';
+import { twinReader } from './twins.mjs';
 
 const EMPTY = Buffer.alloc(0);
 // Bounds of the reading: past them nothing is claimed, and the fall takes a record as before.
@@ -145,6 +147,12 @@ const BOUND = [
   /\bdef[ \t]+\w+[ \t]*\(([^)]*)\)?/g,
 ];
 const KEYWORD_ARGUMENT = /[(,][ \t]*([A-Za-z_]\w*)[ \t]*=(?![=>])/g;
+// NB-354: a message cited whole: a string literal of at least MIN_WORDS words, kept as `"` and its text.
+const LITERAL = /"((?:[^"\\\n]|\\.)+)"|'((?:[^'\\\n]|\\.)+)'|`([^`$\n]+)`/g;
+const MIN_WORDS = 3;
+const MIN_LITERAL = 12;
+const literalsIn = (text) => [...text.matchAll(LITERAL)].map((match) => match[1] ?? match[2] ?? match[3])
+  .filter((inner) => inner.trim().length >= MIN_LITERAL && inner.trim().split(/\s+/).length >= MIN_WORDS).map((inner) => `"${inner}`);
 function citedNames(lines) {
   const code = lines.filter((line) => !COMMENT_ONLY.test(line));
   const text = code.join('\n');
@@ -161,6 +169,7 @@ function citedNames(lines) {
     if (word.replace(/^[-_$#]+/, '').length < MIN_NAME || KEYWORDS.has(word) || (bound.has(word) && !passed.has(word))) continue;
     names.add(word);
   }
+  for (const literal of literalsIn(text)) names.add(literal);
   return names;
 }
 
@@ -244,7 +253,7 @@ function lossesIn(root, name, def, commit, path) {
     if (span === undefined) return { line, text: found, unit: null };
     const taken = [];
     for (let at = span.from; at <= span.to; at += 1) if (removed.has(at)) taken.push(lines[at - 1]);
-    return { line, text: found, unit: taken, title: lines[span.head - 1].trim(), gone: removed.has(span.head) };
+    return { line, text: found, unit: taken, title: lines[span.head - 1].trim(), gone: removed.has(span.head), head: span.head };
   });
   return { path, lost: units, gained, commented };
 }
@@ -273,19 +282,26 @@ export function removedSymbols(root, commit, cited) {
   const names = [...cited].slice(0, MAX_SYMBOLS);
   if (names.length === 0 || cited.size > MAX_SYMBOLS) return new Map();
   const flags = names.filter((item) => item.startsWith('--'));
-  const words = names.filter((item) => !item.startsWith('--'));
+  const literals = names.filter((item) => item.startsWith('"'));
+  const words = names.filter((item) => !item.startsWith('--') && !item.startsWith('"'));
   const defined = new Map();
-  const baseFiles = holding(root, commit, names);
+  const searched = (list) => list.map((item) => (item.startsWith('"') ? item.slice(1) : item));
+  const baseFiles = holding(root, commit, searched(names));
   const baseTexts = new Map(baseFiles.map((path) => [path, showAt(root, commit, path)?.toString('utf8') ?? '']));
   for (const [path, text] of baseTexts) {
     for (const { name } of definitionsIn(path, text)) if (words.includes(name) && !defined.has(name)) defined.set(name, path);
     for (const flag of flags) if (!defined.has(flag) && new RegExp(`["'\`]${escapeRegex(flag)}(?![\\w-])`).test(text)) defined.set(flag, path);
+    for (const literal of literals) if (!defined.has(literal) && ['"', "'", '`'].some((quote) => text.includes(`${quote}${literal.slice(1)}${quote}`))) defined.set(literal, path);
   }
   if (defined.size === 0) return defined;
-  const nowFiles = holding(root, null, [...defined.keys()].flatMap((name) => (name.startsWith('--') ? [name] : [name.replace(/^[_#]+/, '')])));
+  const nowFiles = holding(root, null, [...defined.keys()].flatMap((name) => (name.startsWith('--') || name.startsWith('"') ? searched([name]) : [name.replace(/^[_#]+/, '')])));
   const nowTexts = new Map(nowFiles.map((path) => [path, readNow(root, path)?.toString('utf8') ?? '']));
   const removed = new Map();
   for (const [name, path] of defined) {
+    if (name.startsWith('"')) {
+      if (![...nowTexts.values()].some((text) => text.includes(name.slice(1))) && !rewritten(root, commit, path, name.slice(1))) removed.set(name, path);
+      continue;
+    }
     if (name.startsWith('--')) {
       if (![...nowTexts.values()].some((text) => new RegExp(`["'\`]${escapeRegex(name)}(?![\\w-])`).test(text))) removed.set(name, path);
       continue;
@@ -295,6 +311,17 @@ export function removedSymbols(root, commit, cited) {
     if (standing.length === 0 || standing.every((item) => raisesRemoval(root, commit, item, name))) removed.set(name, path);
   }
   return removed;
+}
+
+// NB-354: a message the change rewrites in place is no message removed: a hunk of the change that removes a
+// line holding it writes no line that holds a string in its place.
+function rewritten(root, commit, path, inner) {
+  const diff = gitOrNull(root, ['diff', '-U0', '--no-color', '--no-ext-diff', '--no-renames', commit, '--', path]);
+  if (diff === null) return true;
+  return diff.split(/^@@[^\n]*\n/m).slice(1).some((hunk) => {
+    const lines = hunk.split('\n');
+    return lines.some((line) => line.startsWith('-') && line.includes(inner)) && lines.some((line) => line.startsWith('+') && /["'`]/.test(line));
+  });
 }
 
 // NB-298: a definition the change keeps but makes raise a removal or deprecation error: a line added in
@@ -315,10 +342,11 @@ function raisesRemoval(root, commit, item, name) {
 }
 
 // ---------------------------------------------------------------- the claim
-// What the change says of a fall of `name`, or null: `files`, the findings of each file it covers;
-// `symbols`, each removed name with the file that defined it; `lines`, the lost findings it covers.
-// `value` and `lock` are the measured value and the lock it fell from; `ratchets`, the ratchets of the
-// configuration, whose skipped and focused tests the change must not have raised.
+// What the change says of a fall of `name`, or null: `symbols`, each removed name with the file that
+// defined it; `reverts`, each commit the change reverts with the tests it added (NB-350, NB-352);
+// `twins`, each deleted test that stands the same in another file (NB-356); `lines`, the lost findings it
+// covers, each with `why`. `value` and `lock` are the measured value and the lock it fell from;
+// `ratchets`, the ratchets of the configuration, whose skipped and focused tests the change must not have raised.
 export function removalClaim(root, name, def, commit, value, lock, ratchets = {}) {
   if (def.better !== 'higher' || !commit || (def.type !== 'set' && !def.match)) return null;
   const changed = (gitOrNull(root, ['diff', '--name-only', '-z', '--no-renames', commit, '--']) ?? '').split('\0').filter(Boolean);
@@ -327,19 +355,38 @@ export function removalClaim(root, name, def, commit, value, lock, ratchets = {}
   if (per === null) return null;
   const cited = new Set(per.flatMap((loss) => loss.lost.flatMap((item) => (item.unit === null ? [] : [...citedNames(item.unit)]))));
   const removed = removedSymbols(root, commit, cited);
-  if (removed.size === 0) return null;
-  const covering = (item) => (item.unit === null ? [] : [...citedNames(item.unit)].filter((word) => removed.has(word)));
+  const reverts = revertReader(root, commit, { isProduct });
+  const twins = def.type === 'set' ? null : twinReader(root, def, commit);
+  const reasons = new Map();
+  const reasonOf = (path, item) => {
+    if (reasons.has(item)) return reasons.get(item);
+    const by = item.unit === null ? [] : [...citedNames(item.unit)].filter((word) => removed.has(word));
+    let reason = by.length > 0 ? { by } : null;
+    if (reason === null) {
+      const back = reverts.of(path, item.line);
+      if (back !== null) reason = { revert: back };
+    }
+    if (reason === null && twins !== null && item.gone && item.head !== undefined) {
+      const twin = twins.of(path, item.head);
+      if (twin !== null) reason = { twin };
+    }
+    reasons.set(item, reason);
+    return reason;
+  };
   const judged = per.map((loss) => {
-    const covered = loss.lost.filter((item) => covering(item).length > 0);
+    const covered = loss.lost.filter((item) => reasonOf(loss.path, item) !== null);
     return { ...loss, covered, uncovered: loss.lost.length - covered.length };
   });
   const fits = def.type === 'number' ? numberFits(judged, value, lock) : def.type === 'set' ? judged.every((loss) => loss.uncovered === 0) : countsFits(judged, value, lock);
   if (!fits) return null;
   // What the approver reads: the covered findings of the files that lost more than they gained.
   const shown = judged.filter((loss) => loss.lost.length > loss.gained);
-  const used = (shown.length > 0 ? shown : judged).flatMap((loss) => loss.covered.map((item) => ({ file: loss.path, line: item.line, text: item.text, title: item.title, gone: item.gone, by: covering(item) })));
-  const symbols = [...new Set(used.flatMap((item) => item.by))].sort().map((symbol) => ({ name: symbol, file: removed.get(symbol) }));
-  return { symbols, lines: used, fall: fallOf(def, value, lock) };
+  const used = (shown.length > 0 ? shown : judged).flatMap((loss) => loss.covered.map((item) => ({ file: loss.path, line: item.line, text: item.text, title: item.title, gone: item.gone, ...reasonOf(loss.path, item) })));
+  if (used.length === 0) return null;
+  const symbols = [...new Set(used.flatMap((item) => item.by ?? []))].sort().map((symbol) => ({ name: symbol, file: removed.get(symbol) }));
+  const revertsUsed = [...new Map(used.filter((item) => item.revert !== undefined).map((item) => [item.revert.sha, item.revert])).values()];
+  const twinsUsed = [...new Set(used.filter((item) => item.twin !== undefined).map((item) => item.twin))].sort();
+  return { symbols, reverts: revertsUsed, twins: twinsUsed, lines: used, fall: fallOf(def, value, lock) };
 }
 
 const fallOf = (def, value, lock) => {
@@ -386,7 +433,7 @@ function setLosses(root, def, commit, value, lock) {
       const [span] = heads;
       const unit = [];
       for (let at = span.from; at <= span.to; at += 1) if (removed.has(at)) unit.push(lines[at - 1]);
-      lost.push({ line: span.head, text: lines[span.head - 1].trim(), unit, title: lines[span.head - 1].trim(), gone: true });
+      lost.push({ line: span.head, text: lines[span.head - 1].trim(), unit, title: lines[span.head - 1].trim(), gone: true, head: span.head });
     }
     losses.push({ path, lost, gained: 0, commented: false });
   }
@@ -428,14 +475,48 @@ function addsSkips(root, commit, changed, ratchets) {
   });
 }
 
-// What the approver confirms, and the lines a warning is put on.
-export function removalAsk(name, claim) {
-  const symbols = claim.symbols.map(({ name: symbol, file }) => `\`${symbol}\` (${file})`).join(', ');
-  const deleted = claim.lines.filter((item) => item.gone);
-  const tests = [...new Set((deleted.length > 0 ? deleted : claim.lines).map((item) => `${item.file}: ${item.title ?? item.text}`))];
-  const count = claim.fall;
-  const what = name === 'assertions' ? `assertion${count === 1 ? '' : 's'}` : `test${count === 1 ? '' : 's'}`;
-  return `the change removes ${symbols} and the ${count} ${what} that called ${claim.symbols.length === 1 ? 'it' : 'them'}: ${tests.slice(0, 10).join('; ')}${tests.length > 10 ? `; and ${tests.length - 10} more` : ''}`;
+// What the approver confirms, one sentence for each reason, and the lines a warning is put on.
+const short = (sha) => sha.slice(0, 10);
+const symbolText = (word) => (word.startsWith('"') ? `the message ${JSON.stringify(word.slice(1))}` : `\`${word}\``);
+const kinds = (claim) => [claim.symbols.length > 0, claim.reverts.length > 0, claim.twins.length > 0].filter(Boolean).length;
+export function removalAsks(name, claim) {
+  const what = (count) => (name === 'assertions' ? `assertion${count === 1 ? '' : 's'}` : `test${count === 1 ? '' : 's'}`);
+  const testsOf = (lines) => {
+    const deleted = lines.filter((item) => item.gone);
+    const tests = [...new Set((deleted.length > 0 ? deleted : lines).map((item) => `${item.file}: ${item.title ?? item.text}`))];
+    return `${tests.slice(0, 10).join('; ')}${tests.length > 10 ? `; and ${tests.length - 10} more` : ''}`;
+  };
+  const countOf = (lines) => (kinds(claim) === 1 ? claim.fall : lines.length);
+  const asks = [];
+  if (claim.symbols.length > 0) {
+    const lines = claim.lines.filter((item) => item.by !== undefined);
+    const symbols = claim.symbols.map(({ name: symbol, file }) => `${symbolText(symbol)} (${file})`).join(', ');
+    asks.push(`the change removes ${symbols} and the ${countOf(lines)} ${what(countOf(lines))} that called ${claim.symbols.length === 1 ? 'it' : 'them'}: ${testsOf(lines)}`);
+  }
+  for (const revert of claim.reverts) {
+    const lines = claim.lines.filter((item) => item.revert?.sha === revert.sha);
+    const how = revert.header ? 'as its message says' : 'every line it wrote in product code';
+    asks.push(`the change reverts ${short(revert.sha)} (${revert.subject}), ${how}, and the ${countOf(lines)} ${what(countOf(lines))} that commit added: ${testsOf(lines)}`);
+  }
+  for (const twin of claim.twins) {
+    const lines = claim.lines.filter((item) => item.twin === twin);
+    asks.push(`the ${countOf(lines)} ${what(countOf(lines))} deleted stand${countOf(lines) === 1 ? 's' : ''} with the same name and text in ${twin}: ${testsOf(lines)}`);
+  }
+  return asks;
 }
 
-export const removalLines = (claim) => claim.lines.slice(0, SHOWN).map((item) => ({ file: item.file, line: item.line, text: `removed with ${item.by.map((word) => `\`${word}\``).join(', ')}: ${item.text.length > 140 ? `${item.text.slice(0, 137)}...` : item.text}` }));
+// Why the lock fell, as `tighten` says it; `esc` escapes a name for the terminal.
+export function removalWhy(claim, esc = (text) => text) {
+  const parts = [];
+  if (claim.symbols.length > 0) parts.push(`the change removes ${claim.symbols.map((symbol) => esc(symbolText(symbol.name))).join(', ')} with the tests that called ${claim.symbols.length === 1 ? 'it' : 'them'}`);
+  if (claim.reverts.length > 0) parts.push(`the change reverts ${claim.reverts.map((revert) => short(revert.sha)).join(', ')} with the tests ${claim.reverts.length === 1 ? 'it' : 'they'} added`);
+  if (claim.twins.length > 0) parts.push(`the tests deleted stand the same in ${claim.twins.map(esc).join(', ')}`);
+  return parts.join(', and ');
+}
+
+const whyOf = (item) => {
+  if (item.by !== undefined) return `removed with ${item.by.map(symbolText).join(', ')}`;
+  if (item.revert !== undefined) return `added by ${short(item.revert.sha)}, which the change reverts`;
+  return `the same test stands in ${item.twin}`;
+};
+export const removalLines = (claim) => claim.lines.slice(0, SHOWN).map((item) => ({ file: item.file, line: item.line, text: `${whyOf(item)}: ${item.text.length > 140 ? `${item.text.slice(0, 137)}...` : item.text}` }));
