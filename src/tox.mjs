@@ -36,7 +36,7 @@ export function expandNames(text) {
 }
 
 // Entries split on commas and new lines outside braces: `lint-{ruff,pre-commit}, docs` is two.
-function listOf(value) {
+export function listOf(value) {
   const out = [];
   let depth = 0;
   let current = '';
@@ -139,7 +139,7 @@ function depsChange(was, now) {
 }
 
 // The notes of one environment whose keys moved, or null when a key that decides a command moved.
-function compareEnv(label, was, now, renames) {
+export function compareEnv(label, was, now, renames) {
   const notes = [];
   for (const key of [...new Set([...Object.keys(was), ...Object.keys(now)])].sort()) {
     if (was[key] === now[key]) continue;

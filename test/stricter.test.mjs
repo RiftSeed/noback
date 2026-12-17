@@ -74,6 +74,8 @@ test('NB-75 judge: the tool sections of pyproject.toml, ruff, mypy, pytest and c
     PYPROJECT.replace('filterwarnings = ["ignore::DeprecationWarning"]', 'filterwarnings = ["error", "ignore::DeprecationWarning"]'),
     PYPROJECT.replace('fail_under = 80', 'fail_under = 90'),
     PYPROJECT.replace('version = "1.0"', 'version = "2.0"').replace('fail_under = 80', 'fail_under = 85'),
+    // NB-323, round 16: an ignore added where the base puts no warning in error changes no outcome.
+    PYPROJECT.replace('filterwarnings = ["ignore::DeprecationWarning"]', 'filterwarnings = ["ignore::DeprecationWarning", "ignore::UserWarning"]'),
   ];
   for (const text of stricter) {
     const run = after(repo, 'pyproject.toml', text);
@@ -88,7 +90,6 @@ test('NB-75 judge: the tool sections of pyproject.toml, ruff, mypy, pytest and c
     PYPROJECT.replace('warn_unused_ignores = false', 'warn_unused_ignores = false\nignore_errors = true'),
     PYPROJECT.replace('ignore_missing_imports = true', 'ignore_missing_imports = true\n\n[[tool.mypy.overrides]]\nmodule = "x"\ndisallow_untyped_defs = false'),
     PYPROJECT.replace('addopts = "-q"', 'addopts = "-q -m \'not slow\'"'),
-    PYPROJECT.replace('filterwarnings = ["ignore::DeprecationWarning"]', 'filterwarnings = ["ignore::DeprecationWarning", "ignore::UserWarning"]'),
     PYPROJECT.replace('fail_under = 80', 'fail_under = 70'),
     PYPROJECT.replace('[tool.mypy]', '[tool.mypy]\npython_version = "3.12"'),
     PYPROJECT.replace('[tool.coverage.report]', '[tool.black]\nline-length = 1\n\n[tool.coverage.report]').replace('fail_under = 80', 'fail_under = 81').replace('[tool.ruff.lint]', '[tool.ruff.lint]\nexclude = ["src"]'),
