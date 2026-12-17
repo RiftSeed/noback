@@ -19,9 +19,14 @@ export function nodeFloorOf(text) {
   } catch {
     return null;
   }
-  if (typeof engines !== 'string') return null;
+  return rangeFloorOf(engines);
+}
+
+// NB-390: the oldest version a range of npm admits, read as `engines.node` is; null when it cannot say.
+export function rangeFloorOf(range) {
+  if (typeof range !== 'string') return null;
   const versions = [];
-  for (const part of engines.split('||')) {
+  for (const part of range.split('||')) {
     const found = /^\s*(?:>=|\^|~|=)?\s*v?(\d+)(?:\.(\d+|x|\*))?(?:\.(\d+|x|\*))?/.exec(part);
     if (found === null || /^\s*</.test(part)) return null;
     versions.push(found.slice(1).filter((item) => item !== undefined && /^\d+$/.test(item)).map(Number));

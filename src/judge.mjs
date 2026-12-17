@@ -10,6 +10,7 @@ import { movedTools, toolsHeld } from './toolmoves.mjs';
 import { statedFailUnder } from './covergate.mjs';
 import { shadowLoosenings } from './shadows.mjs';
 import { goFloorOf, nodeFloorOf } from './floors.mjs';
+import { declaredFloor, pullRequestRuns } from './support.mjs';
 import { noxChange } from './nox.mjs';
 import { NO_RENAMES, renamesSince } from './renames.mjs';
 import { MOVED_OUT, followedMessage, followedMoves, movedOutMessage, movedOutside } from './outside.mjs';
@@ -614,6 +615,8 @@ function configContext(root, base, baseRead) {
     // NB-233: the fail_under the coverage configuration of the base states.
     coverage: () => statedFailUnder((path) => textOrNull(showAt(root, base.commit, path))),
     runtimeFloor: (kind) => runtimeFloor(root, base, kind),
+    // NB-390: the support the project declares of itself, at the base and in the change.
+    declaredFloor: (kind) => declaredFloor((path) => textOrNull(showAt(root, base.commit, path)), readText, kind),
     // NB-167: the tags the build constraints of the .go files name, at the base and in the change.
     goTags: () => {
       tags ??= { before: constraintTags(root, base.commit), after: constraintTags(root) };
@@ -762,6 +765,37 @@ function renamedWorkflow(root, base, path, renames) {
   }
 }
 
+// NB-388: whether a command runs on every pull request in another workflow the base judges by its test
+// steps, at the base and in the change, read once per workflow and only when a trigger narrowed.
+function pullRequestCovered(root, base, path, scripts) {
+  let covered = null;
+  return (command) => {
+    if (covered === null) {
+      const workflows = baseScripts(root, base).paths.filter((other) => other !== path && RUNS_AS_WORKFLOW.test(other) && stepsJudged(base.config, other));
+      const readNow = (file) => {
+        try {
+          return readFileSync(join(root, file), 'utf8');
+        } catch {
+          return null;
+        }
+      };
+      covered = pullRequestRuns({
+        workflows, scripts, readBase: (file) => textOrNull(showAt(root, base.commit, file)), readNow,
+        manifest: { before: parsedScripts(textOrNull(showAt(root, base.commit, 'package.json'))), after: parsedScripts(readNow('package.json')) },
+      });
+    }
+    return covered(command);
+  };
+}
+function parsedScripts(text) {
+  try {
+    const scripts = JSON.parse(text ?? 'null')?.scripts;
+    return scripts !== null && typeof scripts === 'object' && !Array.isArray(scripts) ? scripts : null;
+  } catch {
+    return null;
+  }
+}
+
 function workflowOf(root, base, { path, bytes }, context, renames = null) {
   const before = textOrNull(showAt(root, base.commit, path));
   const inTree = gitlinkAt(root, path) === undefined && existsSync(underRoot(root, bytes));
@@ -779,10 +813,14 @@ function workflowOf(root, base, { path, bytes }, context, renames = null) {
     const bumps = actionBumps(before, after);
     return bumps === null ? { stricter: null, added: false, workflow: unread } : { stricter: bumps, added: false, workflow: { ...unread, loosened: [] } };
   }
-  const change = testStepsChange(was, now, context);
-  const found = { ...workflow, loosened: change.loosened, offline: change.offline === true };
+  const change = testStepsChange(was, now, { ...context, prCovered: pullRequestCovered(root, base, path, scripts) });
+  const found = { ...workflow, loosened: [...change.loosened, ...change.narrow], offline: change.offline === true };
   const stricter = moved === null ? change.stricter : [`renamed ${moved.to}`, ...change.stricter];
-  return { stricter: change.loosened.length > 0 ? null : stricter, added: before === null, workflow: found };
+  // NB-390: rows dropped below the support the change declares are its word, for the approval.
+  if (change.loosened.length === 0 && change.narrow.length > 0) {
+    return { stricter: null, added: before === null, workflow: found, approvable: `${path}: the change raises the support it declares and drops from CI only what falls below it: ${change.narrow.join('; ')}` };
+  }
+  return { stricter: found.loosened.length > 0 ? null : stricter, added: before === null, workflow: found };
 }
 
 // The judge files the change touched where it matters: each with the notes when it is only stricter.
