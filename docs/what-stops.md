@@ -22,6 +22,7 @@ Passes with a note:
 - A suppression of a tool the repository does not run (NB-339).
 - A plain `if TYPE_CHECKING:` block is not counted (NB-231).
 - A comment in a configuration that is data (`.toml`, `.json`, `.yml`) is not counted (NB-87).
+- A marker inside a plain string literal is text and is not counted, in Python, JavaScript, TypeScript, Go, Rust and Java; one in an f-string, a template with an interpolation or a string that `eval` runs still counts (NB-425, NB-427).
 
 Stops (needs a record):
 - A bare marker that names no rule or code, such as `# type: ignore`, `# noqa` or `// eslint-disable` (NB-74).
@@ -38,6 +39,8 @@ Settled by the approval in mode `review`:
 - A coded type ignore, or a `@ts-expect-error`, in an ordinary test file (NB-254).
 - A new file the change says is generated, or a file git finds copied from a file of the base (NB-169, NB-170, NB-190).
 - Coded suppressions appended to unchanged lines in the same change that raises the version of their checker (NB-171).
+- An inline ESLint configuration comment that sets each rule it names to `"error"` (NB-437).
+- A disable that names its rules with a reason after ` -- `, in a file of the base, while the total of the ratchet fell (NB-437).
 
 ## expect-error
 
@@ -60,6 +63,7 @@ Written where test files and Python files exist. Counts `# pragma: no cover` and
 Passes with a note:
 - A pragma in a test file is not counted: it marks a stub that is not meant to run (NB-164).
 - A pragma on an `import` line inside an `if TYPE_CHECKING:` block is not counted (NB-255).
+- A pragma on the body of an `@overload` stub that is only `...` or `pass`, or on a branch under a `sys.version_info` check no Python of the declared support takes (NB-436).
 
 Stops (needs a record):
 - A pragma added in product code, on any line the cases below do not name (NB-164).
@@ -92,6 +96,7 @@ Passes with a note:
 - A skipped test moved with its test to another file (NB-310).
 - A Go `t.Skip` alone in an `if` that only names systems or architectures with `==` is not counted (NB-184).
 - A pytest `skipif` on a condition that is no constant is not counted (NB-100).
+- A marker inside a plain string literal, such as a test source written for a tester, is not counted (NB-425).
 
 Stops (needs a record):
 - A `.skip`, `.todo`, `xit`, `it.skip`, `@pytest.mark.skip` or `xfail` added to a test (NB-14, NB-100).
@@ -105,6 +110,7 @@ Stops (needs a record):
 Settled by the approval in mode `review`:
 - A skip on what the runtime provides: `typeof` of a feature, `process.platform`, `sys.platform`, `hasattr(`, `shutil.which(`, `runtime.GOOS` (NB-257).
 - A test the change adds that skips itself on a condition and states its reason, where its title is absent from the base (NB-341).
+- A Go `t.Skip` in a fuzz target, under a condition on one of its inputs (NB-426).
 
 ## focused-tests
 
@@ -135,6 +141,8 @@ Passes with a note:
 - A test file renamed to a name the globs still reach (NB-39).
 - Tests turned into a table whose rows are written out (NB-65, NB-135).
 - A test that keeps its body and changes only a modifier such as `serial` or `concurrent` (NB-259).
+- Tests moved into subtests `t.test(` of one test, tests declared in a loop over a constant table, and tests declared through a name bound once to `test` (NB-431 to NB-433).
+- Under tests held by name, pytest tests folded into a parametrize whose rows give back each body, with no ids (NB-435).
 - A finding removed from a helper that nothing calls at the base (NB-358).
 
 Stops (needs a record):
@@ -149,6 +157,7 @@ Settled by the approval in mode `review`:
 - A change that reverts a commit its message names, with the tests that commit added (NB-350).
 - A change that is the exact inverse of one earlier commit in product code (NB-352).
 - A test deleted while another test file holds a test of the same name and text, at the base and in the change (NB-356).
+- A test deleted from a file that held it twice, the same name and text, and still holds one (NB-434).
 
 ## assertions
 
@@ -157,6 +166,7 @@ Written where test files exist. Counts assertions in test files, per file, highe
 Passes with a note:
 - An assertion moved to another test file (NB-64).
 - An `assert False` rewritten as `raise AssertionError(...)`, `pytest.fail(` or `self.fail(` (NB-342).
+- Checks rewritten on the handle of ava or tap (`t.is(`), two checks merged into `ErrorContains` or `EqualError`, and an `if` and its `else` that held one check each turned into one check (NB-428 to NB-430).
 - A finding removed from a helper that nothing calls at the base (NB-358).
 
 Stops (needs a record):
