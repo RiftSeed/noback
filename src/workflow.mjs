@@ -16,6 +16,7 @@ import { isPreRelease, supersedes } from './prerelease.mjs';
 import { readYaml } from './yaml.mjs';
 import { unwrapped } from './wrappers.mjs';
 import { combinationsKept, excludesOnlyNew } from './tuples.mjs';
+import { leavesKept } from './expand.mjs';
 
 // The commands that run tests, type checks or lints, as words of a `run:` script.
 const COMMAND = String.raw`(?<![\w./-])(?:(?:npx|pnpx|bunx|pnpm\s+exec|yarn\s+exec)\s+)?(?:vitest|jest|mocha|ava|tap|tsc|vue-tsc|eslint|biome|oxlint|pytest|tox|nox|mypy|ruff|pyright|flake8|pylint)(?![\w./-])`;
@@ -890,6 +891,15 @@ function stepsChange(id, was, now, out, context, matrix = null, events = null) {
       at = left.findIndex((candidate) => (moved = targetsMoved(step.run, candidate.run, context)) !== null);
       if (at >= 0) out.stricter.push(`${where}: makes ${moved.map(([from, to]) => `${to} in place of ${from}`).join(', ')}, the same recipe and prerequisites under another name`);
     }
+    // NB-414: else steps of the change that, read through the scripts they call, run every command it ran.
+    if (at < 0 && step.run !== null) {
+      const split = splitSteps(step, left, now, context);
+      if (split !== null) {
+        out.stricter.push(`${where}: its commands run by ${split.picked.map((item) => `"${item.run}"`).join(', ')}, read through the scripts they call${split.added.length > 0 ? `, which add ${split.added.join(', ')}` : ''}`);
+        // The steps stay for the other steps of the base: one of them may run the same script.
+        continue;
+      }
+    }
     if (at < 0) {
       out.loosened.push(`${where}: removed, or changed so that it runs something else`);
       continue;
@@ -921,6 +931,28 @@ function stepsChange(id, was, now, out, context, matrix = null, events = null) {
   if (out.loosened.length > before) return;
   if (rewritten.length > 0) out.stricter.push(`job ${id}: the script of the step that runs ${sortedList(rewritten)} rewritten, the command kept`);
   if (left.some((step) => step.command !== null && !was.steps.some((old) => old.run === step.run && old.command === step.command))) out.stricter.push(`job ${id}: test steps added`);
+}
+
+// NB-414: the steps of the change, each run with no condition, no failure allowed, the same shell and
+// the same directory as `step`, that between them run every command `step` ran, read through the
+// scripts of package.json on each side; with the checks they add. Null when none do.
+function splitSteps(step, left, now, context) {
+  if (typeof context?.stepLeaves !== 'function') return null;
+  const dir = step['working-directory'] ?? now.dir;
+  const need = context.stepLeaves('base', dir, step.run);
+  if (need === null || need.length === 0) return null;
+  const picked = [];
+  const got = [];
+  for (const candidate of left) {
+    if (candidate.run === null || candidate.if !== null || truthy(candidate['continue-on-error'] ?? false) || canon(candidate.shell) !== canon(step.shell)
+      || (candidate['working-directory'] ?? now.dir) !== dir) continue;
+    const leaves = context.stepLeaves('now', dir, candidate.run);
+    if (leaves === null || !leaves.some((part) => need.includes(part))) continue;
+    picked.push(candidate);
+    got.push(...leaves);
+  }
+  const added = picked.length === 0 ? null : leavesKept(need, got);
+  return added === null ? null : { picked, added: [...new Set(added)] };
 }
 
 // NB-287: Round 15, track V. 16 Dec 2026, replay of round 15: a step that wrote `react@${{ matrix.react

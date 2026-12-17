@@ -12,7 +12,7 @@ const CHECKS = /^(?:npx\s+|pnpm\s+(?:exec\s+)?|yarn\s+|bunx\s+)?(?:tsc|vue-tsc|t
 const WRITES = /(?:^|\s)(?:--fix(?:-dry-run)?|--write|-w|--apply|--apply-unsafe|--unsafe|--build|-b|--watch|--update-snapshot|-u)(?=\s|=|$)/;
 const UNSAFE = /[|;&<>`$()\\'"]|^\s*\w+=|(?:^|\s)cd(?:\s|$)/;
 
-const commands = (script) => {
+export const commands = (script) => {
   if (typeof script !== 'string' || /\n/.test(script.trim())) return null;
   const parts = script.split('&&').map((part) => part.trim().replace(/\s+/g, ' '));
   return parts.some((part) => part === '' || UNSAFE.test(part)) ? null : parts;
@@ -26,7 +26,7 @@ const commands = (script) => {
 // stands beside it.
 const CALL = /^(?:pnpm(?:\s+run)?|npm\s+run|yarn(?:\s+run)?|bun\s+run)\s+([\w:.-]+)$/;
 const MAX_CALLS = 4;
-function isCheck(part, scriptOf, depth = 0) {
+export function isCheck(part, scriptOf, depth = 0) {
   if (CHECKS.test(part) && !WRITES.test(part)) return true;
   const call = typeof scriptOf === 'function' && depth < MAX_CALLS ? CALL.exec(part) : null;
   if (call === null || scriptOf(`pre${call[1]}`) !== null || scriptOf(`post${call[1]}`) !== null) return false;

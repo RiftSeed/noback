@@ -9,6 +9,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { testSteps, testStepsChange } from '../src/workflow.mjs';
 import { judgedPart } from '../src/sections.mjs';
+import { scriptsChange } from '../src/stepscripts.mjs';
+import { leavesOf } from '../src/expand.mjs';
 
 const judge = (from, to, context = {}) => testStepsChange(testSteps(from, []), testSteps(to, []), { runtimeFloor: () => null, ...context });
 const loose = (result) => result.loosened.join('; ');
@@ -213,4 +215,69 @@ test('NB-413 conftest: the statements that only bind names are read in linear ti
   const started = Date.now();
   judgedPart('tests/conftest.py', CONFTEST(long), HOOKS);
   assert.ok(Date.now() - started < 2000, `read in ${Date.now() - started} ms`);
+});
+
+// A package whose test script is split into scripts of its own, and a CI job that runs them.
+const SCRIPTS = (scripts) => JSON.stringify({ name: 'kit', scripts }, null, 2);
+const BASE_SCRIPTS = { test: 'xo && c8 ava && tsd && tsc', check: 'npm run check:type && npm run check:lint', 'check:type': 'tsc -p tsconfig.json', 'check:lint': 'eslint .' };
+const SPLIT_SCRIPTS = { test: 'npm run lint && npm run unit && npm run type', lint: 'xo', unit: 'c8 ava', type: 'tsd && tsc', check: 'npm run check:type && npm run check:lint && npm run check:format', 'check:type': 'tsc -p tsconfig.json', 'check:lint': 'eslint .', 'check:format': 'prettier --check .' };
+const CI_STEPS = (steps) => `on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+${steps.map((step) => `      - run: ${step}\n`).join('')}`;
+// The context of NB-414 over two package.json texts at the root.
+function scriptsContext(base, now) {
+  const of = (scripts) => (name) => (typeof scripts[name] === 'string' ? scripts[name] : null);
+  return {
+    scriptBase: (path, name) => of(base)(name),
+    scriptNow: (path, name) => of(now)(name),
+    stepLeaves: (side, dir, run) => leavesOf(run, of(side === 'base' ? base : now)),
+  };
+}
+
+test('NB-414 scripts: a test script split into scripts it calls, a CI step split into one step per script, and a step that runs a script calling the old one pass with a note', () => {
+  const context = scriptsContext(BASE_SCRIPTS, SPLIT_SCRIPTS);
+  const pairs = (scripts, keys) => keys.map((key) => [`scripts.${key}`, scripts[key] ?? null]);
+  const split = scriptsChange('package.json', pairs(BASE_SCRIPTS, ['test']), pairs(SPLIT_SCRIPTS, ['test']), context);
+  assert.deepEqual(split.loosened, []);
+  assert.match(split.stricter.join('; '), /scripts\.test: runs every command it ran, read through the scripts it calls/);
+  const steps = judge(CI_STEPS(['npm ci', 'npm test', 'npm run check:lint']), CI_STEPS(['npm ci', 'npm run lint', 'npm run type', 'npm run unit', 'npm run check']), context);
+  assert.equal(loose(steps), '');
+  assert.match(notes(steps), /its commands run by "npm run lint", "npm run type", "npm run unit"/);
+  assert.match(notes(steps), /"npm run check", read through the scripts they call, which add tsc -p tsconfig\.json, prettier --check \./);
+  const removed = { test: 'jest && npm run typings', typings: 'tsd' };
+  const renamed = { test: 'jest && npm run typecheck', typecheck: 'tsd && tsc -p tsconfig.ts.json' };
+  const moved = scriptsChange('package.json', pairs(removed, ['test', 'typings']), pairs(renamed, ['test', 'typings']), scriptsContext(removed, renamed));
+  assert.deepEqual(moved.loosened, []);
+  assert.match(moved.stricter.join('; '), /scripts\.typings removed, every command it ran still run by scripts\.test/);
+});
+
+test('NB-414 attack: a command of the old script dropped, an added command that writes or is no check, a step under a condition or let fail, a hook beside a called script, and another operator stay loosenings', () => {
+  const pairs = (scripts) => [['scripts.test', scripts.test]];
+  for (const [what, now] of [
+    ['a command dropped', { ...SPLIT_SCRIPTS, type: 'tsd' }],
+    ['a command added that is no check', { ...SPLIT_SCRIPTS, lint: 'rm -rf test/slow && xo' }],
+    ['a check that writes', { ...SPLIT_SCRIPTS, lint: 'xo --fix' }],
+    ['a hook beside a called script', { ...SPLIT_SCRIPTS, preunit: 'rm -rf test' }],
+    ['another operator', { ...SPLIT_SCRIPTS, unit: 'c8 ava || true' }],
+    ['a script that calls itself', { ...SPLIT_SCRIPTS, unit: 'npm run unit' }],
+  ]) {
+    const change = scriptsChange('package.json', pairs(BASE_SCRIPTS), pairs(now), scriptsContext(BASE_SCRIPTS, now));
+    assert.notDeepEqual(change.loosened, [], what);
+  }
+  const context = scriptsContext(BASE_SCRIPTS, SPLIT_SCRIPTS);
+  for (const [what, steps] of [
+    ['a step under a condition', CI_STEPS(['npm run lint', 'npm run type', "npm run unit\n        if: github.event_name == 'push'"])],
+    ['a step let fail', CI_STEPS(['npm run lint', 'npm run type', 'npm run unit\n        continue-on-error: true'])],
+    ['a script left out', CI_STEPS(['npm run lint', 'npm run unit'])],
+  ]) {
+    assert.match(loose(judge(CI_STEPS(['npm test']), steps, context)), /npm test/, what);
+  }
+  const removed = { test: 'jest && npm run typings', typings: 'tsd' };
+  const dropped = { test: 'jest' };
+  const gone = scriptsChange('package.json', [['scripts.test', removed.test], ['scripts.typings', removed.typings]], [['scripts.test', dropped.test], ['scripts.typings', null]], scriptsContext(removed, dropped));
+  assert.notDeepEqual(gone.loosened, [], 'a script removed with its call');
 });

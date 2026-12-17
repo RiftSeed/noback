@@ -23,6 +23,7 @@ import { projectMove } from './projects.mjs';
 import { typecheckKept } from './typecheck.mjs';
 import { postsStatus, runsTests, testSteps, testStepsChange } from './workflow.mjs';
 import { scriptsChange, stepScripts } from './stepscripts.mjs';
+import { leavesOf } from './expand.mjs';
 import { madeTargets, MAKEFILE, makeChange, makeInvocations, makeScriptNames, makeTargets, parseMakefile, targetMoved } from './makefile.mjs';
 import { constraintTags } from './gotags.mjs';
 import { freshNotes } from './fresh.mjs';
@@ -655,6 +656,27 @@ function configContext(root, base, baseRead) {
     scriptNow: (path, name) => {
       try {
         const value = JSON.parse(readText(path) ?? 'null')?.scripts?.[name];
+        return typeof value === 'string' ? value : null;
+      } catch {
+        return null;
+      }
+    },
+    // NB-414: the commands a script of a step runs in the end, read through the scripts of the
+    // package.json of its directory at the base or in the change, or null.
+    stepLeaves: (side, dir, run) => {
+      const path = posix.join(dir ?? '.', 'package.json');
+      let scripts = null;
+      try {
+        scripts = JSON.parse((side === 'base' ? textOrNull(showAt(root, base.commit, path)) : readText(path)) ?? 'null')?.scripts ?? null;
+      } catch {
+        scripts = null;
+      }
+      return leavesOf(run, (name) => (scripts !== null && typeof scripts[name] === 'string' ? scripts[name] : null));
+    },
+    // NB-414: a script of a package.json of the base, or null.
+    scriptBase: (path, name) => {
+      try {
+        const value = JSON.parse(textOrNull(showAt(root, base.commit, path)) ?? 'null')?.scripts?.[name];
         return typeof value === 'string' ? value : null;
       } catch {
         return null;

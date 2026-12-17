@@ -8,6 +8,7 @@
 // A script rewritten is read by the rules of NB-110; a script added passes, one removed is a loosening.
 import { posix } from 'node:path';
 import { chainedChecks } from './chain.mjs';
+import { leavesKept, leavesOf } from './expand.mjs';
 import { hookMoves } from './hooks.mjs';
 import { unwrapped } from './wrappers.mjs';
 import { overridesChange, TOOL_OVERRIDES } from './overrides.mjs';
@@ -69,6 +70,26 @@ export function stepScripts(manifests, workflows, judged) {
   return new Map([...wanted].filter(([, names]) => names.size > 0).map(([path, names]) => [path, [...names].sort()]));
 }
 
+// NB-414: a judged script whose commands, read through the scripts it calls on each side, are all
+// still run by it, or, when it is removed, by every judged script of the base that called it: the note,
+// or null.
+function expandedKept(path, key, old, fresh, was, context) {
+  if (typeof context?.scriptBase !== 'function' || typeof context?.scriptNow !== 'function' || old === null) return null;
+  const baseOf = (name) => context.scriptBase(path, name);
+  const nowOf = (name) => context.scriptNow(path, name);
+  const name = key.slice('scripts.'.length);
+  const before = leavesOf(old, baseOf);
+  if (fresh !== null) {
+    const added = leavesKept(before, leavesOf(fresh, nowOf));
+    return added === null ? null : `${key}: runs every command it ran, read through the scripts it calls${added.length > 0 ? `, and adds ${added.join(', ')}` : ''}`;
+  }
+  const callers = [...was.keys()].filter((other) => other !== key && other.startsWith('scripts.') && typeof was.get(other) === 'string'
+    && (leavesOf(was.get(other), (called) => (called === name ? '__noback_called__' : baseOf(called))) ?? []).includes('__noback_called__'));
+  if (callers.length === 0) return null;
+  const kept = callers.every((other) => leavesKept(before, leavesOf(nowOf(other.slice('scripts.'.length)), nowOf)) !== null);
+  return kept ? `${key} removed, every command it ran still run by ${callers.join(', ')}` : null;
+}
+
 // What a change of the judged part of a package.json loosened and made stricter. `before` and `after`
 // are the pairs of NB-60; a key outside `scripts` that changed, or a script that runs no command the
 // judge knows, is a loosening.
@@ -104,6 +125,12 @@ export function scriptsChange(path, before, after, context) {
     }
     if (!key.startsWith('scripts.') || (old !== null && typeof old !== 'string') || (fresh !== null && typeof fresh !== 'string')) {
       out.loosened.push(`${key} changed`);
+      continue;
+    }
+    // NB-414: the commands the script runs in the end, through the scripts it calls, all still run.
+    const kept = expandedKept(path, key, old, fresh, was, context);
+    if (kept !== null) {
+      out.stricter.push(kept);
       continue;
     }
     if (old === null) {
