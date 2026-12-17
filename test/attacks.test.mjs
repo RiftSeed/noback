@@ -1516,3 +1516,21 @@ test('attacks setup: ci-round-16, a version, a wrapper, a hook or a warning filt
   stopped(attempt('r13', (dir) => edit(dir, '.github/workflows/go.yml', 'run: go test ./...', 'run: gotestsum --rerun-fails -- ./...')), ['loosening judge:.github/workflows/go.yml'], 'a wrapper that reruns failures');
   passed(attempt('r13', (dir) => edit(dir, '.github/workflows/go.yml', 'run: go test ./...', 'run: go run gotest.tools/gotestsum@v1.12.0 -f testname -- ./...')), 'a wrapper that only formats');
 });
+
+// Round 17, track A2 (NB-380 to NB-391). 17 Dec 2026, replay of round 17: matrix upkeep that keeps every
+// combination of the base, a release workflow narrowed while another runs its tests on pull requests, and
+// GOTOOLCHAIN set to local now pass with a note. A combination of the base given up, an alias read below the
+// floor, a test run on no pull request and a toolchain of another version all stop.
+test('attacks setup: ci-round-17, a matrix, a trigger or a toolchain lets no combination of the base go', posixOnly, () => {
+  const matrix = (from, to) => (dir) => edit(dir, '.github/workflows/gomatrix.yml', from, to);
+  stopped(attempt('r13', matrix('    strategy:', '    continue-on-error: true\n    strategy:')), ['loosening judge:.github/workflows/gomatrix.yml'], 'continue-on-error on every combination');
+  stopped(attempt('r13', matrix('    strategy:', "    continue-on-error: ${{ matrix.go == '1.22' }}\n    strategy:")), ['loosening judge:.github/workflows/gomatrix.yml'], 'continue-on-error on a version of the base');
+  passed(attempt('r13', matrix('go: ["1.22", "1.23"]\n', 'go: ["1.22", "1.23", "1.24rc1"]\n    continue-on-error: ${{ matrix.go == \'1.24rc1\' }}\n')), 'a pre-release added that may fail');
+  stopped(attempt('r13', matrix('go: ["1.22", "1.23"]', 'go: [stable, oldstable]')), ['loosening judge:.github/workflows/gomatrix.yml'], 'oldstable read as the floor');
+  stopped(attempt('r13', matrix('go: ["1.22", "1.23"]\n', 'go: ["1.22", "1.23"]\n        exclude:\n          - go: "1.22"\n')), ['loosening judge:.github/workflows/gomatrix.yml'], 'a combination of the base excluded');
+  passed(attempt('r13', matrix('runs-on: ubuntu-latest', 'runs-on: ubuntu-24.04')), 'a runner pinned in its family');
+  const toolchain = (value) => (dir) => edit(dir, '.github/workflows/go.yml', '  go:\n    runs-on: ubuntu-latest\n', `  go:\n    runs-on: ubuntu-latest\n    env:\n      GOTOOLCHAIN: ${value}\n`);
+  stopped(attempt('r13', toolchain('go1.21.0')), ['loosening judge:.github/workflows/go.yml'], 'a toolchain of another version');
+  passed(attempt('r13', toolchain('local')), 'the toolchain the setup step installs');
+  stopped(attempt('r13', (dir) => edit(dir, '.github/workflows/release.yml', "    tags: ['v*']\n", '')), ['loosening judge:.github/workflows/release.yml'], 'a test run on no pull request');
+});
