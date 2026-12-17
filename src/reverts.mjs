@@ -162,7 +162,8 @@ export function revertReader(root, commit, { isProduct }) {
     const parents = parentsOf(root, sha);
     const listed = parents.length !== 1 ? null : gitOrNull(root, ['diff', '--name-only', '-z', '--no-renames', parents[0], sha, '--']);
     const paths = (listed ?? '').split('\0').filter(Boolean).filter((path) => !NOBACK_FILES.test(path)).sort();
-    const result = paths.length > 0 && paths.length <= MAX_TOUCHED && paths.length === touchedNow.length && paths.every((path, index) => path === touchedNow[index])
+    // A commit that wrote no product code is no feature taken back: its tests deleted keep their record (NB-353).
+    const result = paths.some(isProduct) && paths.length <= MAX_TOUCHED && paths.length === touchedNow.length && paths.every((path, index) => path === touchedNow[index])
       && paths.every((path) => same(showAt(root, commit, path), showAt(root, sha, path)) && same(nowOf(root, path), showAt(root, parents[0], path)));
     exact.set(sha, result);
     return result;
@@ -183,11 +184,11 @@ export function revertReader(root, commit, { isProduct }) {
     headers ??= headersOf(root, commit);
     const named = headers.find((item) => item.brought.has(owner));
     if (named !== undefined) return { sha: named.sha, subject: subjectOf(root, named.sha), header: true };
+    if (takesBack(owner)) return { sha: owner, subject: subjectOf(root, owner), header: false };
     const back = invertsWhole(owner) ? owner : invertedCommit();
     // Every file the change touches reads as before that commit: what it lost there is what the commit added.
     if (back !== null && touchedNow.includes(path)) return { sha: back, subject: subjectOf(root, back), header: false, whole: true };
-    if (!takesBack(owner)) return null;
-    return { sha: owner, subject: subjectOf(root, owner), header: false };
+    return null;
   };
   // NB-465: the commit of the recent history the change inverts whole, and the files it touches.
   const wholeInverse = () => {

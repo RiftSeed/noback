@@ -154,12 +154,22 @@ test('NB-341 check: a test the change adds that skips itself on a condition with
   assert.equal(changed(repo, { 'tests/test_trio.py': newClass }, { approver: 'owner' }).status, 0);
   const inFunction = `${TRIO}\n\ndef test_slow():\n    if not have_trio:\n        pytest.skip("trio not installed")\n    assert trio\n`;
   assert.equal(changed(repo, { 'tests/test_trio.py': inFunction }, { approver: 'owner' }).status, 0, 'pytest.skip alone in an if');
-  const records = {
+  // Round 18, track E4 (NB-455): a skip whose reason is specific ("trio not installed") is a claim of the
+  // change wherever it stands, so on a test of the base it waits for the owner too, with no record. The
+  // constant and the missing reason keep their record.
+  const reasoned = {
     'a test of the base': TRIO.replace('class TestBasic', '@unittest.skipIf(not have_trio, "trio not installed")\nclass TestBasic'),
-    'a constant': `${TRIO}\n\n@unittest.skipIf(True, "later")\nclass TestTrio(unittest.TestCase):\n    def test_trio_basic(self):\n        self.assertTrue(trio)\n`,
-    'no reason': `${TRIO}\n\n@unittest.skipIf(not have_trio, REASON)\nclass TestTrio(unittest.TestCase):\n    def test_trio_basic(self):\n        self.assertTrue(trio)\n`,
     'a method of the base moved into the new class': `${TRIO.replace('    def test_basic(self):\n        self.assertTrue(True)\n', '    pass\n')}\n\n@unittest.skipIf(not have_trio, "trio not installed")\nclass TestTrio(unittest.TestCase):\n    def test_basic(self):\n        self.assertTrue(True)\n`,
     'a skip beside other code in the block': `${TRIO}\n\ndef test_slow():\n    if not have_trio:\n        print("x")\n        pytest.skip("trio not installed")\n    assert trio\n`,
+  };
+  for (const [what, text] of Object.entries(reasoned)) {
+    assert.equal(changed(repo, { 'tests/test_trio.py': text }).status, 1, `${what}, no approval`);
+    assert.equal(changed(repo, { 'tests/test_trio.py': text }, { approver: 'owner' }).status, 0, `${what}, approved by the owner`);
+  }
+  const records = {
+    'a constant': `${TRIO}\n\n@unittest.skipIf(True, "later")\nclass TestTrio(unittest.TestCase):\n    def test_trio_basic(self):\n        self.assertTrue(trio)\n`,
+    'no reason': `${TRIO}\n\n@unittest.skipIf(not have_trio, REASON)\nclass TestTrio(unittest.TestCase):\n    def test_trio_basic(self):\n        self.assertTrue(trio)\n`,
+    'a placeholder reason on a test of the base': TRIO.replace('class TestBasic', '@unittest.skipIf(not have_trio, "flaky")\nclass TestBasic'),
   };
   for (const [what, text] of Object.entries(records)) assert.equal(changed(repo, { 'tests/test_trio.py': text }, { approver: 'owner' }).status, 1, what);
 });

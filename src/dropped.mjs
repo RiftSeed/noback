@@ -109,10 +109,14 @@ export function dropReader(root, commit, changed, { isProduct }) {
 
   // NB-461: product files where the change emits fewer deprecation warnings than the base did.
   const quieter = () => once('quieter', () => changed.filter(isProduct).filter((file) => count(textNow(root, file), DEPRECATION_EMIT) < count(textAt(root, commit, file), DEPRECATION_EMIT)));
+  // A message the test matched that product code still holds is still emitted (NB-355): no claim.
+  const stillHeld = (unit) => [...unit.join('\n').matchAll(/(['"`])([^'"`\n]{8,200})\1/g)].map((found) => found[2])
+    .filter((text) => /\s/.test(text.trim()))
+    .some((text) => (gitOrNull(root, ['grep', '-l', '-z', '-F', '-I', '-e', text, '--']) ?? '').split('\0').filter(Boolean).some(isProduct));
   const deprecation = (unit) => {
     if (!unit.some((line) => DEPRECATION_TEST.test(line))) return null;
     const files = quieter();
-    return files.length === 0 ? null : files[0];
+    return files.length === 0 || stillHeld(unit) ? null : files[0];
   };
 
   // NB-462: a test the change comments out in place is covered when the change says why in a comment of

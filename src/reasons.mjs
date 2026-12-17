@@ -77,7 +77,7 @@ const commentOf = (line) => {
 const MARKERS = [
   /@ts-(?:ignore|expect-error|nocheck)\b:?/g, /\b(?:eslint|oxlint)-(?:disable|enable)(?:-next-line|-line)?\b/g, /\bpragma:?\s*no\s*(?:cover|branch)\b/g,
   /\btype:\s*ignore(?:\[[^\]\n]*\])?/g, /\bpyright:\s*ignore(?:\[[^\]\n]*\])?/g, /\bnoqa\b(?::\s*[A-Z]+\d+(?:\s*,\s*[A-Z]+\d+)*)?/g,
-  /\bpylint:\s*disable(?:-next)?=[\w, -]*/g, /\bnolint(?::[\w,-]+)?/g, /\b(?:istanbul|c8|v8)\s+ignore\s+(?:next|else|if|file|start|stop)\b/g,
+  /\bpylint:\s*disable(?:-next)?=[\w, -]*/g, /\beslint(?:-env)?\b/g, /\bnolint(?::[\w,-]+)?/g, /\b(?:istanbul|c8|v8)\s+ignore\s+(?:next|else|if|file|start|stop)\b/g,
 ];
 // A word that reads as a rule, not as prose: a name with a hyphen, a slash, an @, a digit or brackets.
 const RULE_LIKE = /^[^\s]*[-/@\d[\]:.][^\s]*$/;
@@ -86,13 +86,9 @@ function commentReason(text) {
   for (const marker of MARKERS) rest = rest.replace(marker, ' ');
   // A second comment on the line (`# type: ignore[code]  # why`) leaves its marker standing alone.
   rest = rest.replace(/(?:^|[ \t])(?:#+|\/\/+)(?=[ \t]|$)/g, ' ');
-  // An ESLint reason follows `--`; before it stand the rules the directive names.
-  const dashed = rest.indexOf(' -- ');
-  if (dashed !== -1) rest = `${rest.slice(0, dashed).split(/\s+/).filter((word) => !RULE_LIKE.test(word.replace(/,$/, ''))).join(' ')} ${rest.slice(dashed + 4)}`;
-  const words = rest.trim().split(/\s+/);
-  let at = 0;
-  while (at < words.length && (RULE_LIKE.test(words[at].replace(/,$/, '')) || words[at] === '--')) at += 1;
-  return words.slice(at).join(' ');
+  // The rules and codes a directive names stand anywhere (`/* eslint no-prototype-builtins: 0 */`, before
+  // an ESLint `--`): a word that reads as a rule is no word of the reason.
+  return rest.trim().split(/\s+/).filter((word) => word !== '--' && !RULE_LIKE.test(word.replace(/[,;]$/, ''))).join(' ');
 }
 
 // The text after the first comment marker of a line of code that stands outside a string, or null.

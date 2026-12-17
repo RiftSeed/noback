@@ -19,6 +19,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gitOrNull, showAt } from './git.mjs';
 import { changeMessages, isSpecific } from './reasons.mjs';
+import { isProduct } from './removed.mjs';
 import { revertReader } from './reverts.mjs';
 
 const GENERIC = new Set([
@@ -92,7 +93,7 @@ const quoted = (text) => JSON.stringify(text.length > 120 ? `${text.slice(0, 117
 export function statedJudge(root, base, item) {
   const path = item.key.slice('judge:'.length);
   if (isGuarded(root, base.commit, path)) return null;
-  const whole = revertReader(root, base.commit, { isProduct: () => false }).whole();
+  const whole = revertReader(root, base.commit, { isProduct }).whole();
   if (whole !== null && whole.files.includes(path)) {
     return `${path} reads again as before ${whole.sha.slice(0, 10)} (${whole.subject}), which the change reverts in every file it touched`;
   }
