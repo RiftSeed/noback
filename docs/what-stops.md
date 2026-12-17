@@ -183,6 +183,13 @@ Passes with a note:
 - A matrix runtime bumped, or an older row dropped beside a newer one (NB-117).
 - A filter of a workflow event widened (NB-154).
 - A workflow edited outside its test steps, shown as a warning for the code owner (NB-82).
+- A Vitest or Jest coverage threshold raised, or a coverage reporter added (NB-419).
+- A folder added to a Makefile list that recipes run through `foreach`, joined by `&&` (NB-422).
+
+Waits for the approval of the pull request, with no record (mode review):
+- Matrix rows dropped below a support floor the same change raises (NB-410).
+- A TypeScript file added that no project of a `tsc -b` build includes (NB-420).
+- Codes of a flake8 plugin ignored in the change that adds the plugin (NB-421).
 
 Stops (needs a record):
 - A lint rule switched off or a threshold lowered in a configuration (NB-75).
