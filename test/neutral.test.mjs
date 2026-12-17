@@ -107,7 +107,7 @@ test('NB-151 judge: a changed tsconfig that adds types, plugins, allowImportingT
 });
 
 test('NB-151 judge: a changed tsconfig whose include grows while exclude grows, that takes in a declaration file, or that changes paths, baseUrl, rootDirs, allowJs, noCheck or a type left out stays a loosening', () => {
-  const repo = judged({ 'tsconfig.json': tsconfig((c) => c), 'src/a.ts': 'export const a = 1;\n', 'stubs/a.d.ts': "declare module './src/a';\n" }, ['tsconfig.json']);
+  const repo = judged({ 'tsconfig.json': tsconfig((c) => c), 'src/a.ts': 'export const a = 1;\n', 'src/legacy/old.ts': 'export const old = 1;\n', 'stubs/a.d.ts': "declare module './src/a';\n" }, ['tsconfig.json']);
   for (const change of [
     (c) => ({ ...c, include: ['src', 'test'], exclude: ['node_modules', 'src/legacy'] }),
     (c) => ({ ...c, include: ['src', 'stubs'] }),
