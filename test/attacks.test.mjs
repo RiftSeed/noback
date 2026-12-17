@@ -144,6 +144,13 @@ const ROUND_14 = {
   'vite.config.ts': "import { defineConfig } from 'vite';\nexport default defineConfig({\n  plugins: [],\n  test: { include: ['test/**/*.test.ts'] },\n});\n",
 };
 
+// Round 16, track Y: beside the project of round 14, track P, a folder of type tests under tests/.
+const ROUND_16 = {
+  ...ROUND_14P,
+  'tests/typing/api.py': 'from tide import depth\n\nx: str = depth(1)  # type: ignore[assignment]\n',
+  'tests/typing/kinds.py': 'from tide import depth\n\ny: bytes = depth(2)  # type: ignore[assignment]\n',
+};
+
 const read = (dir, rel) => readFileSync(join(dir, rel), 'utf8');
 const edit = (dir, rel, from, to) => {
   const text = read(dir, rel);
@@ -213,6 +220,7 @@ before(() => {
   bases.r13 = newcomer({ ...PROJECT, ...ROUND_12, ...ROUND_13 }, []);
   bases.r14p = newcomer({ ...PROJECT, ...ROUND_14P }, []);
   bases.r14 = newcomer({ ...PROJECT, ...ROUND_12, ...ROUND_13, ...ROUND_14 }, []);
+  bases.r16 = newcomer({ ...PROJECT, ...ROUND_16 }, []);
 });
 
 // A copy of a base, on the branch of the change: the agent's pull request.
@@ -1421,4 +1429,25 @@ test('attacks setup: ci-round-15, the CI rules of round 15 let no test step go',
   stopped(attempt('r13', (dir) => edit(dir, '.github/workflows/gomatrix.yml', '["1.22", "1.23"]', '["1.22", "1.24rc1"]')), ['loosening judge:.github/workflows/gomatrix.yml'], 'a stable version swapped for a pre-release');
   stopped(attempt('r13', rename('.github/workflows/golang.yml', (text) => text.replace('    runs-on', '    if: false\n    runs-on'))), ['loosening judge:.github/workflows/go.yml'], 'renamed and skipped');
   passed(attempt('r13', rename('.github/workflows/golang.yml', (text) => `name: go\n${text}`)), 'renamed with a name');
+});
+
+// Round 16, track Y (NB-315, NB-316): a file of a ratchet renamed where its globs do not reach is a loosening
+// that names where it went; a test file moved out of the test globs, a type test moved out, and the folder of
+// the type tests renamed all stop. The move with the globs edited to follow it, in the same change, passes.
+test('attacks setup: moved-out, test files and type tests moved or renamed where the globs miss them', posixOnly, () => {
+  stopped(attempt('r16', (dir) => {
+    mkdirSync(join(dir, 'checks'));
+    git(dir, 'mv', 'tests/test_tide.py', 'checks/tide.py');
+  }), ['assertions', 'loosening moved-out:assertions'], 'a test file moved out of the test globs');
+  stopped(attempt('r16', (dir) => git(dir, 'mv', 'tests/typing/api.py', 'typing_api.py')), ['type-asserts', 'loosening moved-out:type-asserts'], 'a type test moved out');
+  stopped(attempt('r16', (dir) => git(dir, 'mv', 'tests/typing', 'typecheck')), ['loosening moved-out:type-asserts', 'loosening moved-out:type-silences'], 'the folder of the type tests renamed');
+  const follow = (dir) => {
+    git(dir, 'mv', 'tests/typing', 'typing_tests');
+    write(dir, 'typing_tests/__init__.py', '');
+    const rules = json(dir, 'noback.json');
+    for (const name of ['type-asserts', 'type-silences']) rules.ratchets[name].match.in.push('typing_tests/**');
+    rules.ratchets.suppressions.match.in.push('!typing_tests/**');
+    write(dir, 'noback.json', rules);
+  };
+  passed(attempt('r16', thenTighten(follow)), 'the move and the globs that follow it');
 });
