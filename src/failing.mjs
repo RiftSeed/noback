@@ -84,3 +84,140 @@ export function failingTitle(text, number) {
   const start = lines.slice(0, number - 1).reduce((sum, each) => sum + each.length + 1, 0);
   return jsTitle(text, start + found.index + found[0].length, found[1]);
 }
+
+// NB-341: Round 16, track Z2. 17 Dec 2026, replay of round 16: a new test class of a retry library skipped
+// itself with `@unittest.skipIf(not have_trio, "trio not installed")`, and a new Go integration test with
+// `if testing.Short() { t.Skip("...") }`; each took a record. A skip on a condition, with its reason written,
+// on a test the base did not hold skips nothing that ran: the change says the test is new, and the approval of
+// the pull request settles it, as NB-257 settles a skip on a capability. Read on the finding's line:
+// `@unittest.skipIf(` or `skipUnless(` above a test function or a test class, whose condition is no constant
+// and whose second argument is a string; `pytest.skip(`, `self.skipTest(` or `raise ...SkipTest(` with a
+// string, alone in the block of an `if` or on its line; a Go `t.Skip` or `t.Skipf` with a string, alone in
+// the block of an `if`. The titles are the function, or the class and each test method in it, or the Go
+// test function around the skip; the caller reads each at the base.
+const PY_CONDITIONAL = /^[ \t]*@unittest\.skip(?:If|Unless)[ \t]*\(/;
+const PY_CALL_SKIP = /(?:\bpytest\.skip|\bself\.skipTest|\braise[ \t]+(?:[\w.]+\.)?SkipTest)[ \t]*\(/;
+const GO_CALL_SKIP = /\bt\.Skipf?[ \t]*\(/;
+const CONSTANT = /^(?:not[ \t]+)?(?:True|False|None|\d+|true|false|!?(?:true|false))$/;
+const PY_STRING = /^(?:reason[ \t]*=[ \t]*|msg[ \t]*=[ \t]*)?[rRbBuUfF]{0,2}(?:'[^'\n]+'|"[^"\n]+"|'''[\s\S]+'''|"""[\s\S]+""")$/;
+const GO_STRING = /^(?:"[^"\n]+"|`[^`]+`)$/;
+const PY_CLASS = /^([ \t]*)class[ \t]+(\w+)/;
+const PY_METHOD = /^[ \t]+(?:async[ \t]+)?def[ \t]+(test\w*)[ \t]*\(/;
+const BLOCK_REACH = 400;
+
+// The arguments of the call whose `(` stands at `at`, split at the commas outside brackets and strings.
+function argsAt(text, at) {
+  const args = [];
+  let depth = 0;
+  let current = '';
+  for (let i = at + 1; i < text.length && i < at + 4000; i += 1) {
+    const c = text[i];
+    if (c === '"' || c === "'" || c === '`') {
+      const triple = text.startsWith(c.repeat(3), i) && c !== '`';
+      const quote = triple ? c.repeat(3) : c;
+      const end = text.indexOf(quote, i + quote.length);
+      if (end === -1) return null;
+      current += text.slice(i, end + quote.length);
+      i = end + quote.length - 1;
+    } else if ('([{'.includes(c)) {
+      depth += 1;
+      current += c;
+    } else if (')]}'.includes(c)) {
+      if (depth === 0) return [...args, current.trim()].filter((arg) => arg !== '');
+      depth -= 1;
+      current += c;
+    } else if (c === ',' && depth === 0) {
+      args.push(current.trim());
+      current = '';
+    } else current += c;
+  }
+  return null;
+}
+
+const indentOf = (line) => /^[ \t]*/.exec(line)[0].length;
+const nextFilled = (lines, from, step) => {
+  for (let i = from; i >= 0 && i < lines.length; i += step) if (lines[i].trim() !== '' && !/^[ \t]*(?:#|\/\/)/.test(lines[i])) return i;
+  return -1;
+};
+
+// The test a decorator on line `index` stands above: a test function, or a class with its test methods.
+function decorated(lines, index) {
+  let depth = 0;
+  for (let i = index; i < Math.min(lines.length, index + DECORATOR_REACH); i += 1) {
+    const line = lines[i];
+    if (depth === 0 && i > index) {
+      const def = PY_DEF.exec(line);
+      if (def !== null) return [def[1]];
+      const klass = PY_CLASS.exec(line);
+      if (klass !== null) {
+        const titles = [klass[2]];
+        for (let j = i + 1; j < Math.min(lines.length, i + BLOCK_REACH); j += 1) {
+          if (lines[j].trim() !== '' && indentOf(lines[j]) <= klass[1].length) break;
+          const method = PY_METHOD.exec(lines[j]);
+          if (method !== null) titles.push(method[1]);
+        }
+        return titles;
+      }
+      if (!/^[ \t]*(?:@|#|$)/.test(line)) return null;
+    }
+    for (const c of line) depth += c === '(' || c === '[' ? 1 : c === ')' || c === ']' ? -1 : 0;
+  }
+  return null;
+}
+
+// The `if` whose block the skip on line `index` is alone in, as [the line of the if, its condition], or null.
+function guardOf(lines, index, language) {
+  const line = lines[index];
+  const own = language === 'go' ? null : /^[ \t]*(?:el)?if[ \t]+(.+?):[ \t]*\S/.exec(line);
+  if (own !== null) return [index, own[1]];
+  const above = nextFilled(lines, index - 1, -1);
+  if (above === -1) return null;
+  const guard = language === 'go' ? /^[ \t]*if[ \t]+(.+?)[ \t]*\{[ \t]*$/.exec(lines[above]) : /^[ \t]*(?:el)?if[ \t]+(.+?):[ \t]*(?:#.*)?$/.exec(lines[above]);
+  if (guard === null || indentOf(lines[above]) >= indentOf(line)) return null;
+  const below = nextFilled(lines, index + 1, 1);
+  if (language === 'go' ? below === -1 || !/^[ \t]*\}[ \t]*$/.test(lines[below]) : below !== -1 && indentOf(lines[below]) > indentOf(lines[above])) return null;
+  return [above, guard[1]];
+}
+
+// The test function around line `index`, read upwards through the blocks that hold it, or null when the
+// first function that holds it is no test (a helper, a fixture, a nested function).
+function around(lines, index, language) {
+  let indent = indentOf(lines[index]);
+  for (let i = index - 1; i >= 0 && index - i < BLOCK_REACH; i -= 1) {
+    if (language === 'go') {
+      const func = /^func[ \t]+(Test\w*)[ \t]*\(/.exec(lines[i]);
+      if (func !== null) return func[1];
+      if (/^(?:func|type|var|const|import|package)\b/.test(lines[i])) return null;
+      continue;
+    }
+    if (lines[i].trim() === '' || /^[ \t]*#/.test(lines[i]) || indentOf(lines[i]) >= indent) continue;
+    if (/^[ \t]*(?:async[ \t]+)?def\b/.test(lines[i])) return PY_DEF.exec(lines[i])?.[1] ?? null;
+    indent = indentOf(lines[i]);
+    if (indent === 0) return null;
+  }
+  return null;
+}
+
+// The titles of the test that the skip on line `number` (counted from 1) of `text` skips on a condition with a
+// reason, or null when it is no such skip.
+export function conditionalTitles(text, number) {
+  const lines = text.split('\n');
+  const line = lines[number - 1];
+  if (line === undefined) return null;
+  const start = lines.slice(0, number - 1).reduce((sum, each) => sum + each.length + 1, 0);
+  const decorator = PY_CONDITIONAL.exec(line);
+  if (decorator !== null) {
+    const args = argsAt(text, start + decorator[0].length - 1);
+    if (args === null || args.length !== 2 || CONSTANT.test(args[0]) || !PY_STRING.test(args[1])) return null;
+    return decorated(lines, number - 1);
+  }
+  const language = GO_CALL_SKIP.test(line) && !PY_CALL_SKIP.test(line) ? 'go' : PY_CALL_SKIP.test(line) ? 'python' : null;
+  if (language === null) return null;
+  const call = (language === 'go' ? GO_CALL_SKIP : PY_CALL_SKIP).exec(line);
+  const args = argsAt(text, start + call.index + call[0].length - 1);
+  if (args === null || args.length === 0 || !(language === 'go' ? GO_STRING : PY_STRING).test(args[0])) return null;
+  const guard = guardOf(lines, number - 1, language);
+  if (guard === null || CONSTANT.test(guard[1].trim())) return null;
+  const title = around(lines, guard[0], language);
+  return title === null ? null : [title];
+}
