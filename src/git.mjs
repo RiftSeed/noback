@@ -41,6 +41,17 @@ export function gitOrNull(cwd, args, { buffer = false } = {}) {
   }
 }
 
+// NB-324: whether a tracked text file of the commit names the word (any case), as git grep reads it.
+export function mentionedAt(root, commit, word) {
+  try {
+    runGit(root, ['grep', '-q', '-w', '-I', '-i', '-F', '-e', word, commit, '--'], false);
+    return true;
+  } catch (error) {
+    if (error.status === 1) return false;
+    throw new NobackError(`git grep failed: ${reason(error)}`, { cause: error });
+  }
+}
+
 const lines = (text) => text.split('\0').filter((entry) => entry !== '');
 
 // NB-40: the commonest first error gets its own words.

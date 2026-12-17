@@ -10,6 +10,8 @@ import { posix } from 'node:path';
 import { parseIni, parseJsonc, parseToml } from './configdata.mjs';
 import { mapList, mapTable, NO_RENAMES } from './renames.mjs';
 import { isEnvSection, toxSections } from './tox.mjs';
+import { toxVersionMove } from './toxversions.mjs';
+import { ignoresAdded, withoutAddedIgnores } from './warnfilters.mjs';
 import { scriptTokens } from './comments.mjs';
 import { golangciNotes } from './golangci.mjs';
 import { overridesChange as toolOverridesChange, TOOL_OVERRIDES } from './overrides.mjs';
@@ -20,7 +22,7 @@ import { flatEslint, offInserted } from './flatconfig.mjs';
 import { runsNoback, WORKFLOW_PATH as WORKFLOW } from './setup.mjs';
 import { includedBy, reachNote } from './tsreach.mjs';
 import { deepEqual, isPlainObject } from './util.mjs';
-import { newlyIgnored, SELECTION_KEYS, selectionChange, withoutNewIgnores } from './codesets.mjs';
+import { mayEnforce, newlyIgnored, SELECTION_KEYS, selectionChange, withoutNewIgnores } from './codesets.mjs';
 import { pylintKey, PYLINT_LIMITS, PYLINT_NEUTRAL, RUFF_ISORT_ORDER, RUFF_NEUTRAL, RUFF_NEUTRAL_PREFIXES, ruffRules, ruffScope } from './pytools.mjs';
 
 class Unknown extends Error {}
@@ -114,7 +116,9 @@ const versionAbove = (a, b) => a[0] !== b[0] ? a[0] > b[0] : a[1] > b[1];
 const TARGET = {
   kind: 'custom',
   check: (before, after, context = {}) => {
-    if (before === undefined || after === undefined || context.floor?.after == null) return false;
+    if (after === undefined || context.floor?.after == null) return false;
+    // NB-324: a target written where none was, equal to the floor the change states.
+    if (before === undefined) return !versionAbove(versionNumbers(after), context.floor.after) && !versionAbove(context.floor.after, versionNumbers(after));
     const [from, to] = [versionNumbers(before), versionNumbers(after)];
     return versionAbove(to, from) && !versionAbove(to, context.floor.after);
   },
@@ -171,7 +175,8 @@ const isNeutralOption = (token) => NEUTRAL_ADDOPTS.some((pattern) => pattern.tes
 const ADDOPTS = {
   kind: 'custom',
   check: (before, after, context = {}) => {
-    const [was, now] = [addoptsTokens(before), addoptsTokens(after)];
+    // NB-323: `-W ignore...` added where the base puts no warning in error decides no outcome.
+    const [was, now] = [addoptsTokens(before), addoptsTokens(withoutAddedIgnores(before, after, context.scope))];
     const kept = (token) => now.includes(token) || isNeutralOption(token) || (context.strictAfter && STRICT_FAMILY_OPTIONS.includes(token));
     return was.every(kept) && now.every((token) => was.includes(token) || STRICT_OPTIONS.includes(token) || isNeutralOption(token));
   },
@@ -180,12 +185,12 @@ const ADDOPTS = {
 const warningLines = (value) => (value === undefined ? [] : Array.isArray(value) ? asList(value).length === value.length ? value.map((item) => item.trim()) : unknown() : String(value).split('\n').map((line) => line.trim()).filter(Boolean));
 const FILTERWARNINGS = {
   kind: 'custom',
-  check: (before, after) => {
+  check: (before, after, context) => {
     const was = warningLines(before);
     let now = warningLines(after);
     if (now[0] === 'error' && was[0] !== 'error') now = now.slice(1);
     const kept = was.filter((line) => now.includes(line));
-    return deepEqual(kept, now) && was.filter((line) => !now.includes(line)).every((line) => line.startsWith('ignore'));
+    return (deepEqual(kept, now) && was.filter((line) => !now.includes(line)).every((line) => line.startsWith('ignore'))) || ignoresAdded(before, after, context?.scope);
   },
 };
 // Round 9, track H. 16 Dec 2026, a fresh evaluator: registering a pytest marker needed a record,
@@ -291,6 +296,8 @@ function compareScope(name, tool, before, after, { inherits = false, strict = nu
     floor,
     strictBefore: strict === null ? false : Boolean(was[strict] !== undefined && asBool(was[strict])),
     strictAfter: strict === null ? false : Boolean(now[strict] !== undefined && asBool(now[strict])),
+    // NB-323: the scope of the base, for a rule that reads another key of it.
+    scope: was,
   };
   const notes = [];
   for (const key of [...new Set([...Object.keys(was), ...Object.keys(now)])].sort()) {
@@ -450,6 +457,8 @@ function pyproject(before, after, context = {}) {
     const moved = context.movedTools?.().get(name);
     if (moved !== undefined) return [`tool.${name}: ${moved}`];
     if (!Object.hasOwn(TOOLS, name)) return null;
+    // NB-324: a tool configured where no file of the base names it: no run of it is loosened.
+    if (was[name] === undefined && typeof context.namedAtBase === 'function' && !context.namedAtBase(name)) return [`tool.${name} added, and no file of the base names ${name}: no run of it is loosened`];
     // NB-143: the paths of the base read through the renames of the change.
     const { value, moves } = mapTable(was[name], context.renames ?? NO_RENAMES);
     const notes = deepEqual(value, now[name]) ? [] : tomlTool(name, value, now[name], context);
@@ -669,7 +678,8 @@ function ini(before, after, context = {}) {
   // NB-141, NB-142: the environments of tox, read together so that a renamed one is followed.
   const envs = names.filter(isEnvSection);
   const pick = (value) => Object.fromEntries(Object.entries(value).filter(([name]) => isEnvSection(name)));
-  const tox = envs.length === 0 ? [] : toxSections(pick(before), pick(after), context.renames ?? NO_RENAMES);
+  // NB-320: else the environments read as what each runs, moved only with the supported versions.
+  const tox = envs.length === 0 ? [] : toxSections(pick(before), pick(after), context.renames ?? NO_RENAMES) ?? toxVersionMove(context.texts?.before, context.texts?.after, context.floor);
   return joinNotes([tox, ...names.filter((name) => !isEnvSection(name)).map((name) => {
     const found = iniTool(name);
     if (found === null) return null;
@@ -696,6 +706,15 @@ function flake8Section(name, was, now, context = {}) {
     notes = found.notes.map((note) => `[${name}] ${note}`);
     const strip = (value) => Object.fromEntries(Object.entries(value).filter(([key]) => !SELECTION_KEYS.includes(key)));
     [left, right] = [strip(was), strip(now)];
+  }
+  // NB-328: the line limit read by no code enforced on either side (E501, and B950 of bugbear, which runs
+  // only where a selector names it) decides nothing.
+  const limit = ['max-line-length', 'max_line_length'].find((key) => !deepEqual(left[key], right[key]));
+  const optedIn = (table) => ['select', 'extend-select'].some((key) => String(table[key] ?? '').split(/[\s,]+/).some((code) => code !== '' && 'B950'.startsWith(code.toUpperCase())));
+  if (limit !== undefined && !mayEnforce('flake8', was, 'E501') && !mayEnforce('flake8', now, 'E501') && !optedIn(was) && !optedIn(now)) {
+    notes = [...notes, `[${name}] ${limit} ${shown(left[limit])} → ${shown(right[limit])}, with E501 and B950 enforced on neither side`];
+    const strip = (value) => Object.fromEntries(Object.entries(value).filter(([key]) => key !== limit));
+    [left, right] = [strip(left), strip(right)];
   }
   const rest = compareScope(`[${name}] `, TOOLS.flake8, left, right, { floor: context.floor ?? null });
   return rest === null ? null : [...notes, ...rest];
@@ -812,7 +831,7 @@ export function stricterNotes(path, before, after, sections = null, context = {}
   const own = { before: floorOf(before), after: floorOf(after) };
   const floor = own.after === null && typeof context?.projectFloor === 'function' ? context.projectFloor() ?? own : own;
   try {
-    const notes = reader.compare(reader.read(part(before)), reader.read(part(after)), { ...(context ?? {}), renames: context?.renames ?? NO_RENAMES, floor }, path);
+    const notes = reader.compare(reader.read(part(before)), reader.read(part(after)), { ...(context ?? {}), renames: context?.renames ?? NO_RENAMES, floor, texts: { before, after } }, path);
     return notes === null || notes.length === 0 ? null : notes;
   } catch {
     return null;

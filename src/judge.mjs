@@ -32,7 +32,7 @@ import { loadBaseDeviations, loadWorkingDeviations } from './deviations.mjs';
 import { fail } from './errors.mjs';
 import { changedFields } from './fields.mjs';
 import { compileGlob, matchesAny } from './glob.mjs';
-import { changedSince, isAncestorOfHead, isShallow, listAt, listTrackedEntries, resolveCommit, showAt, trackedPaths } from './git.mjs';
+import { changedSince, isAncestorOfHead, isShallow, listAt, listTrackedEntries, mentionedAt, resolveCommit, showAt, trackedPaths } from './git.mjs';
 import { gitlinkAt, goneKeys, hasFileKeys, lineMoves } from './moved.mjs';
 import { testMoves } from './testmoves.mjs';
 import { underRoot } from './paths.mjs';
@@ -462,7 +462,8 @@ function stricterOf(root, base, { path, bytes }, baseRead, sections, renames = (
   }
   const why = [];
   const context = { ...baseRead(), renames: renames(), why, projectFloor: () => projectFloor(root, base), goFloor: () => runtimeFloor(root, base, 'go').after,
-    packageVersions: () => packageVersions(root, base, path), raised: (names) => raisedSince(root, base, names), movedTools: movedOnce };
+    packageVersions: () => packageVersions(root, base, path), raised: (names) => raisedSince(root, base, names), movedTools: movedOnce,
+    namedAtBase: (word) => mentionedAt(root, base.commit, word) };
   const stricter = stricterNotes(path, before, after, sections, context);
   // NB-270: rules turned off where the change raises the linter that owns them, for the approver to confirm.
   const claims = stricter === null ? ignoresClaim(path, before, after, sections, context) : null;
