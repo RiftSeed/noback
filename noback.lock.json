@@ -879,6 +879,7 @@
       "NB-255 init: a coverage pragma on an import inside an if TYPE_CHECKING block is not counted; one on the if, after the block or in an else is",
       "NB-256 check: a coverage pragma on an except ImportError clause, or on the if that tests the name it set to None, waits for the owner with no record; elsewhere in the branch it takes a record",
       "NB-257 check: a skip chosen by what the runtime provides waits for the owner with no record; a skip with no condition, or on another condition, takes a record",
+      "NB-257 starter: the narrow skips of skipped-tests and the attributes of skipped-tests are measured in linear time on long prose",
       "NB-258 check: a @ts-ignore with an error code or a reason waits for the owner with no record; a bare one takes a record",
       "NB-259 init: a test is read with its chain of modifiers; serial, cb, concurrent, sequential, retries, each and for count as tests, and hooks do not",
       "NB-26 json: an error prints nothing on stdout and exits 2",
