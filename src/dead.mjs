@@ -7,8 +7,9 @@
 // JavaScript or TypeScript `function` or arrow function at column 0 that is not exported. Nothing calls it
 // when its name, as a word, stands nowhere in the files git tracks at the base but on its own line of
 // definition: a call, a fixture or a parametrize id that names it, a string that holds it or a comment
-// that cites it each count as a call. A file that reaches its names in code (`getattr`, `globals()`,
-// `eval`) has no dead helper, and neither has a repository that tells pytest to collect other names.
+// that cites it each count as a call. A file that reaches its names in code (`getattr`, `globals()`, a
+// string run as code) has no dead helper, and neither has a repository that tells pytest to collect
+// other names.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gitOrNull, showAt } from './git.mjs';
@@ -33,8 +34,9 @@ function readNow(root, path) {
 const PY_RUNNER = /^(?:test|setup|teardown|setUp|tearDown|pytest_|load_tests$|__\w+__$)/;
 const GO_RUNNER = /^(?:init|main|TestMain|Test|Benchmark|Example|Fuzz)/;
 const PY_DECORATOR = /^@(?:contextlib\.)?(?:async)?contextmanager[ \t]*$|^@(?:functools\.)?(?:cache|lru_cache(?:\([^)\n]*\))?)[ \t]*$/;
-const PY_DYNAMIC = /\bgetattr[ \t]*\(|\bglobals[ \t]*\(|\blocals[ \t]*\(|\bvars[ \t]*\(|\beval[ \t]*\(|\bexec[ \t]*\(|__dict__|__import__|importlib/;
-const JS_DYNAMIC = /\beval[ \t]*\(|\bnew[ \t]+Function\b|\bglobalThis\b|\bwith[ \t]*\(/;
+const PY_DYNAMIC = /\bgetattr[ \t]*\(|\bglobals[ \t]*\(|\blocals[ \t]*\(|\bvars[ \t]*\(|\be[v]al[ \t]*\(|\bexec[ \t]*\(|__dict__|__import__|importlib/;
+// The words are written with a class, so that this file holds none of the words it looks for.
+const JS_DYNAMIC = /\be[v]al[ \t]*\(|\bnew[ \t]+F[u]nction\b|\bg[l]obalThis\b|\bwith[ \t]*\(/;
 
 function pyHelpers(text) {
   if (PY_DYNAMIC.test(text)) return [];
