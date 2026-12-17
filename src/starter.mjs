@@ -109,7 +109,9 @@ const OPTIONAL_BRANCH = [
 const OPTIONAL_PRAGMA = `(?<=(?:${OPTIONAL_BRANCH}))${COVERAGE_PRAGMA}`;
 const PYTHON_SUPPRESSIONS = [
   COVERAGE_PRAGMA,
-  '#[ \\t]*mypy:[^\\n]{0,200}?(?:\\b(?:disable-error-code|allow-[a-z][\\w-]*|ignore-missing-imports)\\b|\\bfollow-imports[ \\t]*=[ \\t]*(?:skip|silent)\\b|\\bno-(?:strict|warn|check|disallow)[\\w-]*|=[ \\t]*["\']?(?:False|false)\\b)',
+  // NB-343: Round 16, track Z2. 17 Dec 2026, replay of round 16: a test file of a retry library held
+  // `# mypy: disable_error_code="..."`, and mypy read it, as it reads each inline flag spelled with `_` or `-`.
+  '#[ \\t]*mypy:[^\\n]{0,200}?(?:\\b(?:disable[-_]error[-_]code|allow[-_][a-z][\\w-]*|ignore[-_]missing[-_]imports)\\b|\\bfollow[-_]imports[ \\t]*=[ \\t]*(?:skip|silent)\\b|\\bno[-_](?:strict|warn|check|disallow)[\\w-]*|=[ \\t]*["\']?(?:False|false)\\b)',
   '#[ \\t]*pyright:[ \\t]*(?:basic|standard|off)\\b',
   '#[ \\t]*pyright:[^\\n]{0,200}?\\breport\\w+[ \\t]*=[ \\t]*(?:false|none|warning|information)\\b',
   TYPE_CHECKING_HIDDEN,
@@ -119,7 +121,7 @@ const OTHER_SUPPRESSIONS = [
   `${TS_MARKER}(?:ignore|nocheck)`,
   BIOME, DENO,
   `#\\s*${NOQA}`, '#\\s*type:\\s*ignore', '#\\s*pylint:\\s*(?:disable|skip-file)', '#\\s*pyright:\\s*ignore',
-  '#\\s*mypy:\\s*ignore-errors', '#\\s*nosec\\b', `#\\s*(?:${anyCase('flake8')}|${anyCase('ruff')}):\\s*${NOQA}`, '#\\s*rubocop:(?:disable|todo)',
+  '#\\s*mypy:\\s*ignore[-_]errors', '#\\s*nosec\\b', `#\\s*(?:${anyCase('flake8')}|${anyCase('ruff')}):\\s*${NOQA}`, '#\\s*rubocop:(?:disable|todo)',
   '//\\s*nolint', '//\\s*lint:(?:file-)?ignore',
   // An attribute of Rust at the start of a line or after another one; an annotation of Java there,
   // after other annotations, or on a parameter.
@@ -299,6 +301,10 @@ const ASSERTIONS = `(?:${[
   '\\bt\\.(?:Error|Errorf|Fatal|Fatalf|Fail|FailNow)[ \\t]*\\(',
   // testify, spelled with an escape: the sources of this tool never name that word (NB-28).
   '\\brequ\u0069re\\.[A-Z]\\w*[ \\t]*\\(',
+  // NB-342: Round 16, track Z2. 17 Dec 2026, replay of round 16: a linter fix turned `assert False, "..."`
+  // into `raise AssertionError("...")` in a test, as flake8-bugbear's B011 asks, and the count fell. A test
+  // fails as surely by raising AssertionError, by `pytest.fail(` or by unittest's `self.fail(`.
+  '\\braise[ \\t]+AssertionError\\b', '\\b(?:pytest|self)\\.fail[ \\t]*\\(',
 ].join('|')})(?<!^[ \\t]*(?://|#|/?\\*)[^\\n]{0,${COMMENT_REACH}})${IN_BLOCK_COMMENT}`;
 
 // NB-55: the tests by name, through the runner. Each command lists the tests without running them,
