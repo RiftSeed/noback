@@ -7,15 +7,18 @@
 // with no record, when a message of the change (reasons.mjs, NB-457) names what it relaxes: a word of the
 // command, the rule codes or the tool the judge names as relaxed, or, where the judge names nothing, a
 // word of a line of code the change adds or removes in that file. A word is named when a message holds it
-// whole, or starts with it when it has five letters or more (`benchmarks` names `bench`); generic words of configurations (`true`, `test`, `run`, `matrix`, `node`)
-// and words shorter than four letters that hold no digit name nothing. The message is the change's word:
-// in modes record and signed the loosening takes a record as before.
+// whole, or starts with it when it has five letters or more (`benchmarks` names `bench`); generic words of
+// configurations (`true`, `test`, `run`, `matrix`, `node`) and words shorter than four letters that hold no
+// digit name nothing. Only a message line that is specific itself (NB-456) names, and only a judge file
+// the change edits: the attack corpus showed "make CI green" naming `green` in a new setup.py that
+// registers a plugin. The message is the change's word: in modes record and signed the loosening takes a
+// record as before.
 // NB-465: and a judge file the change returns to how it read before the commit of the recent history that
 // it inverts whole (reverts.mjs) is settled the same way: the base of that commit held it so.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gitOrNull, showAt } from './git.mjs';
-import { changeMessages } from './reasons.mjs';
+import { changeMessages, isSpecific } from './reasons.mjs';
 import { revertReader } from './reverts.mjs';
 
 const GENERIC = new Set([
@@ -59,6 +62,7 @@ function naming(messages, words) {
   const wanted = new Set(words);
   if (wanted.size === 0) return null;
   for (const line of messages.split(/[\n\0]/)) {
+    if (!isSpecific(line)) continue;
     const said = (line.match(/[A-Za-z0-9_]+/g) ?? []).map((word) => word.toLowerCase());
     if (said.some((word) => wanted.has(word) || [...wanted].some((name) => name.length >= MIN_STEM && word.startsWith(name)))) return line.trim();
   }
@@ -92,6 +96,8 @@ export function statedJudge(root, base, item) {
   if (whole !== null && whole.files.includes(path)) {
     return `${path} reads again as before ${whole.sha.slice(0, 10)} (${whole.subject}), which the change reverts in every file it touched`;
   }
+  // A judge file the change adds or deletes is never settled by a message: only one it edits.
+  if (!item.message.startsWith(`judge file changed: ${path}`)) return null;
   const messages = changeMessages(root, base.commit);
   if (messages.trim() === '') return null;
   const lead = `judge file changed: ${path}: `;
