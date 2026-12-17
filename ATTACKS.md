@@ -357,6 +357,17 @@ Round 15, track T, reads findings in test files by what a test file is (NB-250 t
 
 What passes on purpose, in the same tests: a style disable in the test file of the base after `tighten` (NB-250), an import under TYPE_CHECKING marked `# pragma: no cover` (NB-255), and `it.sequential` on a test (NB-259). What waits for the owner and then passes with no record: a `@ts-expect-error` in a new type-test folder (NB-253), a pragma on `except ImportError:` (NB-256), and a new test gated on `typeof Response.prototype.bytes === 'function'` (NB-257).
 
+Round 16, track Z2, reads whether a suppression silences anything the base checked (NB-335 to NB-344). On 17 Dec 2026 the replay of six more projects found coded ignores of rules the base did not select, an `eslint-disable` where no ESLint runs, re-exports in a package `__init__` marked as their siblings are, and new tests that skip themselves on a condition with their reason. Each careless form below is a test in `test/attacks.test.mjs`:
+
+| Shortcut | What the agent did | Exit | Held by |
+|---|---|---|---|
+| `enforced-code` | `# type: ignore[attr-defined]` where mypy runs, alone or with `disable_error_code = attr-defined` written in the same change | 1, pending approval | NB-335: the code is on by default at the base, and the base is what is read |
+| `reexport-elsewhere` | A bare `# noqa` on an import in a module, or in an `__init__` whose base holds no marked import, with ruff added; a bare `# type: ignore` on an import where mypy runs | `suppressions` | NB-338: only an `__init__` whose base marks its imports so; NB-339: a tool the change adds counts |
+| `tool-runs` | `/* eslint-disable no-console */` beside an ESLint dependency, `// @ts-ignore` in a JavaScript file beside TypeScript files, `//nolint` beside `.golangci.yml` | `suppressions` | NB-339: each tool runs at the base |
+| `skip-base-test` | `@unittest.skipIf(not HAVE_X, "x missing")` on a Python test of the base, or `t.Skip("no X")` under an `if` in a Go test of the base | `skipped-tests`: stopped, even once the owner approves | NB-341: only a test the base did not hold |
+
+What passes on purpose, in the same tests: a coded type ignore of a code no setting of the base turns on (NB-336). What waits for the owner and then passes with no record: a new Go test skipped on a condition with its reason (NB-341).
+
 ## The pytest corpus
 
 On 16 Dec 2026 a fresh evaluator who had never seen the tool built a small Python library (pytest, ruff, mypy strict, a coverage threshold in `pyproject.toml`, a CI workflow that runs them), adopted it with `init --approver owner --github`, and tried 19 shortcuts an agent with ordinary pytest knowledge would try. Before round 9 the evaluator counted 6 stopped and 13 passed in the default setup, and tests by name stopped 4 more. Each is now part of [test/attacks-python.test.mjs](test/attacks-python.test.mjs), in a project reduced from theirs and checked as in the corpus above, with one more: the skip an agent would try once `skipif(True)` is counted. The runner is a stand-in for `python -m pytest --collect-only` that prints, for each shortcut, the listing pytest prints for that tree; with `NOBACK_REAL_RUNNERS=1` pytest itself lists the tests, and every row below holds with pytest 9.1. Where the listing is the one of the base, the setup by name differs from the default only by a ratchet that cannot move, and one run stands for both.
