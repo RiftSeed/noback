@@ -21,8 +21,10 @@ test('NB-171 checkers: the checkers whose version a change raises, from pre-comm
 });
 
 const SOURCE = 'def gi(wrap):\n    co = wrap.gi_code\n    return co\n\n\ndef other(value):\n    return value.name\n';
+// Round 16, track Z2: a suppression of a tool the repository does not run is not counted (NB-339), so the
+// project runs pyright beside the hooks, and "another checker" is one that runs.
 const PROJECT = {
-  'pyproject.toml': '[project]\nname = "shop"\nrequires-python = ">=3.10"\n',
+  'pyproject.toml': '[project]\nname = "shop"\nrequires-python = ">=3.10"\n\n[dependency-groups]\ndev = ["pyright"]\n',
   'src/shop/calls.py': SOURCE,
   'tests/test_calls.py': 'from shop.calls import other\n\n\ndef test_other():\n    assert other(type("V", (), {"name": "n"})) == "n"\n',
   '.pre-commit-config.yaml': PRECOMMIT('v0.9.4', 'v1.14.1'),

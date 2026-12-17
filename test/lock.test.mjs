@@ -92,7 +92,9 @@ test('NB-14 init: writes a starter config with three match ratchets and locks th
 });
 
 test('NB-14 init: the starter stops a removed test, a test switched off and a silenced warning', () => {
-  const repo = makeRepo({ 'src/a.js': 'export const a = 1;\n', 'test/a.test.js': 'test("one", () => {});\ntest("two", () => {});\n' });
+  // Round 16, track Z2: the project checks its JavaScript with TypeScript, since a suppression of a tool it
+  // does not run is not counted (NB-339).
+  const repo = makeRepo({ 'src/a.js': 'export const a = 1;\n', 'test/a.test.js': 'test("one", () => {});\ntest("two", () => {});\n', 'tsconfig.json': '{ "compilerOptions": { "checkJs": true } }\n' });
   assert.equal(cli(repo, ['init']).status, 0);
   commitAll(repo, 'adopt');
   const changes = {

@@ -73,7 +73,8 @@ test('replay classify: a repository that already uses Noback is refused before a
 
 // NB-74: a narrow suppression asks for the approval of the pull request and for no record.
 test('replay classify: a narrow suppression is a stop that asks for an approval and no record', () => {
-  const repo = makeRepo({ 'src/a.py': 'x = 1\n', 'tests/test_a.py': 'def test_a():\n    assert 1\n' });
+  // Round 16, track Z2: the project runs mypy, since a suppression of a tool it does not run is not counted (NB-339).
+  const repo = makeRepo({ 'requirements-dev.txt': 'mypy\n', 'src/a.py': 'x = 1\n', 'tests/test_a.py': 'def test_a():\n    assert 1\n' });
   write(repo, 'src/a.py', 'x = 1  # type: ignore[assignment]\n');
   commitAll(repo, 'a coded ignore');
   write(repo, 'src/a.py', 'x = 1  # type: ignore[assignment]\ny = 2\n');
