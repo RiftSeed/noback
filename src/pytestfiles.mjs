@@ -48,3 +48,15 @@ export function pythonFilesOf(readText) {
   }
   return null;
 }
+
+// NB-452: the options of pytest as it finds them at the root, from the first file of SOURCES that keeps them,
+// or null. `readText(path)` gives the text of a file at the root, or null.
+export function pytestOptionsOf(readText) {
+  for (const [path, section] of SOURCES) {
+    const text = readText(path);
+    if (text === null) continue;
+    const options = section(text);
+    if (options !== null) return options;
+  }
+  return null;
+}

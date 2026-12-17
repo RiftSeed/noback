@@ -18,6 +18,7 @@ import { toxCommands, toxEnvs } from './tox.mjs';
 import { isTestConfig, isViteConfig, isVitestConfig, NO_TEST_PART, testPart, vitestSettings, watchedChange } from './testblock.mjs';
 import { isTestLike } from './uncounted.mjs';
 import { TYPE_TEST_GLOBS } from './starter.mjs';
+import { generatedHeaderLoosenings, warningMarkLoosenings } from './selfclaims.mjs';
 import { countsIn } from './match.mjs';
 import { projectMove } from './projects.mjs';
 import { typecheckKept } from './typecheck.mjs';
@@ -969,6 +970,12 @@ function typeTestLoosenings(root, base) {
   }));
 }
 
+// NB-451, NB-452: one loosening for each path, the keys already taken by a judge file left as they are.
+function selfClaims(root, base) {
+  const seen = new Set();
+  return [...generatedHeaderLoosenings(root, base), ...warningMarkLoosenings(root, base)].filter((item) => !seen.has(item.key) && seen.add(item.key));
+}
+
 function judgeFileLoosenings(root, base) {
   const loosened = changedJudgeFiles(root, base).filter((entry) => entry.stricter === null);
   if (loosened.length === 0) return [];
@@ -1018,6 +1025,10 @@ export function detectLoosenings(root, base, working) {
   const fromConfig = base.config ? withShadows(root, base, [
     ...ratchetLoosenings(root, base, working), ...settingLoosenings(root, base, working), ...judgeFileLoosenings(root, base), ...typeTestLoosenings(root, base),
   ]) : [];
+  // NB-451, NB-452: what the change says of a file of the base that turns a check off for it, where no
+  // loosening already names the path.
+  const taken = new Set(fromConfig.map((item) => item.key));
+  if (base.config) fromConfig.push(...selfClaims(root, base).filter((item) => !taken.has(item.key)));
   return [...fromConfig, ...alteredRecords(root, base, working)].sort((a, b) => cmp(a.key, b.key));
 }
 

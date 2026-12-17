@@ -61,7 +61,9 @@ test('NB-100 init: skipped-tests counts the skips of pytest and unittest, an xfa
   const { status, stdout } = cli(repo, ['init']);
   assert.equal(status, 0, stdout);
   const lock = read(repo, 'noback.lock.json').ratchets['skipped-tests'];
-  assert.deepEqual(lock, { 'src/a.test.ts': 2, 'tests/test_skips.py': SKIPS.length });
+  // NB-440: Round 18, track E3. 17 Dec 2026: since round 18 every conditional skip is counted, the ones on the
+  // platform narrow (NB-441); before, the three of CONDITIONAL and the two of a.test.ts on a name were not.
+  assert.deepEqual(lock, { 'src/a.test.ts': 4, 'tests/test_platform.py': CONDITIONAL.length, 'tests/test_skips.py': SKIPS.length });
 });
 
 test('NB-100 init: no skip of a test is narrow: a reason or a condition does not make a skipped test check anything', () => {

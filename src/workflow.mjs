@@ -1128,6 +1128,17 @@ export function tagsFlags(run) {
   return out;
 }
 
+// NB-449: each `go test` of a run, with the tags it passes (as tagsFlags reads them, matrix reads kept) and
+// whether it passes `-race`.
+const RACE_FLAG = /(?:^|\s)--?race(?:=true)?(?=\s|$)/;
+const GO_TEST_ONLY = /(?<![\w./-])go[ \t]+test(?![\w.-])/;
+export function goTestFlags(run) {
+  return String(run).split(/\n|&&|\|\||;/).filter((candidate) => GO_TEST_ONLY.test(candidate)).map((line) => ({
+    values: [...line.matchAll(TAGS_FLAG)].map((found) => found[1] ?? found[2] ?? found[3]).map((value) => ({ value, axes: [...value.matchAll(MATRIX_READ)].map((read) => read[1]) })),
+    race: RACE_FLAG.test(line),
+  }));
+}
+
 const tagAxes = (job) => new Set((job.steps ?? []).filter((step) => typeof step.run === 'string' && step.command !== null).flatMap((step) => tagsFlags(step.run).flatMap(({ axes }) => axes)));
 const tagWords = (value) => value.split(/[,\s]+/).filter(Boolean);
 

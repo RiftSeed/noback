@@ -111,7 +111,10 @@ test('NB-236 starter: a bare return followed by a statement at its indentation c
 });
 
 test('NB-236 starter: a return under a condition, a return of a value, the last statement, and the empty generator idiom are not counted', () => {
-  assert.equal(focused(lines('def test_a():', '    if skip_here:', '        return', '    assert a()')), 0);
+  // NB-444: Round 18, track E3. 17 Dec 2026: an early return under a condition, before the assertions, is
+  // counted since round 18 (narrow), as a check made unreachable; NB-236 itself still leaves it out.
+  assert.equal(focused(lines('def test_a():', '    if skip_here:', '        return', '    assert a()')), 1);
+  assert.equal(focused(lines('def test_a():', '    if skip_here:', '        return')), 0);
   assert.equal(focused(lines('def helper():', '    return compute()', '', '', 'def test_b():', '    assert helper()')), 0);
   assert.equal(focused(lines('def fixture_gen():', '    return', '    yield')), 0);
   assert.equal(focused(lines('function f(a) {', '  if (a) {', '    return;', '  }', '  g();', '}')), 0);

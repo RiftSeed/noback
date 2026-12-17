@@ -254,7 +254,9 @@ test('NB-259 init: a test is read with its chain of modifiers; serial, cb, concu
 test('NB-260 init: a skip, a todo, a failing mark or a constant condition counts in skipped-tests wherever it stands in the chain, and only in focused-tests', () => {
   const skipped = ["test.serial.skip('a', t => {})", "test.serial.failing('a', t => {})", "it.concurrent.skip('a', () => {})", "describe.todo('a')", "test.todo('a')", "context.skip('a', () => {})", "suite.skip('a', () => {})", "specify.skip('a', () => {})", "test.if(false)('a', () => {})", "test.todoIf(true)('a', () => {})", "test.describe.serial.skip('a', () => {})"];
   for (const text of skipped) assert.equal(counted('skipped-tests', text), 1, text);
-  for (const text of ["config.context.skip(1)", "test.skipIf(isWindows)('a', () => {})", "test.if(hasBytes)('a', () => {})", "test.serial('a', t => {})"]) assert.equal(counted('skipped-tests', text), 0, text);
+  for (const text of ["config.context.skip(1)", "test.serial('a', t => {})"]) assert.equal(counted('skipped-tests', text), 0, text);
+  // NB-440: Round 18, track E3. 17 Dec 2026: a condition on a name is counted since round 18, as any condition is.
+  for (const text of ["test.skipIf(isWindows)('a', () => {})", "test.if(hasBytes)('a', () => {})"]) assert.equal(counted('skipped-tests', text), 1, text);
   for (const text of ["test.serial.only('a', t => {})", "specify.only('a', () => {})"]) assert.equal(counted('focused-tests', text), 1, text);
   const repo = adopted(LIBRARY);
   assert.equal(changed(repo, { 'test/main.ts': LIBRARY['test/main.ts'].replace("test('get'", "test.serial.skip('get'") }, { approver: 'owner' }).status, 1);

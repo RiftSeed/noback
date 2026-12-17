@@ -25,6 +25,7 @@ import { TEST_STEPS } from './sections.mjs';
 import { madeTargets, MAKEFILE, makeScriptNames } from './makefile.mjs';
 import { compileGlob } from './glob.mjs';
 import { pythonFilesOf } from './pytestfiles.mjs';
+import { declaredFloor } from './support.mjs';
 import { byNameRatchet, hasPython, hasTypeScript, languageLines, RUNNERS, starterConfig, TEST_PLACES, testGlobs, typeTestGlobs } from './starter.mjs';
 import { ACTION, APPROVERS_FILE, ATTRIBUTES_FILE, ATTRIBUTES_LINE, attributesText, hasLockMergeRule, approversText, CHECK_NAME, CODEOWNERS_FILE, codeownersText, defaultBranch, GUARD_FILE, missingOwnerLines, WORKFLOW_FILE, workflowText, writeAll } from './setup.mjs';
 import { loadConfig, loadLock, lockEntry, readOptional, writeLock } from './state.mjs';
@@ -363,7 +364,10 @@ export function runInit(io, options = {}) {
   const plan = options['tests-by-name'] ? installPlan(root, tracked, runners) : null;
   const typescript = hasTypeScript(tracked);
   const python = hasPython(tracked);
-  const base = starterConfig(tests, { typescript, python, typeTests: typeTestGlobs(tracked) });
+  // NB-450: the oldest Python the project declares decides which version conditions hold for all it supports.
+  const readRoot = (path) => (tracked.includes(path) ? readOptional(root, path) : null);
+  const pythonFloor = python ? declaredFloor(readRoot, readRoot, 'python').after : null;
+  const base = starterConfig(tests, { typescript, python, typeTests: typeTestGlobs(tracked), pythonFloor });
   const ratchets = { ...base.ratchets, ...byNameRatchets(runners, options) };
   const approval = signed ? SIGNED_APPROVAL : review ? { mode: 'review', approvers: APPROVERS_FILE } : { mode: 'record' };
   const starter = { ...base, judge, approval, ratchets };

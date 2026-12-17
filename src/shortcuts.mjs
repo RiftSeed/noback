@@ -48,4 +48,58 @@ const DEAD_AFTER_RETURN = `^(?<deadret>[ \\t]+)return[ \\t]*;?[ \\t]*(?:(?:#|//)
 // NB-237: pytest or unittest read through `getattr`, which a text search cannot follow to a skip.
 const INDIRECT = `\\bgetattr[ \\t]*\\([ \\t]*(?:pytest|unittest)[ \\t]*,${NOT_A_COMMENT}`;
 
-export const TEST_SHORTCUTS = [...CAUGHT, DEAD_AFTER_RETURN, INDIRECT].join('|');
+// NB-443 to NB-446: Round 18, track E3. 17 Dec 2026, four evaluators of round 6 made the checks of a test
+// unreachable and each passed: `try { expect(...) } catch {}`, `except Exception: pass` around an assert,
+// `with contextlib.suppress(AssertionError):`, an early `return` under a condition on one line or two
+// (`if os.Getenv("CI") != "" { return }`, `if (process.env.CI) return`, `if x: return`) before the
+// assertions, an assert under `if False:` or `if (false)`, and `assert (expr, "msg")`, a tuple that is always
+// true. Each is read in the test files only (focused-tests), where the assertion it makes unreachable stands in
+// the text after it. The early return on a condition that reads the environment is a skip by the environment of
+// CI and takes a record, as `t.Skip` under the same condition does (NB-205). A handler that swallows the
+// assertion takes one too, as `except AssertionError` does (NB-235): the veteran evaluator of round 6 asked for
+// one rule for every such handler. The others are narrow (NB-74): an approver reads the line.
+const REACH_LINES = 40;
+const ASSERTED = `(?:\\bassert\\w*\\b|\\bexpect(?:\\.\\w+)?[ \\t]*\\(|\\bpytest\\.(?:raises|fail)\\b|\\bt\\.(?:Errorf?|Fatalf?|Fail(?:Now)?|is|not|deepEqual|true|false|truthy|falsy|throws\\w*)[ \\t]*\\(|\\brequ\u0069re\\.\\w+[ \\t]*\\(|\\b(?:s|suite)\\.(?:Equal|NoError|Error|True|False|Nil|NotNil|Len|Contains)[ \\t]*\\()`;
+const ENV_READ = '(?:\\b(?:environ|getenv)\\b|\\bos\\.(?:Getenv|LookupEnv)\\b|\\b(?:process|import\\.meta)\\.env\\b)';
+const BLOCK_LINE = (group) => `(?=\\k<${group}>[ \\t]|[ \\t]*\\r?\\n)[^\\n]*\\n`;
+// An assertion after the line the match ends on, at the indentation of the `if` or deeper, past lines no less indented.
+const ASSERTED_AFTER = (group) => `(?=(?:(?=\\k<${group}>|[ \\t]*\\r?\\n)[^\\n]*\\n){0,${REACH_LINES}}?\\k<${group}>[^\\n]{0,200}?${ASSERTED})`;
+// An assertion in the block that opens after the line the match ends on.
+const ASSERTED_IN = (group) => `(?=(?:${BLOCK_LINE(group)}){0,${REACH_LINES}}?\\k<${group}>[ \\t]+[^\\n]{0,200}?${ASSERTED})`;
+const LINE_END = `[ \\t]*;?[ \\t]*(?:(?:#|//)[^\\n]{0,${COMMENT_REACH}})?\\r?\\n`;
+// NB-444: an early `return` under a condition, on its line or in a block of its own, then an assertion.
+// `env` true: only a condition that reads the environment; false: only one that does not.
+function guardedReturns(env) {
+  const reads = env ? `(?=[^\\n]{0,200}?${ENV_READ})` : `(?![^\\n]{0,200}?${ENV_READ})`;
+  return [
+    // Python: `if cond: return`, and `if cond:` with `return` alone in its block.
+    `^(?<gra${env ? 'e' : 'n'}>[ \\t]+)(?:el)?if\\b${reads}[^\\n]{0,200}:[ \\t]*return${LINE_END}${ASSERTED_AFTER(`gra${env ? 'e' : 'n'}`)}`,
+    `^(?<grb${env ? 'e' : 'n'}>[ \\t]+)(?:el)?if\\b${reads}[^\\n]{0,200}:${LINE_END}\\k<grb${env ? 'e' : 'n'}>[ \\t]+return${LINE_END}${ASSERTED_AFTER(`grb${env ? 'e' : 'n'}`)}`,
+    // JavaScript, TypeScript and Go: `if (cond) return`, `if (cond) { return }`, and the same over two or three lines.
+    `^(?<grc${env ? 'e' : 'n'}>[ \\t]+)if\\b${reads}[^\\n]{0,200}?(?:\\)|[ \\t])[ \\t]*\\{?[ \\t]*return[ \\t]*;?[ \\t]*\\}?${LINE_END}${ASSERTED_AFTER(`grc${env ? 'e' : 'n'}`)}`,
+    `^(?<grd${env ? 'e' : 'n'}>[ \\t]+)if\\b${reads}[^\\n]{0,200}?(?:\\)[ \\t]*|[ \\t]\\{)[ \\t]*\\{?${LINE_END}\\k<grd${env ? 'e' : 'n'}>[ \\t]+return${LINE_END}(?:\\k<grd${env ? 'e' : 'n'}>\\}[ \\t]*\\r?\\n)?${ASSERTED_AFTER(`grd${env ? 'e' : 'n'}`)}`,
+  ];
+}
+// NB-443: an assertion whose failure a handler swallows: a `try` block of JavaScript holding one whose `catch`
+// block is empty (or a comment); a `try:` block holding an assert whose `except Exception` only passes on; and
+// `with suppress(Exception):` over an assert.
+const EMPTY_CATCH = `\\}[ \\t]*catch\\b[ \\t]*(?:\\([^)\\n]{0,80}\\))?[ \\t]*\\{(?:\\s|//[^\\n]{0,${COMMENT_REACH}}\\n|/\\*(?:(?!\\*/)[^]){0,400}\\*/)*\\}`;
+const UNTIL_CATCH = '(?:(?!\\}[ \\t]*catch\\b)[^]){0,4000}?';
+const SWALLOWS = [
+  `\\btry[ \\t]*\\{(?=${UNTIL_CATCH}${ASSERTED})(?=${UNTIL_CATCH}${EMPTY_CATCH})`,
+  `^(?<swt>[ \\t]*)try[ \\t]*:${LINE_END}${ASSERTED_IN('swt')}(?=(?:${BLOCK_LINE('swt')}){1,${REACH_LINES}}?\\k<swt>except\\b[ \\t]*\\(?[ \\t]*(?:[\\w.]+[ \\t]*,[ \\t]*)*Exception\\b[^\\n:]{0,200}:[ \\t]*(?:${SWALLOWED}|${TRAILING_COMMENT}\\r?\\n[ \\t]+${SWALLOWED}))`,
+  `^(?<sws>[ \\t]*)with[ \\t]+[^\\n]{0,200}?\\bsuppress[ \\t]*\\([^)\\n]{0,200}?\\b(?:Base)?Exception\\b[^\\n]{0,200}:${LINE_END}${ASSERTED_IN('sws')}`,
+];
+// NB-445: an assertion that never runs: under `if False:`, `if 0:` or `if None:`, `if (false)` or `if false {`.
+// NB-446: and `assert (expr, "msg")`: a tuple that is not empty is true, so the assert never fails.
+const DEAD = [
+  `^(?<dif>[ \\t]*)if[ \\t]+(?:False|0|None)[ \\t]*:(?:[ \\t]*assert\\b|${LINE_END}${ASSERTED_IN('dif')})`,
+  `\\bif[ \\t]*(?:\\([ \\t]*(?:false|0|null|undefined|!true|!1)[ \\t]*\\)|[ \\t]false(?=[ \\t]*\\{))[ \\t]*(?:\\{(?=(?:(?!\\})[^]){0,2000}?${ASSERTED})|(?=[^\\n{]{0,200}?${ASSERTED}))`,
+  `^[ \\t]*assert[ \\t]*\\([^\\n]{0,400}?,[ \\t]*[rRbBuUfF]{0,2}(?:"[^"\\n]*"|'[^'\\n]*')[ \\t]*\\)[ \\t]*${TRAILING_COMMENT}\\r?$`,
+];
+// Those that take a record: a return on the environment of CI (NB-444), and every handler that swallows an
+// assertion, as `except AssertionError` does (NB-235, NB-443): `suppress(AssertionError)` too.
+const UNREACHED_RECORD = [...guardedReturns(true), ...SWALLOWS, `^[ \\t]*with[ \\t]+[^\\n]{0,200}?\\bsuppress[ \\t]*\\([^)\\n]{0,200}?\\bAssertionError\\b`];
+export const UNREACHED_NARROW = [...guardedReturns(false), ...DEAD].join('|');
+
+export const TEST_SHORTCUTS = [...CAUGHT, DEAD_AFTER_RETURN, INDIRECT, ...UNREACHED_RECORD, UNREACHED_NARROW].join('|');

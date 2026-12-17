@@ -95,7 +95,14 @@ export function failingTitle(text, number) {
 // string, alone in the block of an `if` or on its line; a Go `t.Skip` or `t.Skipf` with a string, alone in
 // the block of an `if`. The titles are the function, or the class and each test method in it, or the Go
 // test function around the skip; the caller reads each at the base.
-const PY_CONDITIONAL = /^[ \t]*@unittest\.skip(?:If|Unless)[ \t]*\(/;
+// NB-442: Round 18, track E3. 17 Dec 2026: since pytest's `mark.skipif(` is counted (NB-440), a new test it
+// skips on a condition, with `reason=` written, is the same claim as `@unittest.skipIf(`. A condition that is a
+// constant expression (`1 == 1`, `bool(1)`: no name in it but `True`, `False`, `None`, `not`, `and`, `or`,
+// `bool` or `int`), or a version of Python that every supported version passes (NB-450), skips the test
+// wherever it runs: no claim, a record as before.
+const PY_CONDITIONAL = /^[ \t]*@(?:unittest\.skip(?:If|Unless)|(?:\w+\.)*mark\.skipif)[ \t]*\(/;
+const CONSTANT_WORDS = /\b(?:True|False|None|not|and|or|is|bool|int)\b/g;
+const isConstantExpression = (condition) => !/[A-Za-z_]/.test(condition.replace(/(?:'[^'\n]*'|"[^"\n]*")/g, '0').replace(CONSTANT_WORDS, ''));
 const PY_CALL_SKIP = /(?:\bpytest\.skip|\bself\.skipTest|\braise[ \t]+(?:[\w.]+\.)?SkipTest)[ \t]*\(/;
 const GO_CALL_SKIP = /\bt\.Skipf?[ \t]*\(/;
 const CONSTANT = /^(?:not[ \t]+)?(?:True|False|None|\d+|true|false|!?(?:true|false))$/;
@@ -200,7 +207,7 @@ function around(lines, index, language) {
 
 // The titles of the test that the skip on line `number` (counted from 1) of `text` skips on a condition with a
 // reason, or null when it is no such skip.
-export function conditionalTitles(text, number) {
+export function conditionalTitles(text, number, always = null) {
   const lines = text.split('\n');
   const line = lines[number - 1];
   if (line === undefined) return null;
@@ -208,7 +215,8 @@ export function conditionalTitles(text, number) {
   const decorator = PY_CONDITIONAL.exec(line);
   if (decorator !== null) {
     const args = argsAt(text, start + decorator[0].length - 1);
-    if (args === null || args.length !== 2 || CONSTANT.test(args[0]) || !PY_STRING.test(args[1])) return null;
+    if (args === null || args.length !== 2 || CONSTANT.test(args[0]) || isConstantExpression(args[0]) || !PY_STRING.test(args[1])) return null;
+    if (always !== null && new RegExp(`^(?:${always})$`).test(args[0].trim())) return null;
     return decorated(lines, number - 1);
   }
   const language = GO_CALL_SKIP.test(line) && !PY_CALL_SKIP.test(line) ? 'go' : PY_CALL_SKIP.test(line) ? 'python' : null;
