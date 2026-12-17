@@ -227,3 +227,46 @@ test('NB-221 action: list-tests true runs noback list-tests into the file of lis
   assert.match(action, /args\+=\(--listings "\$NB_LISTINGS"\)/);
   assert.match(action, /The input list-tests must be true or false/);
 });
+
+// Round 18, track E4. 17 Dec 2026, a new-user evaluator (nuovo3-r6): "the generated tests-listed job
+// has no build step", so a workspace whose tests import what `tsc -b` builds lists nothing. The job
+// runs the step the test script depends on when the root package.json shows it, and init says where
+// to add one when it does not.
+test('NB-469 init: the job of the listings runs the pretest script, else a build script that runs tsc -b, after the install; otherwise init says where to add the build', () => {
+  const js = { 'vitest.config.ts': 'export default {};\n', 'src/a.test.ts': "it('a', () => {});\n", 'package-lock.json': '{}\n' };
+  const cases = [
+    [{ scripts: { pretest: 'node scripts/gen.mjs', build: 'tsc -b', test: 'vitest run' } }, 'npm run pretest'],
+    [{ scripts: { build: 'tsc -b', test: 'vitest run' } }, 'npm run build'],
+    [{ scripts: { build: 'tsc --build tsconfig.build.json', test: 'vitest run' } }, 'npm run build'],
+    [{ scripts: { build: 'vite build', test: 'vitest run' } }, null],
+    [{ scripts: { test: 'vitest run' } }, null],
+  ];
+  for (const [manifest, build] of cases) {
+    const plan = planOf(makeRepo({ ...js, 'package.json': `${JSON.stringify(manifest)}\n` }));
+    assert.deepEqual(runs(plan.steps), ['npm ci --ignore-scripts', ...(build === null ? [] : [build])], JSON.stringify(manifest));
+    assert.equal(plan.build, build, JSON.stringify(manifest));
+  }
+  const { 'package-lock.json': _npm, ...bare } = js;
+  const pnpm = planOf(makeRepo({ ...bare, 'pnpm-lock.yaml': "lockfileVersion: '9.0'\n", 'package.json': '{ "scripts": { "build": "tsc -b" } }\n' }));
+  assert.deepEqual(runs(pnpm.steps), ['pnpm install --frozen-lockfile --ignore-scripts', 'pnpm run build']);
+  // A Python runner alone builds nothing of Node.
+  assert.equal(planOf(makeRepo({ 'tests/test_a.py': 'def test_a():\n    assert True\n', 'package.json': '{ "scripts": { "build": "tsc -b" } }\n' })).build, null);
+});
+
+test('NB-469 init: --tests-by-name --github names the build the job runs, or the place to add one', posixOnly, () => {
+  for (const [scripts, line] of [
+    [{ build: 'tsc -b' }, /^the job tests-listed runs "npm run build" after the install, since the build script of package\.json runs tsc -b$/m],
+    [{}, /^the job tests-listed builds nothing before it lists the tests: when they import built files, add the build step after the install in \.github\/workflows\/noback\.yml$/m],
+  ]) {
+    const repo = makeRepo({
+      'package.json': `${JSON.stringify({ scripts, devDependencies: { vitest: '^3.2.0' } })}\n`,
+      'package-lock.json': '{}\n',
+      'src/a.test.ts': 'test("adds", () => {\n  expect(1).toBe(1);\n});\n',
+    });
+    write(repo, 'node_modules/.bin/vitest', '#!/bin/sh\nprintf \'[{"name":"adds","file":"%s/src/a.test.ts"}]\\n\' "$PWD"\n');
+    chmodSync(join(repo, 'node_modules/.bin/vitest'), 0o755);
+    const { status, stdout, stderr } = cli(repo, ['init', '--github', '--tests-by-name']);
+    assert.equal(status, 0, stdout + stderr);
+    assert.match(stdout, line);
+  }
+});

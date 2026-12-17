@@ -38,6 +38,18 @@ function pnpmVersion(lockfile) {
   return major >= 9 ? 10 : major >= 6 ? 8 : 7;
 }
 
+// NB-469: Round 18, track E4. 17 Dec 2026, a new-user evaluator (nuovo3-r6): "the generated
+// tests-listed job has no build step", so the tests of a workspace that import what `tsc -b` builds
+// list nothing. The step the test script depends on, as the root package.json shows it: its pretest
+// script, else a build script that runs tsc -b (project references); else none, and init says where.
+const TSC_BUILD = /\btsc[ \t]+(?:-b|--build)\b/;
+function buildOf(root, runner) {
+  const scripts = manifestOf(root).scripts ?? {};
+  if (typeof scripts.pretest === 'string') return { run: `${runner} run pretest`, why: 'the pretest script of package.json' };
+  if (typeof scripts.build === 'string' && TSC_BUILD.test(scripts.build)) return { run: `${runner} run build`, why: 'the build script of package.json runs tsc -b' };
+  return null;
+}
+
 // NB-217: the package manager of the root, by its lockfile, then by the `packageManager` of package.json.
 function nodePlan(root, tracked) {
   const has = (path) => tracked.includes(path);
@@ -45,16 +57,16 @@ function nodePlan(root, tracked) {
   if (has('pnpm-lock.yaml') || (named === 'pnpm' && !has('package-lock.json'))) {
     const install = has('pnpm-lock.yaml') ? 'pnpm install --frozen-lockfile --ignore-scripts' : 'pnpm install --ignore-scripts';
     const setup = named === 'pnpm' ? { uses: PNPM_SETUP } : { uses: PNPM_SETUP, with: { version: pnpmVersion(readText(root, 'pnpm-lock.yaml')) } };
-    return { install, setup: [setup] };
+    return { install, setup: [setup], runner: 'pnpm' };
   }
-  if (has('bun.lock') || has('bun.lockb')) return { install: 'bun install --frozen-lockfile --ignore-scripts', setup: [{ uses: BUN_SETUP }] };
+  if (has('bun.lock') || has('bun.lockb')) return { install: 'bun install --frozen-lockfile --ignore-scripts', setup: [{ uses: BUN_SETUP }], runner: 'bun' };
   if (has('yarn.lock')) {
     // Yarn 2 and later (berry) write `__metadata` in their lockfile; corepack gives the version the project names.
     const berry = has('.yarnrc.yml') || /^__metadata:/m.test(readText(root, 'yarn.lock') ?? '');
-    return berry ? { install: 'yarn install --immutable --mode=skip-build', setup: [{ run: 'corepack enable' }] } : { install: 'yarn install --frozen-lockfile --ignore-scripts', setup: [] };
+    return berry ? { install: 'yarn install --immutable --mode=skip-build', setup: [{ run: 'corepack enable' }], runner: 'yarn' } : { install: 'yarn install --frozen-lockfile --ignore-scripts', setup: [], runner: 'yarn' };
   }
   const locked = has('package-lock.json') || has('npm-shrinkwrap.json');
-  return { install: locked ? 'npm ci --ignore-scripts' : 'npm install --ignore-scripts', setup: [] };
+  return { install: locked ? 'npm ci --ignore-scripts' : 'npm install --ignore-scripts', setup: [], runner: 'npm' };
 }
 
 // The arrays of a table of pyproject.toml (`[project.optional-dependencies]`, `[dependency-groups]`),
@@ -113,11 +125,16 @@ function pythonPlan(root, tracked) {
 export function installPlan(root, tracked, places) {
   const steps = [];
   const advice = {};
+  let build = null;
+  let built = null;
   const runners = places.map(({ runner }) => runner);
   if (runners.some((runner) => runner === 'vitest' || runner === 'jest')) {
-    const node = nodePlan(root, tracked);
-    steps.push(...node.setup, { run: node.install });
-    for (const runner of runners.filter((name) => name === 'vitest' || name === 'jest')) advice[runner] = node.install;
+    const plan = nodePlan(root, tracked);
+    const found = buildOf(root, plan.runner);
+    steps.push(...plan.setup, { run: plan.install }, ...(found === null ? [] : [{ run: found.run }]));
+    build = found?.run ?? null;
+    built = found === null ? 'nothing' : found.why;
+    for (const runner of runners.filter((name) => name === 'vitest' || name === 'jest')) advice[runner] = plan.install;
   }
   if (runners.includes('pytest')) {
     const python = pythonPlan(root, tracked);
@@ -132,5 +149,5 @@ export function installPlan(root, tracked, places) {
     advice.go = `${GO_SETUP.split('@')[0]} with go-version-file: ${file}`;
   }
   if (runners.includes('cargo')) advice.cargo = 'the Rust toolchain of the runner image';
-  return { steps, advice };
+  return { steps, advice, build, built };
 }

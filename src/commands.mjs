@@ -280,7 +280,16 @@ function byNameLines(places, options, plan) {
   return [...places.map(({ runner, dirs }) => {
     const where = dirs.length === 1 && dirs[0] === '.' ? '' : ` in ${listOf(dirs)}`;
     return `tests-${runner} runs "${RUNNERS[runner].run}"${where} on every check: that runs code of the change, so CI installs the dependencies first (${plan.advice[runner]}); a test moved or renamed with the same body passes, any other test that goes needs a record`;
-  }), ...(places.length > 0 ? [options.github ? LISTED_BY_WORKFLOW : LISTED_BY_HAND] : [])];
+  }), ...(places.length > 0 ? [options.github ? LISTED_BY_WORKFLOW : LISTED_BY_HAND] : []), ...buildLines(plan, options)];
+}
+
+// NB-469: the build the job of the listings runs before it lists, or where to add one.
+function buildLines(plan, options) {
+  if (plan.built === null) return [];
+  const job = options.github ? 'the job tests-listed' : 'the job that lists the tests';
+  if (plan.build !== null) return [`${job} runs "${plan.build}" after the install, since ${plan.built}`];
+  const where = options.github ? ` in ${WORKFLOW_FILE}` : '';
+  return [`${job} builds nothing before it lists the tests: when they import built files, add the build step after the install${where}`];
 }
 
 // NB-47: what the existing CODEOWNERS misses, in the words of a person who has to add it.
