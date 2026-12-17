@@ -14,7 +14,7 @@ import { checkValue, normalizeValue, worsening } from './values.mjs';
 import { deepEqual } from './util.mjs';
 import { lockEntry } from './state.mjs';
 import { globsOf, measureDetailed } from './measure.mjs';
-import { removalAsk, removalClaim, removalLines } from './removed.mjs';
+import { removalAsks, removalClaim, removalLines } from './removed.mjs';
 import { testMoves } from './testmoves.mjs';
 
 const EMPTY = Buffer.alloc(0);
@@ -161,7 +161,7 @@ function removalStep(root, base, working, name, def) {
   const keys = hasFileKeys(def) ? worse.map((entry) => entry.key) : null;
   const from = def.type === 'number' ? was : def.type === 'set' ? was : pick(was, keys);
   const to = def.type === 'number' ? now : def.type === 'set' ? now : pick(now, keys);
-  return { ratchet: name, why: def.why, from, to, lines: removalLines(claim), asks: [removalAsk(name, claim)] };
+  return { ratchet: name, why: def.why, from, to, lines: removalLines(claim), asks: removalAsks(name, claim) };
 }
 
 // The findings `keys` gained since `commit`, as lines a person can read.

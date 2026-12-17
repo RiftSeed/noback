@@ -13,7 +13,7 @@ import { globsOf, measureDetailed, measureRatchet } from './measure.mjs';
 import { goneKeys, hasFileKeys, lineMoves } from './moved.mjs';
 import { testMoves } from './testmoves.mjs';
 import { narrowTighten } from './narrow.mjs';
-import { removalClaim } from './removed.mjs';
+import { removalClaim, removalWhy } from './removed.mjs';
 import { brief, optOutLine, renderHuman } from './render.mjs';
 import { assertCleanStart, trackedState } from './tree.mjs';
 import { renderAnnotations, renderSummary } from './summary.mjs';
@@ -118,8 +118,7 @@ export function tightenOne(root, name, def, lockRaw, measured, since = headCommi
   // the lock, and the check then waits for the approval of the pull request, which settles it with no record.
   const removal = worse.length > 0 && review && def.better === 'higher' ? removalClaim(root, name, def, since, measured, lock, ratchets) : null;
   if (removal !== null) {
-    const symbols = removal.symbols.map((symbol) => `\`${esc(symbol.name)}\``).join(', ');
-    return { kept: measured, line: `lowered ${esc(name)}: ${brief(def.type, lock, true)} → ${brief(def.type, measured, true)}, the change removes ${symbols} with the tests that called ${removal.symbols.length === 1 ? 'it' : 'them'}: the approval of the pull request settles it, with no record`, worse: false };
+    return { kept: measured, line: `lowered ${esc(name)}: ${brief(def.type, lock, true)} → ${brief(def.type, measured, true)}, ${removalWhy(removal, esc)}: the approval of the pull request settles it, with no record`, worse: false };
   }
   if (worse.length > 0) {
     const hint = narrow === 'committed' ? '; a rise of narrow suppressions committed on this branch is read with noback tighten --base <the branch it left>' : '';
@@ -131,6 +130,11 @@ export function tightenOne(root, name, def, lockRaw, measured, since = headCommi
     return { kept: measured, line: `raised ${esc(name)}: ${brief(def.type, lock, true)} → ${brief(def.type, measured, true)}, as the change says of its own files: the approval of the pull request settles it, with no record`, worse: false };
   }
   const fileKeys = hasFileKeys(def);
+  // NB-358: a fall that findings lost from a helper nothing calls explain passes with a note.
+  const dead = def.better === 'higher' ? (lines?.excused ?? []) : [];
+  if (dead.length > 0) {
+    return { kept: measured, line: `lowered ${esc(name)}: ${brief(def.type, lock, fileKeys)} → ${brief(def.type, measured, fileKeys)}, ${dead.map((item) => `${esc(item.file)}: ${esc(item.reason)}`).join('; ')}`, worse: false };
+  }
   return { kept: measured, line: `tightened ${esc(name)}: ${brief(def.type, lock, fileKeys)} → ${brief(def.type, measured, fileKeys)}`, worse: false };
 }
 
