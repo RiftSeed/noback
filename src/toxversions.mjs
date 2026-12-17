@@ -10,7 +10,8 @@
 // compares the rest of its settings as NB-141 does); and every environment dropped is one of a Python
 // version: below the floor the change states or the base stated (`requires-python`, `python_requires`),
 // or one whose version another environment still runs and whose other factors stay, with the same
-// settings, on a version at least as new. The newest version of each flavour is not lowered.
+// settings, on a version at least as new. The newest version of each flavour is not lowered. An environment
+// added runs on a Python version what an environment of the base with the same other factors ran.
 import { parseIni } from './configdata.mjs';
 import { compareEnv, expandNames, listOf } from './tox.mjs';
 import { compareVersions, flavourOf, versionOf } from './workflow.mjs';
@@ -137,7 +138,15 @@ export function toxVersionMove(before, after, floor = null) {
     const [from, to] = [newest([...was.envs.values()]), newest(kept)];
     if (to === null || compareVersions(to, from) < 0) return null;
   }
+  // 17 Dec 2026, npm test of round 16: an environment added with `- pytest` in a section of its own
+  // passed as a version added. An environment added passes only on a Python version, running what an
+  // environment of the base with the same other factors ran.
   const added = [...now.envs.keys()].filter((name) => !was.envs.has(name));
+  for (const name of added) {
+    const env = now.envs.get(name);
+    if (env.version === null) return null;
+    if (![...was.envs.keys()].some((other) => was.envs.get(other).version !== null && was.envs.get(other).group === env.group && same(other, name) !== null)) return null;
+  }
   if (belowFloor.length === 0 && moved.length === 0 && added.length === 0 && notes.length === 0) return null;
   const floorText = floors.length > 0 ? ` ${shown(floors[0])}` : '';
   return [

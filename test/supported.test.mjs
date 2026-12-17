@@ -50,6 +50,11 @@ test('NB-320 attack: a version dropped above the floor, a command narrowed, the 
   assert.equal(toxNotes(trio, TOX('py3{9,10,11-trio}', 'py3{9,11}'), floorOf([3, 9], [3, 9])), null, 'a version still run nowhere');
   assert.equal(toxNotes(trio, TOX('py3{9,10,11-trio}', 'py3{9,10}'), floorOf([3, 9], [3, 9])), null, 'moved to an environment that runs less');
   assert.equal(toxNotes(trio, TOX('py3{9,10,9-trio}', 'py3{9,10}'), floorOf([3, 9], [3, 9])), null, 'moved to an older version');
+  // 17 Dec 2026, npm test of round 16: an environment added runs what one of the base ran.
+  const three = TOX('py3{9,10}', 'py3{9,10}');
+  assert.equal(toxNotes(three, `${three}\n[testenv:py311]\ncommands = - pytest\n`, floorOf([3, 9], [3, 9])), null, 'a version added with its failures ignored');
+  assert.equal(toxNotes(three, `${three}\n[testenv:unit-fast]\ncommands = - pytest -x\n`, floorOf([3, 9], [3, 9])), null, 'an environment of no version added');
+  assert.equal(toxNotes(three, TOX('py3{9,10,11-unit}', 'py3{9,10}'), floorOf([3, 9], [3, 9])), null, 'a version added with factors no environment of the base had');
 });
 
 const JOB = (matrix, setup, run = 'go test ./...') => `on: [push, pull_request]\njobs:\n  t:\n    runs-on: ubuntu-latest\n${matrix === null ? '' : `    strategy:\n      matrix:\n${matrix}`}    steps:\n      - uses: actions/checkout@v4\n${setup}      - run: ${run}\n`;
