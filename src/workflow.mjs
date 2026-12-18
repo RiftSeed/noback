@@ -17,6 +17,7 @@ import { readYaml } from './yaml.mjs';
 import { unwrapped } from './wrappers.mjs';
 import { combinationsKept, excludesOnlyNew } from './tuples.mjs';
 import { leavesKept } from './expand.mjs';
+import { flagsBeforeRun, NPM_FLAGS, PNPM_FLAGS } from './workspaceforms.mjs';
 
 // The commands that run tests, type checks or lints, as words of a `run:` script.
 const COMMAND = String.raw`(?<![\w./-])(?:(?:npx|pnpx|bunx|pnpm\s+exec|yarn\s+exec)\s+)?(?:vitest|jest|mocha|ava|tap|tsc|vue-tsc|eslint|biome|oxlint|pytest|tox|nox|mypy|ruff|pyright|flake8|pylint)(?![\w./-])`;
@@ -24,13 +25,12 @@ const COMMAND = String.raw`(?<![\w./-])(?:(?:npx|pnpx|bunx|pnpm\s+exec|yarn\s+ex
 // every package with -r, or in those a filter names), npm, yarn or bun. The flags are part of the
 // command, so that `pnpm -r lint` narrowed to `pnpm lint` runs something else.
 const SCRIPT_WORD = String.raw`(?:test|lint|typecheck|type-check|types|check|tsc|vet)[\w:.-]*(?![\w:.-])`;
-const PNPM_FLAGS = String.raw`(?:\s+(?:-r|--recursive|--parallel|--stream|--no-bail|-w|--workspace-root|(?:--filter|-F)(?:=|\s+)\S+))*`;
 // NB-472: Round 0.2.1. 18 Dec 2026, the evaluators of the last round: a script reached through a workspace
 // (`npm -w a run lint`, `npm run lint --workspaces`, `yarn workspace a lint`) was no test step.
-export const NPM_FLAGS = String.raw`(?:\s+(?:(?:-w|--workspace)(?:=|\s+)\S+|-ws|--workspaces|--if-present|-iwr|--include-workspace-root|(?:-C|--prefix)(?:=|\s+)\S+))*`;
+export { NPM_FLAGS };
 const KNOWN = [
   new RegExp(String.raw`(?<![\w./-])pnpm${PNPM_FLAGS}\s+(?:run\s+)?${SCRIPT_WORD}`),
-  new RegExp(String.raw`(?<![\w./-])(?:npm${NPM_FLAGS}\s+run(?:-script)?|yarn(?:\s+workspaces\s+foreach(?:\s+-\S+)*|\s+workspace\s+\S+)?(?:\s+run)?|bun\s+run)\s+${SCRIPT_WORD}`),
+  new RegExp(String.raw`(?<![\w./-])(?:npm${NPM_FLAGS}\s+run(?:-script)?|yarn(?:\s+workspaces(?:\s+foreach(?:\s+-\S+)*)?|\s+workspace\s+\S+)?(?:\s+run)?|bun${PNPM_FLAGS}\s+run)\s+${SCRIPT_WORD}`),
   new RegExp(COMMAND),
   /(?<![\w./-])python[0-9.]*\s+-m\s+(?:pytest|mypy|tox|nox|unittest|ruff|pyright)(?![\w.-])/,
   /(?<![\w./-])(?:go|cargo)\s+(?:test|clippy|vet)(?![\w.-])/,
@@ -163,7 +163,8 @@ export function taskCalls(text) {
 // The command a step runs that the judge reads, or null. `scripts` are the judged scripts of package.json.
 export function testCommand(run, scripts) {
   if (typeof run !== 'string') return null;
-  const text = withoutInstalls(scriptText(run));
+  // NB-504: flags after `run` read before it.
+  const text = flagsBeforeRun(withoutInstalls(scriptText(run)));
   for (const pattern of KNOWN) {
     const found = pattern.exec(text);
     if (found !== null) return found[0].replace(/\s+/g, ' ');
