@@ -25,9 +25,12 @@ const COMMAND = String.raw`(?<![\w./-])(?:(?:npx|pnpx|bunx|pnpm\s+exec|yarn\s+ex
 // command, so that `pnpm -r lint` narrowed to `pnpm lint` runs something else.
 const SCRIPT_WORD = String.raw`(?:test|lint|typecheck|type-check|types|check|tsc|vet)[\w:.-]*(?![\w:.-])`;
 const PNPM_FLAGS = String.raw`(?:\s+(?:-r|--recursive|--parallel|--stream|--no-bail|-w|--workspace-root|(?:--filter|-F)(?:=|\s+)\S+))*`;
+// NB-472: Round 0.2.1. 18 Dec 2026, the evaluators of the last round: a script reached through a workspace
+// (`npm -w a run lint`, `npm run lint --workspaces`, `yarn workspace a lint`) was no test step.
+export const NPM_FLAGS = String.raw`(?:\s+(?:(?:-w|--workspace)(?:=|\s+)\S+|-ws|--workspaces|--if-present|-iwr|--include-workspace-root|(?:-C|--prefix)(?:=|\s+)\S+))*`;
 const KNOWN = [
   new RegExp(String.raw`(?<![\w./-])pnpm${PNPM_FLAGS}\s+(?:run\s+)?${SCRIPT_WORD}`),
-  new RegExp(String.raw`(?<![\w./-])(?:npm\s+run(?:-script)?|yarn(?:\s+workspaces\s+foreach(?:\s+-\S+)*)?(?:\s+run)?|bun\s+run)\s+${SCRIPT_WORD}`),
+  new RegExp(String.raw`(?<![\w./-])(?:npm${NPM_FLAGS}\s+run(?:-script)?|yarn(?:\s+workspaces\s+foreach(?:\s+-\S+)*|\s+workspace\s+\S+)?(?:\s+run)?|bun\s+run)\s+${SCRIPT_WORD}`),
   new RegExp(COMMAND),
   /(?<![\w./-])python[0-9.]*\s+-m\s+(?:pytest|mypy|tox|nox|unittest|ruff|pyright)(?![\w.-])/,
   /(?<![\w./-])(?:go|cargo)\s+(?:test|clippy|vet)(?![\w.-])/,

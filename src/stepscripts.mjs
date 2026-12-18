@@ -14,10 +14,15 @@ import { unwrapped } from './wrappers.mjs';
 import { overridesChange, TOOL_OVERRIDES } from './overrides.mjs';
 import { rewriteChange } from './rewrite.mjs';
 import { workspaceList } from './stricter.mjs';
-import { escapes, taskCalls, testCommand, testSteps } from './workflow.mjs';
+import { escapes, NPM_FLAGS, taskCalls, testCommand, testSteps } from './workflow.mjs';
 
 const RECURSIVE = /(?:^|\s)(?:-r|--recursive|--filter|-F|--workspaces|-ws)(?=[\s=]|$)|\bworkspaces\s+foreach\b|\b(?:lerna|turbo|nx)\s+run\b/;
-const CALLS = /\b(?:npm\s+(?:run(?:-script)?\s+([\w:.-]+)|(test|t)\b)|(?:pnpm|yarn|bun)(?:\s+(?:-r|--recursive|--parallel|--stream|--no-bail|-w|--workspace-root|workspaces\s+foreach(?:\s+-\S+)*|(?:--filter|-F)(?:=|\s+)\S+))*\s+(?:run\s+)?([A-Za-z][\w:.-]*)|(?:lerna|turbo|nx)\s+run\s+([\w:.-]+))/g;
+// NB-472: Round 0.2.1. 18 Dec 2026, the evaluators of the last round: `npm -w a run lint`, `npm run lint
+// --workspaces` and `yarn workspace a lint` ran a script of a workspace package that nothing judged. The
+// package a flag names is any: the script is judged wherever a package of the base defines it.
+const CALLS = new RegExp(String.raw`\b(?:npm${NPM_FLAGS}\s+(?:run(?:-script)?\s+([\w:.-]+)|(test|t)\b)|(?:pnpm|yarn|bun)(?:\s+(?:-r|--recursive|--parallel|--stream|--no-bail|-w|--workspace-root|workspaces\s+foreach(?:\s+-\S+)*|workspace\s+\S+|(?:--filter|-F)(?:=|\s+)\S+))*\s+(?:run\s+)?([A-Za-z][\w:.-]*)|(?:lerna|turbo|nx)\s+run\s+([\w:.-]+))`, 'g');
+const TRAILING_WORKSPACE = /\s(?:-ws|--workspaces|-w|--workspace)(?=[\s=]|$)/;
+const WORKSPACE_FLAG = /^npm\b.*?\s(?:-w|--workspace)[\s=]|^yarn\s+workspace\s/;
 const RUN_ALL = /\b(?:run-s|run-p|npm-run-all)\b((?:[ \t]+[^\s&|;]+)*)/g;
 
 // Each script a text calls, with whether it runs in every package. With `judged`, only the parts of
@@ -26,7 +31,7 @@ function calls(text, judged = null) {
   const out = [];
   for (const segment of String(text).split(/&&|\|\||[;|\n]/)) {
     if (judged !== null && testCommand(segment, judged) === null) continue;
-    for (const found of segment.matchAll(CALLS)) out.push({ name: found[1] ?? (found[2] === undefined ? found[3] ?? found[4] : 'test'), every: RECURSIVE.test(found[0]) });
+    for (const found of segment.matchAll(CALLS)) out.push({ name: found[1] ?? (found[2] === undefined ? found[3] ?? found[4] : 'test'), every: RECURSIVE.test(found[0]) || WORKSPACE_FLAG.test(found[0]) || (found[0].startsWith('npm') && TRAILING_WORKSPACE.test(segment.slice(found.index))) });
     // NB-161: `turbo <task>`, `nx run-many -t <task>`, `lerna run <task>` run the script in every package.
     for (const { kind, tasks } of taskCalls(segment)) if (kind !== 'make' && kind !== 'just') for (const name of tasks) out.push({ name, every: true });
     for (const found of segment.matchAll(RUN_ALL)) {
