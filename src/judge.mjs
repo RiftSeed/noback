@@ -20,6 +20,7 @@ import { isTestLike } from './uncounted.mjs';
 import { TYPE_TEST_GLOBS } from './starter.mjs';
 import { generatedHeaderLoosenings, warningMarkLoosenings } from './selfclaims.mjs';
 import { countsIn } from './match.mjs';
+import { ownershipLoosenings } from './ownership.mjs';
 import { projectMove } from './projects.mjs';
 import { typecheckKept } from './typecheck.mjs';
 import { postsStatus, runsTests, testSteps, testStepsChange } from './workflow.mjs';
@@ -227,6 +228,8 @@ function settingLoosenings(root, base, working) {
     ...judge.fewerSections.map(({ glob, gone }) => `sections no longer judged in ${glob}: ${gone.join(', ')}`),
   ];
   if (weaker.length > 0) found.push(loosening('judge', weaker.join('; ')));
+  // NB-492, NB-494: the owners of the rules, and the merge rule of the lock.
+  found.push(...ownershipLoosenings(root, base));
   const approvers = approversChange(root, base, working);
   if (approvers !== null && approvers.start === null && approvers.added.length > 0) {
     found.push(loosening('approvers', `added to ${approvers.path}: ${approvers.added.join(', ')}`));

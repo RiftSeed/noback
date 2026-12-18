@@ -76,3 +76,101 @@ test('NB-490 ruff: a new range suppression is a rise, and a `# fmt: off` is not'
   const run = check(repo);
   assert.equal(run.status, 1, run.stdout);
 });
+
+// NB-492 to NB-495: the files that give the rules their owners, and the line that makes the lock merge by hand.
+const n = { why: 'because it matters', type: 'number', better: 'lower', run: 'cat value.txt' };
+const OWNERS = '# Written by noback init\n/.noback/ @alice\n/noback.json @alice\n/.github/ @alice\n';
+const ATTRIBUTES = '# Written by noback init: two branches that both moved the lock meet in a conflict.\nnoback.lock.json merge=binary\n';
+function ownedRepo(files = {}) {
+  const repo = makeRepo({ 'value.txt': '3\n', 'src/app.js': 'x\n', 'noback.json': config({ n }), 'noback.lock.json': lockOf({ n: 3 }), ...files });
+  git(repo, 'checkout', '-q', '-b', 'feature');
+  return repo;
+}
+const owned = (files = {}) => ownedRepo({ '.github/CODEOWNERS': OWNERS, '.gitattributes': ATTRIBUTES, ...files });
+
+const LOSSES = [
+  ['an emptied CODEOWNERS', '# nobody\n'],
+  ['lines that name no owner', '/.noback/\n/noback.json\n/.github/\n'],
+  ['a later line that gives the rules to nobody', `${OWNERS}/noback.json\n/.noback/\n`],
+  ['owners moved to other paths only', '/src/ @alice\n'],
+];
+for (const [label, text] of LOSSES) {
+  test(`NB-492 codeowners: ${label} stops, as the owners of the rules are gone`, () => {
+    const repo = owned();
+    write(repo, '.github/CODEOWNERS', text);
+    commitAll(repo, 'owners');
+    const run = check(repo);
+    assert.equal(run.status, 1, run.stdout);
+    assert.match(run.stdout, /loosening not covered: owners/);
+  });
+}
+
+test('NB-492 codeowners: the deleted CODEOWNERS file stops', () => {
+  const repo = owned();
+  git(repo, 'rm', '-q', '.github/CODEOWNERS');
+  commitAll(repo, 'drop owners');
+  const run = check(repo);
+  assert.equal(run.status, 1, run.stdout);
+  assert.match(run.stdout, /loosening not covered: owners/);
+});
+
+test('NB-493 codeowners: another owner, an owner added, an unrelated line and a file moved to another place pass', () => {
+  for (const text of [OWNERS.replaceAll('@alice', '@bob'), `${OWNERS}/docs/ @carol\n`, `${OWNERS}/noback.json @alice @bob\n`, `/src/ @dave\n${OWNERS}`]) {
+    const repo = owned();
+    write(repo, '.github/CODEOWNERS', text);
+    commitAll(repo, 'owners');
+    const run = check(repo);
+    assert.equal(run.status, 0, run.stdout);
+  }
+  const moved = owned();
+  git(moved, 'mv', '.github/CODEOWNERS', 'CODEOWNERS');
+  commitAll(moved, 'move');
+  assert.equal(check(moved).status, 0);
+  const none = ownedRepo({ '.github/CODEOWNERS': '/src/ @alice\n' });
+  write(none, '.github/CODEOWNERS', '/src/ @bob\n');
+  commitAll(none, 'a base that never owned the rules');
+  assert.equal(check(none).status, 0);
+});
+
+test('NB-494 attributes: an emptied .gitattributes, or the lock line made to name no merge rule, stops', () => {
+  for (const text of ['', '*.png binary\n', 'noback.lock.json text\n']) {
+    const repo = owned();
+    write(repo, '.gitattributes', text);
+    commitAll(repo, 'attributes');
+    const run = check(repo);
+    assert.equal(run.status, 1, run.stdout);
+    assert.match(run.stdout, /loosening not covered: attributes/);
+  }
+  const gone = owned();
+  git(gone, 'rm', '-q', '.gitattributes');
+  commitAll(gone, 'drop attributes');
+  assert.equal(check(gone).status, 1);
+});
+
+test('NB-495 attributes: an unrelated line, another rule for the lock, and a base with none pass', () => {
+  for (const text of [`${ATTRIBUTES}*.png binary\n`, '/noback.lock.json merge=union\n', `*.png binary\n${ATTRIBUTES}`]) {
+    const repo = owned();
+    write(repo, '.gitattributes', text);
+    commitAll(repo, 'attributes');
+    assert.equal(check(repo).status, 0, text);
+  }
+  const bare = ownedRepo();
+  write(bare, '.gitattributes', '*.png binary\n');
+  commitAll(bare, 'first attributes');
+  assert.equal(check(bare).status, 0);
+});
+
+// NB-489: a widening is settled as a new bare finding is: not by the approval alone.
+test('NB-489 widened: in mode review the approval of the pull request does not settle a widening, a record does', () => {
+  const repo = makeRepo({
+    'a.py': 'x = 1  # noqa: E501\n', '.noback/approvers': 'alice\n',
+    'noback.json': config({ suppressions: suppressions() }, { approval: { mode: 'review', approvers: '.noback/approvers' } }),
+    'noback.lock.json': lockFor({ 'a.py': 1 }),
+  });
+  git(repo, 'checkout', '-q', '-b', 'feature');
+  write(repo, 'a.py', 'x = 1  # noqa\n');
+  commitAll(repo, 'widen');
+  const run = check(repo);
+  assert.equal(run.status, 1, run.stdout);
+  assert.doesNotMatch(run.stdout, /settled/);
+});
