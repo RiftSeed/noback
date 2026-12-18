@@ -146,10 +146,17 @@ const narrowFix = (command) => [
   '        the approval of the pull request by an approver then settles it, with no record',
 ];
 
+// NB-468: a fall or a rise `tighten` takes as a claim of the change: tighten with the base, then the approval.
+const claimFix = (command) => [
+  `  fix   Undo it. Or keep it: the change explains it (a feature removed with its tests, or what it says of its own findings), so run ${command}`,
+  '        and commit noback.lock.json; the approval of the pull request by an approver then settles it, with no record',
+];
+
 function slippedBlock(ratchet, color, ownIds, approval, command) {
   const lines = [`${bad(color)} ${esc(ratchet.name)}`, ...entryLines(ratchet), ...expiredLines(ratchet), `  why   ${esc(ratchet.why)}`];
   if (ratchet.refs.length > 0) lines.push(`  refs  ${esc(ratchet.refs.join(', '))}`);
   if (ratchet.narrow) lines.push(...narrowFix(ratchet.narrowCommitted ? command : 'noback tighten'));
+  else if (ratchet.claim) lines.push(...claimFix(command));
   else lines.push(...lapsedFix(ratchet, ownIds, approval), ...askFirst(approval), ...payAndRenew(ratchet, ownIds, approval));
   return lines.join('\n');
 }
@@ -350,6 +357,8 @@ function movedBehindBlock(ratchet, command, color) {
     `${bad(color)} ${esc(ratchet.name)}`,
     ...ratchet.moves.map((move) => `    ${moveText(move, esc)}, and the lock does not follow: a later change would fail on these files`),
     `  fix   run ${esc(command)} and commit noback.lock.json`,
+    // NB-468: a rise paid by what the change says of its findings settles only with the approval.
+    ...((ratchet.excused ?? []).some((item) => item.claim !== undefined) ? ['        then the approval of the pull request by an approver settles it, with no record'] : []),
   ].join('\n');
 }
 

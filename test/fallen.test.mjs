@@ -148,9 +148,12 @@ test('NB-355 attacks: a message reworded in place, a message still emitted elsew
   const dropped = without(TESTS, 'def test_parse_legacy_warns(');
   stopsForARecord(repo, { 'pkg/utils.py': UTILS.replace('legacy parsing is deprecated and will go away', 'legacy parsing goes away in 3.0'), 'tests/test_utils.py': dropped }, 'reworded');
   stopsForARecord(repo, { 'pkg/utils.py': NO_WARN, 'pkg/compat.py': 'MESSAGE = "legacy parsing is deprecated and will go away"\n', 'tests/test_utils.py': dropped }, 'still emitted elsewhere');
-  const short = { ...PROJECT, 'pkg/utils.py': UTILS.replace('legacy parsing is deprecated and will go away', 'legacy deprecated'), 'tests/test_utils.py': TESTS.replace('legacy parsing is deprecated and will go away', 'legacy deprecated') };
+  // Round 18, track E4: a deprecation warning dropped with its test is now its own claim (NB-461), so the
+  // literal of two words is a warning of another kind here, where only the message could be the symbol.
+  const plain = (text) => text.replace('legacy parsing is deprecated and will go away', 'legacy dropped').replaceAll('DeprecationWarning', 'UserWarning');
+  const short = { ...PROJECT, 'pkg/utils.py': plain(UTILS), 'tests/test_utils.py': plain(TESTS) };
   const repo2 = adopted(['--approver', 'owner'], short);
-  stopsForARecord(repo2, { 'pkg/utils.py': NO_WARN.replace('legacy parsing is deprecated and will go away', 'legacy deprecated'), 'tests/test_utils.py': dropped }, 'two words');
+  stopsForARecord(repo2, { 'pkg/utils.py': plain(UTILS).replace('    if legacy:\n        warnings.warn("legacy dropped", UserWarning)\n', ''), 'tests/test_utils.py': plain(dropped) }, 'two words');
 });
 
 // ---------------------------------------------------------------- NB-356, NB-357: duplicate tests

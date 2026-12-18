@@ -9,7 +9,7 @@
 // run: `noback init --approver owner --github` is written at one commit of the main line (first parents), and
 // every later commit is replayed as one pull request. For each one the replay builds a commit of its
 // own whose tree is the tree of that commit plus the rules, the lock and the approvers of the one
-// before, runs `noback tighten` as a developer would before pushing, and checks it with --base set to
+// before, with its message, runs `noback tighten --base` as a developer would before pushing, and checks it with --base set to
 // the commit before, --tight and --event pull_request, as the workflow written by init does. A stop is
 // accepted and the replay moves on: the lock takes the measured value of what slipped, and the next
 // commit is judged from there. Records are counted, not written: one for each ratchet that slipped,
@@ -128,7 +128,7 @@ function checkAdapting(git, noback, repo, previous, commit) {
     rules.judge = rules.judge.filter((entry) => globOf(entry) !== gone[1]);
     writeFileSync(join(repo, 'noback.json'), `${JSON.stringify(rules, null, 2)}\n`);
     git('add', 'noback.json');
-    commit(git('log', '-1', '--format=%s').trim(), true);
+    commit(git('log', '-1', '--format=%B').trim(), true);
     adapted.push(`removed the judge glob ${gone[1]}, whose last file the change deleted`);
   }
 }
@@ -160,9 +160,14 @@ function replay(target, wanted) {
     git('checkout', '-q', '--detach', previous);
     git('read-tree', '-u', '--reset', upstream);
     git('checkout', previous, '--', ...KEPT);
-    noback('tighten');
+    // NB-457: the commit carries the message of the commit it replays, as a pull request carries the
+    // messages of its commits, so that what the change says of itself is read as it would be.
+    const body = git('log', '-1', '--format=%B', upstream).trim();
     git('add', '-A');
-    commit(`replay: ${upstream}`);
+    commit(`replay: ${upstream}\n\n${body}`);
+    noback('tighten', '--base', previous);
+    git('add', '-A');
+    commit(git('log', '-1', '--format=%B').trim(), true);
     const { check, adapted } = checkAdapting(git, noback, repo, previous, commit);
     if (check.status === 2 || check.stdout.trim() === '') {
       totals.errors += 1;

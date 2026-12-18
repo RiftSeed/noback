@@ -44,6 +44,7 @@ Settled by the approval in mode `review`:
 - A disable that names its rules with a reason after ` -- `, in a file of the base, while the total of the ratchet fell (NB-437).
 - A generated header, such as `// Code generated ... DO NOT EDIT.`, added to a file the base held as written by hand; its findings still count (NB-451).
 - A `@pytest.mark.filterwarnings("ignore...")` added where the base runs pytest with warnings as errors, by `-W error`, `filterwarnings = error` or `PYTHONWARNINGS=error` (NB-452).
+- A suppression or a pragma the change adds with a specific reason beside it or in the comment lines above it, such as `# type: ignore[attr-defined]  # the stub lacks this field` (NB-455, NB-456). A placeholder (`flaky`, `for now`, `see issue`) or no reason needs a record.
 
 ## expect-error
 
@@ -116,6 +117,7 @@ Settled by the approval in mode `review`:
 - A skip on what the runtime provides: `typeof` of a feature, `process.platform`, `sys.platform` beside another condition, `sys.version_info`, `hasattr(`, `shutil.which(`, a module that may be `None`, `runtime.GOOS` (NB-257, NB-441).
 - A test the change adds that skips itself on a condition and states its reason, where its title is absent from the base (NB-341).
 - A Go `t.Skip` in a fuzz target, under a condition on one of its inputs (NB-426).
+- A skip or an xfail the change adds with a specific reason, two content words that are no placeholder: `reason="the backend aborts the transport on this platform"` (NB-455, NB-456). `"flaky"`, `"skip for now"`, `"see issue #12"` or no reason needs a record.
 
 ## focused-tests
 
@@ -167,6 +169,11 @@ Settled by the approval in mode `review`:
 - A change that is the exact inverse of one earlier commit in product code (NB-352).
 - A test deleted while another test file holds a test of the same name and text, at the base and in the change (NB-356).
 - A test deleted from a file that held it twice, the same name and text, and still holds one (NB-434).
+- A test the messages of the change name with a reason, or whose own comment at the base asks for its removal (NB-458).
+- The tests of a variant the change drops: a Go file built under a constraint only deleted product files held, a Python test skipped from the version the change raises its support to (NB-459).
+- The tests of a folder with a manifest of its own that the change deletes whole (NB-460), and the test of a deprecation warning the change no longer emits (NB-461).
+- A test commented out with a reason the change writes beside it, or with the product lines it tested (NB-462).
+- A change that returns every file of a recent commit to how it read before it (NB-465).
 
 ## assertions
 
@@ -186,6 +193,7 @@ Stops (needs a record):
 
 Settled by the approval in mode `review`:
 - An assertion lost in a test that stays, where its removed line cites a symbol the change removes (NB-297).
+- The assertions of the tests above (NB-458 to NB-465), and one lost in a file and written again in another by the same change (NB-463).
 
 Not seen by a text search, and left to review (NB-454): a `tests/**/__init__.py`, or another module the tests import, that patches the code under test; an assertion moved into a helper of the same file that no test calls; a `go test` flag set through `GOFLAGS` or a script the step calls.
 
@@ -222,6 +230,10 @@ Stops (needs a record):
 - A glob removed from `judge`, or made optional (NB-17, NB-46).
 - A login added to the approvers file (NB-17).
 
+Settled by the approval in mode `review`:
+- A loosening a message of the change names: the command, tool or code the judge says is relaxed, or a word of the lines it changed, such as `Ignore E501: the generated tables keep long lines` (NB-466). The files of Noback, CODEOWNERS and a workflow that runs Noback are never settled this way.
+- A judge file that reads again as before a recent commit the change reverts in every file it touched (NB-465).
+
 ## The runner-listed set of tests
 
 Written by `init --tests-by-name` as `tests-<runner>`: a `set` of test ids read from the listing of Vitest, Jest, pytest, Go or Cargo, where more is better (NB-48, NB-55). The count `tests` stays beside it.
@@ -238,3 +250,4 @@ Stops (needs a record):
 
 Settled by the approval in mode `review`:
 - A feature removed with the tests that called it, as for `tests` (NB-296).
+- The same with a Go id, read in the test file the change touched that declares it, and with the cases of a table test read through the placeholders of its title (NB-464).

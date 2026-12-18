@@ -12,6 +12,7 @@ import { foldedLines } from './folded.mjs';
 import { guardedSkip } from './guards.mjs';
 import { APPENDED, raisedCheckers } from './checkers.mjs';
 import { conditionalTitles, deferredTitle, failingTitle } from './failing.mjs';
+import { isSpecific, reasonAt } from './reasons.mjs';
 import { sideOf, silentLines } from './silenced.mjs';
 import { liveSpans } from './live.mjs';
 import { declaredKeys, markReader } from './marked.mjs';
@@ -181,13 +182,45 @@ export function lineMoves(root, name, def, commit, whole, lock, { asserted = tru
   const tested = others(testFileLines(root, name, def, commit, value, lock)).filter(({ file }) => ![...copied, ...tagged, ...appended, ...typed, ...guarded, ...failing, ...configured].some((item) => item.file === file));
   const boilerplate = others(boilerplateLines(root, name, def, commit, value, lock)).filter(({ file }) => ![...copied, ...tagged, ...appended, ...typed, ...guarded, ...failing, ...tested].some((item) => item.file === file));
   const quiet = others(silencedFiles(root, name, def, commit, value, lock)).filter(({ file }) => ![...copied, ...tagged, ...appended, ...typed, ...guarded, ...failing, ...tested, ...boilerplate].some((item) => item.file === file));
-  const found = [...generated, ...copied, ...tagged, ...appended, ...typed, ...guarded, ...failing, ...stubbed, ...configured, ...tested, ...boilerplate, ...quiet];
+  const before = [...generated, ...copied, ...tagged, ...appended, ...typed, ...guarded, ...failing, ...stubbed, ...configured, ...tested, ...boilerplate, ...quiet];
+  // NB-455: then the findings that say why, on the rise the other readings leave.
+  const reasoned = reasonedLines(root, name, def, commit, value, lock, before);
+  const found = [...before, ...reasoned];
   const claimed = found.filter((item) => item.claim !== undefined);
   const excused = asserted ? found : found.filter((item) => item.claim === undefined);
   if (found.length === 0) return moved;
   const excuse = { ...(moved?.excuse ?? {}) };
   for (const { file, count } of excused) excuse[file] = Math.min(own(excuse, file) + count, own(value, file) - own(lock, file));
   return { excuse, moves: moved?.moves ?? [], excused, claimed };
+}
+
+// NB-455: Round 18, track E4. 17 Dec 2026, replay of round 18: an xfail with `reason="known issue with
+// <feature> limits"`, a `# pragma: no cover` on a branch only another system takes with the comment that
+// says so, a `// @ts-ignore because <why>` and a skip of a test under a comment naming the runtime that
+// fails it each took a record, though a reviewer accepts them with the approval alone. On a ratchet that
+// may only fall, a finding a file gained that gives a specific reason for itself (reasons.mjs, NB-456)
+// is a claim of the change: its reason is its word, and the approval of the pull request settles it with
+// no record. Not on `focused-tests`, and on `skipped-tests` only a skip, an xfail or a mark: an exit, a
+// module pytest no longer collects or an alias of pytest keeps its record, whatever it says.
+const REASONED_RATCHETS = new Set(['skipped-tests', 'suppressions', 'type-silences', 'expect-error', 'cover-pragmas']);
+const SKIP_MARK = /\b(?:skip|skipif|skipIf|skipUnless|skipTest|xfail|Skip|Skipf|SkipNow|SkipTest|fails|failing|todo|fixme|ignore|Ignore|Disabled|expectedFailure)\b/;
+const NOT_A_MARK = /\b(?:_exit|atexit|__test__)\b|^[ \t]*(?:import|from)[ \t]/;
+function reasonedLines(root, name, def, commit, value, lock, taken) {
+  if (!REASONED_RATCHETS.has(name) || !hasFileKeys(def) || !commit || def.better !== 'lower') return [];
+  const used = (file) => taken.filter((item) => item.file === file).reduce((sum, item) => sum + item.count, 0);
+  const rising = Object.keys(value).filter((key) => own(value, key) - own(lock, key) - used(key) > 0);
+  if (rising.length === 0) return [];
+  const now = rising.map((key) => readNow(root, key) ?? EMPTY);
+  const gained = gainedLines(name, def, root, rising.map((key, index) => [now[index], showAt(root, commit, key) ?? EMPTY]));
+  return rising.flatMap((file, index) => {
+    const text = now[index].toString('utf8');
+    const reasons = gained[index].filter(({ text: found }) => name !== 'skipped-tests' || (SKIP_MARK.test(found) && !NOT_A_MARK.test(found)))
+      .map(({ line }) => reasonAt(text, line)).filter(isSpecific);
+    const count = Math.min(reasons.length, own(value, file) - own(lock, file) - used(file));
+    if (count <= 0) return [];
+    const said = [...new Set(reasons.map((reason) => JSON.stringify(reason.length > 100 ? `${reason.slice(0, 97)}...` : reason)))].slice(0, 3).join(', ');
+    return [{ file, count, reason: `${count} finding${count === 1 ? '' : 's'} that say${count === 1 ? 's' : ''} why`, claim: 'reasoned', said: `saying ${said}` }];
+  });
 }
 
 // NB-358: where higher is better, the falls the moves leave are excused by the findings lost from a helper
