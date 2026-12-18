@@ -29,7 +29,7 @@ Some judged files are read only for what decides the tests (NB-82 to NB-85). A w
 With two long-lived branches (`develop` and `main`, say), a promotion from one to the other is checked without a base. Why, and what that asks of the branches, is under "One branch is the base" in the limits of the README. With the action, in place of its step in the workflow:
 
 ```yaml
-      - uses: RiftSeed/noback@v0.2.0
+      - uses: RiftSeed/noback@v0.2.1
         with:
           # true for the pull request from develop of this repository into main, and for every push to main:
           # protect main so that it takes changes only through that pull request
@@ -42,7 +42,7 @@ Clone the full history, fetch the main branch by its full name, and install a re
 
 ```
 git fetch origin +refs/heads/main:refs/remotes/origin/main
-npm install --global noback@0.2.0
+npm install --global noback@0.2.1
 noback check --base origin/main
 ```
 

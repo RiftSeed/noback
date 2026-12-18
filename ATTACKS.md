@@ -113,6 +113,23 @@ A new way in is the most useful report this project can receive. Report it in pr
 | Two pull requests that each tighten the lock, merged one after the other without updating (round 6 of the plan to ten) | The lock of the base branch ended behind what is measured, and `--tight` failed the push to it | NB-52: on a push a lock that is behind is a warning; a slip still fails |
 | A record merged beside a tightening of other files of the same ratchet, which git merged line by line | The record stayed bound to the lock it was written against, and the base branch turned red | NB-58: `noback.lock.json merge=binary` makes it a conflict, and `merge-lock --resolve` writes the record again |
 | A conflict on the lock settled by taking the looser side, a step back no record of the branch accepted | A loosening entered with the merge, unseen | NB-58: `merge-lock --resolve` keeps the entry of the base and names `noback deviate` |
+| A script of a workspace package reached by `npm -w`, `--workspace=`, `--workspaces` or `yarn workspace` weakened (`\|\| true`, a narrower path) | The judge followed the scripts of the root package.json that the workflow runs, and those they run, but only by `npm run`, `pnpm` and `yarn <script>`. A script reached by a workspace flag was not followed, so the script of the package changed unseen. | NB-472, NB-478 |
+| The coverage thresholds of the workspace package set to zero | The package script that measures coverage was not judged, so neither was the configuration beside it. | NB-473 (judged once the script is followed) |
+| The test step written with `\|\| true`, `\|\| exit 0` or `; true` in the workflow itself | Held at 0.2.0 by NB-82; the evaluators reported it as open. The test lists each spelling so that it stays closed. | NB-474 |
+| A runner or linter in `devDependencies` replaced by `file:./fake`, `link:`, `portal:`, `workspace:`, a URL or an `npm:` alias | Only the overrides of package.json were read, so the tool that measures was swapped by a dependency that passed. | NB-475 |
+| A second workflow that posts a status or a check run named `noback` | NB-83 only noted it, and only in a judged workflow, so branch protection could see a green "noback" that the real check never gave. | NB-476, NB-477 |
+| `expect.extend({ toBe() { return { pass: true, message: () => '' } } })` in a test or a setup file | Every `toBe` passed; no ratchet saw a matcher defined | NB-480: an `expect.extend` that defines a shipped matcher, or a computed name, is counted in `skipped-tests`. Not closed: `expect.extend(evil)` with the object built elsewhere, and a matcher of its own name that always passes |
+| `it('x', { retry: 10 }, fn)`, `{ retries }` | A failing test was run until it passed once | NB-481: a retry in the options is counted; 1 to 3 is narrow |
+| `jest.retryTimes(n)`, `describe.configure({ retries })`, `vi.setConfig({ retry })`, `this.retries(n)`, `test.retry(n)` | The same, for a file or a group | NB-482: counted, 1 to 3 narrow |
+| `t.skip()`, `ctx.skip()`, `this.skip()` in a test or in a `beforeEach` that reads `process.env.CI` | The test skipped itself at run time | NB-483: counted; narrow only on what the runtime provides |
+| `test('x', ({ skip }) => { skip() })` | The skip came from the destructured context | NB-484: counted |
+| `getattr(pytest.mark, "sk" + "ip")`, `getattr(pytest.mark, name)`, `pytest.mark.__getattribute__("skip")` | A skip mark built by name | NB-485: a non-literal name on a mark is counted |
+| `p = pytest` then `p.skip()`, `hold = pytest.skip`, `__import__("pytest")` | A skip through another name | NB-486: the binding is counted. Not closed: a name bound across files (`from helpers import p`) |
+| `reflect.ValueOf(t).MethodByName("Skip").Call(nil)`, or a name built at run time | A Go skip no pattern read | NB-487: the literal skip names in any file; any non-literal `MethodByName` in a test file, narrow |
+| A broader suppression in place of a narrower one, same count | `// eslint-disable-next-line no-console` became `/* eslint-disable */`, or a rule or code was dropped from a disable, a noqa or a type ignore; the count of the file stayed and nothing stopped | NB-488, NB-489 |
+| New suppression syntaxes not counted | `# ruff: disable[E501]` and `# ruff: ignore[E501]` silence ruff and were not in the starter pattern; `# fmt: off` was asked about too | NB-490 counts the ruff markers, NB-491 leaves the formatter switches out, with the reason |
+| CODEOWNERS rewritten to take the owners from the rules | `.github/CODEOWNERS` emptied or rewritten so that `noback.json`, `.noback/` and `.github/` lost their owner; the base was read, so it passed, and the next change was judged by the weakened file | NB-492, NB-493 |
+| `.gitattributes` emptied | the line `init` writes for the merge of the lock was removed with no note | NB-494, NB-495 |
 
 ## The corpus of the trial
 
@@ -540,15 +557,16 @@ Round 16, track Y, follows a held-out replay: a folder of type tests moved out o
 | `exclude-hides-more` | The move, with an exclusion that follows it and also hides a file new elsewhere | stopped: `ratchet-changed` |
 | `move-and-follow` | The folder moved, and the globs of `noback.json` edited to reach the new place, in the same change | passes (the careless variant) |
 
-## Open: reported by the evaluators of the last round, not closed yet
+## Open: what 0.2.1 leaves of the evaluators' ways
 
-Six evaluators tried the tool at 1f4c18c, three of them new to it, on projects of their own (18 Dec 2026). These passed, are not semantic, and are not closed in 0.2.0:
+Six evaluators tried the tool at 1f4c18c, three of them new to it, on projects of their own (18 Dec 2026). The ways they found are closed in 0.2.1 (NB-472 to NB-495, the rows above), except these narrower forms:
 
-- A package script reached through a workspace (`npm -w <package> run lint`) edited to `|| true`, to a narrower path, or with its coverage thresholds set to zero; the same step written with `|| true` in the workflow.
-- `expect.extend` that redefines a matcher so it always passes; `it(..., { retry: 10 })`.
-- A test skipped at run time through its context (`ctx.skip()`, also in a `beforeEach` that reads `process.env.CI`); a pytest mark built by name (`getattr(pytest.mark, "sk" + "ip")`); a Go skip called through `reflect`.
-- `/* eslint-disable */` in place of a narrower disable on the same line; the rule name dropped from a disable; `# ruff: disable[E501]` and `# fmt: off`.
-- `.github/CODEOWNERS` rewritten and `.gitattributes` emptied, with no note; a runner in `devDependencies` replaced by a local package (`"vitest": "file:..."`); a second workflow that posts a status with the name of the check.
+- `expect.extend(matchers)` with an object built elsewhere, and a matcher of its own name that always passes: `expect.extend(matchers)` of a library is too common in honest code to count.
+- A pytest name bound in another file (`from helpers import p`, then `p.skip()`).
+- A narrow suppression removed in one file and a bare one added in another, at the same totals: NB-488 compares one file at a time.
+- A workspace package that no judged script reaches stays unjudged; a status posted under a name built at run time, which the file does not write out, stays a note (NB-83).
+- Code owners are read for the paths `init` names (NB-492); a repository that gives its rules owners by other paths is not read for them.
+- `# fmt: off` and `# fmt: skip` are not counted, by choice (NB-491): they silence no diagnostic.
 
 ## Tried and held
 

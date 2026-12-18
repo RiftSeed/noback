@@ -2,7 +2,19 @@
 
 The date of a release is the date of its tag.
 
-## 0.2.0, 18 Dec 2026
+## 0.2.1, 18 Dec 2026
+
+The first published release: 0.2.0 was prepared and not published, and 0.2.1 holds everything listed under it. It closes the ways around Noback that six evaluators found in 0.2.0 (ATTACKS.md).
+
+- Scripts of a workspace package reached by `npm -w`, `--workspace=`, `--workspaces` or `yarn workspace` are judged like those of `pnpm --filter`; a workflow step that runs one is a test step (NB-472, NB-478).
+- A test runner, linter, type checker or coverage tool in the dependencies of a judged package.json that points elsewhere than the registry (`file:`, `link:`, `portal:`, `workspace:`, an `npm:` alias, a URL) is a loosening; a version range is not read (NB-475).
+- A workflow, judged or not, that the change makes post a commit status or a check run under the name of the check is a loosening (NB-476, NB-477).
+- In the starter, `skipped-tests` counts a matcher of the runner redefined by `expect.extend`, retries written in a test or a group, a skip through the test context (`t.skip()`, `ctx.skip()`, `this.skip()`, a destructured `skip`), a pytest mark built by name or reached through another name, and a Go skip called through `reflect` (NB-480 to NB-487). An existing `noback.json` keeps its patterns.
+- A narrow suppression made bare in the same file (`/* eslint-disable */` for a disable of one rule, a `noqa` or `type: ignore` that lost its code) is a rise at the same count, and the approval alone does not settle it (NB-488, NB-489).
+- The starter counts `# ruff: disable`, `# ruff: ignore` and `# ruff: file-ignore`; the formatter switches are left out, with the reason (NB-490, NB-491).
+- A CODEOWNERS that leaves a path of the rules with no owner the base gave it, and a `.gitattributes` that drops the merge rule of the lock, are loosenings a record covers (NB-492 to NB-495).
+
+## 0.2.0, prepared 18 Dec 2026, not published
 
 A person approves every step back, by default where the configuration asks for it.
 

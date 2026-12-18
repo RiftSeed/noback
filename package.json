@@ -1,6 +1,6 @@
 {
   "name": "noback",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "What got better does not go back: ratchets for any measured property of a repository.",
   "type": "module",
   "exports": {
