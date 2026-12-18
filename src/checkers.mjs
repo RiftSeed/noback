@@ -85,3 +85,23 @@ export function raisedCheckers(paths, read, names = CHECKERS) {
   }
   return out;
 }
+
+// NB-421: Round 18, track E1. 17 Dec 2026, replay of round 18: flake8-annotations added to the hooks of
+// pre-commit, and the codes of it the project does not follow yet ignored in the same change, stopped as
+// a loosening that took a record. A checker or plugin is added by the change when a changed file that
+// lists dependencies (a pre-commit configuration, package.json, pyproject.toml, setup.cfg, setup.py,
+// tox.ini, a requirements file, a lock of uv or poetry) names it in the change and did not at the base,
+// and no file of the base names it (`namedAtBase`): a name is a whole word of letters, digits, `.`, `_`
+// and `-`. Returns a map from each name to `added`.
+const LISTS = /(?:^|\/)(?:\.pre-commit-config\.ya?ml|package\.json|pyproject\.toml|setup\.cfg|setup\.py|tox\.ini|requirements[\w.-]*\.(?:txt|in)|(?:uv|poetry)\.lock)$/;
+const words = (text) => new Set(String(text ?? '').toLowerCase().split(/[^\w.-]+/).filter(Boolean));
+export function addedCheckers(paths, read, names, namedAtBase) {
+  const out = new Map();
+  for (const path of paths.filter((item) => LISTS.test(item))) {
+    const { before, after } = read(path);
+    if (after === null) continue;
+    const [was, now] = [words(before), words(after)];
+    for (const name of names) if (!out.has(name) && now.has(name.toLowerCase()) && !was.has(name.toLowerCase()) && !namedAtBase(name)) out.set(name, 'added');
+  }
+  return out;
+}

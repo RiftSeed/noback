@@ -21,10 +21,10 @@
 // every value it can take is at most what the base allowed or at most five minutes (a slow test still
 // fails past it, and a hung one still fails); `forbidOnly` when it can only be on where the base could be.
 // Any other key (`include`, `exclude`, `testMatch`, `testIgnore`, `grep`, `bail`, `passWithNoTests`,
-// `setupFiles`, `alias`, `server`, coverage and its thresholds, `isolate`, `maxFailures`, `webServer`),
+// `setupFiles`, `alias`, `server`, coverage (but its thresholds and reporters, NB-419), `isolate`, `maxFailures`, `webServer`),
 // a call, and a key moved in an object that holds a spread keep the file judged.
 import { posix } from 'node:path';
-import { scriptTokens } from './comments.mjs';
+import { scriptTokens, withoutTrailingCommas } from './comments.mjs';
 import { tokenReader } from './testblock.mjs';
 
 const { closing, valueEnd, keyName, literal, isUnsure } = tokenReader;
@@ -38,6 +38,16 @@ const NEUTRAL = { kind: 'neutral' };
 const fewer = (absent) => ({ kind: 'fewer', absent });
 const timeout = (absent) => ({ kind: 'timeout', absent });
 const onlyOn = (absent) => ({ kind: 'on', absent });
+// NB-419: Round 18, track E1. 17 Dec 2026, an evaluator's monorepo: a Vitest coverage threshold raised,
+// and a coverage reporter added, each cost a record, the configuration judged whole. A coverage
+// threshold given as a percentage (0 to 100, unset read as 0) passes when every value it can take is at
+// least every value the base could take; a negative number (a count of uncovered lines) or a value past a
+// hundred stays judged. A coverage reporter decides only what is printed. `perFile` and `100` may only be
+// turned on. A threshold for a glob of files, `include`, `exclude`, `all` and `enabled` stay judged.
+const higher = { kind: 'higher', absent: 0 };
+const PERCENT = (value) => typeof value === 'number' && value >= 0 && value <= 100;
+const METRICS = ['lines', 'functions', 'branches', 'statements'];
+const thresholds = (prefix) => Object.fromEntries(METRICS.map((metric) => [`${prefix}.${metric}`, higher]));
 
 // https://playwright.dev/docs/api/class-testconfig, https://vitest.dev/config/, https://jestjs.io/docs/configuration.
 const TABLES = {
@@ -50,9 +60,12 @@ const TABLES = {
     'test.pool': NEUTRAL, 'test.maxWorkers': NEUTRAL, 'test.minWorkers': NEUTRAL, 'test.fileParallelism': NEUTRAL, 'test.maxConcurrency': NEUTRAL,
     'test.reporters': NEUTRAL, 'test.outputFile': NEUTRAL, 'test.slowTestThreshold': NEUTRAL, 'test.logHeapUsage': NEUTRAL, 'test.name': NEUTRAL,
     'test.testTimeout': timeout(5_000), 'test.hookTimeout': timeout(10_000), 'test.teardownTimeout': timeout(10_000), 'test.retry': fewer(0),
+    'test.coverage.reporter': NEUTRAL, ...thresholds('test.coverage.thresholds'),
+    'test.coverage.thresholds.perFile': onlyOn(false), 'test.coverage.thresholds.100': onlyOn(false),
   },
   jest: {
     maxWorkers: NEUTRAL, reporters: NEUTRAL, verbose: NEUTRAL, testTimeout: timeout(5_000),
+    coverageReporters: NEUTRAL, ...thresholds('coverageThreshold.global'),
   },
 };
 
@@ -218,6 +231,7 @@ function keyMoved(rule, was, now) {
   const read = (list) => list.map((value) => (value === undefined ? rule.absent : value));
   const [old, fresh] = [read(before), read(after)];
   if (rule.kind === 'on') return fresh.every((value) => typeof value === 'boolean') && old.every((value) => typeof value === 'boolean') && fresh.every((value) => value || old.every((item) => !item));
+  if (rule.kind === 'higher') return [...old, ...fresh].every(PERCENT) && fresh.every((value) => old.every((item) => value >= item));
   if (![...old, ...fresh].every((value) => typeof value === 'number')) return false;
   const least = Math.min(...old);
   if (rule.kind === 'fewer') return fresh.every((value) => value <= least);
@@ -228,7 +242,8 @@ function keyMoved(rule, was, now) {
 export function runnerChange(path, before, after, context = {}) {
   const runner = runnerOf(path);
   if (runner === null || before === null || after === null) return null;
-  const [was, now] = [scriptTokens(before), scriptTokens(after)];
+  // NB-415: trailing commas left out.
+  const [was, now] = [withoutTrailingCommas(scriptTokens(before)), withoutTrailingCommas(scriptTokens(after))];
   if (was === null || now === null) return null;
   const dir = posix.dirname(path);
   try {

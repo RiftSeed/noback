@@ -23,7 +23,7 @@ import { RUNNER_CONFIG, runnerChange } from './runnerconfig.mjs';
 import { runsNoback, WORKFLOW_PATH as WORKFLOW } from './setup.mjs';
 import { includedBy, reachedAtBase, reachedNow, reachKept, reachNote } from './tsreach.mjs';
 import { deepEqual, isPlainObject } from './util.mjs';
-import { mayEnforce, newlyIgnored, SELECTION_KEYS, selectionChange, withoutNewIgnores } from './codesets.mjs';
+import { mayEnforce, newlyIgnored, perFileEntries, SELECTION_KEYS, selectionChange, withoutNewIgnores } from './codesets.mjs';
 import { pylintKey, PYLINT_LIMITS, PYLINT_NEUTRAL, RUFF_ISORT_ORDER, RUFF_NEUTRAL, RUFF_NEUTRAL_PREFIXES, ruffRules, ruffScope } from './pytools.mjs';
 
 class Unknown extends Error {}
@@ -165,12 +165,21 @@ const RUFF_PREFIXES = [['per-file-ignores.', shrinks()], ['extend-per-file-ignor
 const STRICT_OPTIONS = ['--strict-markers', '--strict-config', '--strict', '-Werror', '-W error', '-Wdefault', '-W default'];
 const addoptsTokens = (value) => {
   const text = value === undefined ? '' : Array.isArray(value) ? value.join(' ') : typeof value === 'string' ? value : unknown();
-  return text.replace(/-W\s+(\S+)/g, '-W $1').split(/\s+/).filter(Boolean).map((token) => token.replace(' ', ' '));
+  const tokens = text.replace(/-W\s+(\S+)/g, '-W $1').split(/\s+/).filter(Boolean).map((token) => token.replace(' ', ' '));
+  // NB-416: an `-o` written apart from its value is read with it.
+  return tokens.flatMap((token, at) => ((token === '-o' || token === '--override-ini') && tokens[at + 1] !== undefined ? [`${token}=${tokens[at + 1]}`]
+    : at > 0 && (tokens[at - 1] === '-o' || tokens[at - 1] === '--override-ini') ? [] : [token]));
 };
 // NB-144: options that change how a run reports or imports, not which tests it collects or how a
 // failure counts. 16 Dec 2026, replay of round 10: `--import-mode=importlib` added needed a record. An
 // option that selects or skips tests (`-k`, `-m`, `--deselect`, `--ignore`, `-p no:...`) is not here.
-const NEUTRAL_ADDOPTS = [/^--import-mode=(?:prepend|append|importlib)$/, /^-r[a-zA-Z]+$/, /^--tb=\w+$/, /^--color=\w+$/, /^-v+$/, /^-q+$/, /^--showlocals$/, /^-l$/, /^--durations=\d+$/, /^--no-header$/];
+// NB-416: Round 18, track E1. 17 Dec 2026, replay of round 18: `--junitxml=junit.xml -o junit_family=legacy`
+// added to addopts for a report of the test results stopped. A report written to a file (`--junitxml`,
+// `--junit-xml`, `--cov-report`) and an `-o` (or `--override-ini`) of an option that only shapes the
+// junit report or the console (`junit_family`, `junit_suite_name`, `junit_logging`,
+// `junit_log_passing_tests`, `junit_duration_report`, `console_output_style`) decide no outcome.
+const NEUTRAL_ADDOPTS = [/^--import-mode=(?:prepend|append|importlib)$/, /^-r[a-zA-Z]+$/, /^--tb=\w+$/, /^--color=\w+$/, /^-v+$/, /^-q+$/, /^--showlocals$/, /^-l$/, /^--durations=\d+$/, /^--no-header$/,
+  /^--junit-?xml=[\w./-]+$/, /^--cov-report=[\w:./-]+$/, /^(?:-o|--override-ini)=(?:junit_family|junit_suite_name|junit_logging|junit_log_passing_tests|junit_duration_report|console_output_style)=[\w.-]+$/];
 // What `strict = true` of pytest 9 turns on, written as options.
 const STRICT_FAMILY_OPTIONS = ['--strict-markers', '--strict-config', '--strict'];
 const isNeutralOption = (token) => NEUTRAL_ADDOPTS.some((pattern) => pattern.test(token));
@@ -207,14 +216,13 @@ const PYTEST_RULES = {
 };
 
 // flake8 in an INI section. per-file-ignores is lines of "path: codes".
+// NB-421: read as flake8 reads it (codesets.mjs).
 const fileIgnores = (value) => {
   if (value === undefined) return new Map();
+  const entries = perFileEntries(value);
+  if (entries === null) unknown();
   const map = new Map();
-  for (const line of String(value).split('\n').map((item) => item.trim()).filter(Boolean)) {
-    const at = line.lastIndexOf(':');
-    if (at < 0) unknown();
-    map.set(line.slice(0, at).trim(), asList(line.slice(at + 1)));
-  }
+  for (const [pattern, codes] of entries) map.set(pattern, [...(map.get(pattern) ?? []), ...asList(codes)]);
   return map;
 };
 const FLAKE8_RULES = {
@@ -976,6 +984,33 @@ const RULE_OWNERS = (rule) => {
   const at = rule.indexOf('/');
   return at < 0 ? ['eslint', '@eslint/js'] : [`eslint-plugin-${rule.slice(0, at)}`];
 };
+// NB-421: the plugins of flake8 by the codes they report, each prefix one no other plugin and no code
+// of flake8 itself (E, W, F, C90) begins with.
+const FLAKE8_PLUGINS = [
+  ['flake8-annotations', 'ANN'], ['flake8-bugbear', 'B'], ['flake8-docstrings', 'D'], ['pep8-naming', 'N8'], ['flake8-bandit', 'S'],
+  ['flake8-comprehensions', 'C4'], ['flake8-simplify', 'SIM'], ['flake8-pytest-style', 'PT'], ['flake8-quotes', 'Q0'], ['flake8-print', 'T20'],
+  ['flake8-builtins', 'A00'], ['flake8-type-checking', 'TC'], ['flake8-pyi', 'Y0'], ['flake8-rst-docstrings', 'RST'],
+];
+const flake8Owners = (item) => {
+  const code = item.split(' in ')[0];
+  return FLAKE8_PLUGINS.filter(([, prefix]) => code.startsWith(prefix) && !FLAKE8_PLUGINS.some(([, other]) => other !== prefix && other.length > prefix.length && code.startsWith(other))).map(([name]) => name);
+};
+// NB-421: the codes a flake8 section of an INI file leaves out that the base enforced, each with the
+// plugin that reports it, and the file with the base selection put back; null when there are none.
+function flake8Off(was, now) {
+  const rules = [];
+  let fixed = now;
+  for (const name of Object.keys(now)) {
+    if (iniTool(name)?.tool !== 'flake8' || !isPlainObject(was[name]) || !SELECTION_KEYS.some((key) => !deepEqual(was[name][key], now[name][key]))) continue;
+    const found = selectionChange('flake8', was[name], now[name]);
+    if (found.notes !== null) continue;
+    rules.push(...found.lost.map((rule) => ({ rule, owners: flake8Owners(rule) })));
+    const restored = Object.fromEntries(Object.entries(now[name]).filter(([key]) => !SELECTION_KEYS.includes(key)));
+    for (const key of SELECTION_KEYS) if (was[name][key] !== undefined) restored[key] = was[name][key];
+    fixed = { ...fixed, [name]: restored };
+  }
+  return rules.length > 0 ? { rules, fixed } : null;
+}
 function turnedOff(path, before, after, sections, context) {
   const reader = readerOf(path);
   if (reader === null) return null;
@@ -1011,6 +1046,10 @@ function turnedOff(path, before, after, sections, context) {
     const fixed = { ...now, rules: restore(was.rules, now.rules, ''), ...(overrides === undefined ? {} : { overrides }) };
     if (fixed.rules === undefined) delete fixed.rules;
     return rules.length > 0 && passes(was, fixed) ? rules : null;
+  }
+  if (reader.compare === ini) {
+    const found = flake8Off(was, now);
+    return found !== null && passes(was, found.fixed) ? found.rules : null;
   }
   // NB-377: the report rules of pyright lowered, in pyrightconfig.json.
   if (name === 'pyrightconfig.json') {
@@ -1102,14 +1141,18 @@ export function ignoresClaim(path, before, after, sections, context) {
     rules = null;
   }
   if (rules === null) return null;
-  const raised = context.raised([...new Set(rules.flatMap((item) => item.owners))]);
+  const owners = [...new Set(rules.flatMap((item) => item.owners))];
+  // NB-421: a plugin the change adds (checkers.mjs) stands with one it raises.
+  const raised = new Map([...(typeof context.added === 'function' ? context.added(owners) : []), ...context.raised(owners)]);
   const byLinter = new Map();
-  for (const { rule, owners } of rules) {
-    const owner = owners.find((name) => raised.has(name));
+  for (const { rule, owners: named } of rules) {
+    const owner = named.find((name) => raised.has(name));
     if (owner === undefined) return null;
     byLinter.set(owner, [...(byLinter.get(owner) ?? []), rule]);
   }
-  return [...byLinter].map(([linter, names]) => `the linter ${linter} was raised from ${raised.get(linter).replace(' → ', ' to ')} and these rules were turned off: ${names.join(', ')}`);
+  return [...byLinter].map(([linter, names]) => (raised.get(linter) === 'added'
+    ? `the plugin ${linter} was added in this change and these rules were turned off: ${names.join(', ')}`
+    : `the linter ${linter} was raised from ${raised.get(linter).replace(' → ', ' to ')} and these rules were turned off: ${names.join(', ')}`));
 }
 
 // NB-79: a judge file the change adds, which `--base` cannot compare with anything. 16 Dec 2026, replay

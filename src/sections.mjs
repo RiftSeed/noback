@@ -235,6 +235,79 @@ function unitOf(decorators, statement) {
   return { name, kept: name.startsWith('pytest_') || KEPT_DECORATOR.test(decorators.join('\n')), imports: false };
 }
 
+// NB-413: Round 18, track E1. 17 Dec 2026, replay of round 18: a conftest.py stopped where it gained type
+// variables for a helper (`T = TypeVar("T")`), an import made optional (`try: from zoneinfo import ...
+// except ImportError: ...`), or lost a branch of `if sys.version_info >= ...:` that defined a helper,
+// since every statement at module level but a function and an import was kept. A statement that only
+// binds names is read as a helper is: an assignment whose value is a literal, a name or a type variable
+// (`TypeVar`, `ParamSpec`, `TypeVarTuple`, `NewType`); a `try` whose every branch only imports, binds
+// such values or passes; an `if` on the version, the platform or `TYPE_CHECKING` whose every branch only
+// imports, binds, passes or defines a plain function with no decorator. It is kept when a kept statement
+// names a name it binds, and always when it binds a name pytest reads (`pytest_*`, `collect_ignore`,
+// `collect_ignore_glob`, `pytestmark`).
+const CONTINUES = /^(?:elif\b|else\s*:|except\b|finally\s*:)/;
+const SPECIAL = /^(?:pytest_\w*|collect_ignore(?:_glob)?|pytestmark)$/;
+const ARGUMENT = String.raw`(?:[rbuf]?"[^"\\\n]*"|[rbuf]?'[^'\\\n]*'|(?:bound\s*=\s*)?[A-Za-z_][\w.]*(?:\[[\w., ]*\])?)`;
+const PLAIN_VALUE = new RegExp(String.raw`^(?:None|True|False|-?\d[\w.]*|[rbuf]?"[^"\\\n]*"|[rbuf]?'[^'\\\n]*'|[A-Za-z_][\w.]*|(?:typing\.)?(?:TypeVar|ParamSpec|TypeVarTuple|NewType)\(\s*(?:${ARGUMENT}\s*(?:,\s*${ARGUMENT}\s*)*,?\s*)?\))$`);
+const BINDING = /^([A-Za-z_]\w*)(?:\s*:\s*[\w.[\],]+)?\s*=\s*(.+)$/;
+const CONDITION = /^(?:if|elif)\s+(?:not\s+)?(?:TYPE_CHECKING|typing\.TYPE_CHECKING|sys\.version_info\s*(?:\[\s*:?\s*\d\s*\]\s*)?[<>=!]=?\s*\([\d, ]+\)|sys\.platform(?:\.startswith\(\s*["'][\w]+["']\s*\))?(?:\s*[=!]=\s*["'][\w]+["'])?|platform\.system\(\)\s*[=!]=\s*["'][\w]+["'])\s*:\s*$/;
+
+// The names a block of lines binds, or null when a line of it does more than bind (at the depth of the
+// block; the body of a plain function is the function's own).
+function blockBinds(lines, functions) {
+  const names = [];
+  const body = lines.filter((line) => line.trim() !== '' && !line.trim().startsWith('#'));
+  const indent = Math.min(...body.map((line) => /^\s*/.exec(line)[0].length));
+  for (const line of body) {
+    if (/^\s*/.exec(line)[0].length > indent) continue;
+    const text = line.trim();
+    const imported = /^(?:from\s+[\w.]+\s+)?import\s+(.+)$/.exec(text);
+    if (imported !== null) {
+      if (/\*|\(/.test(imported[1]) || /\bpytest_/.test(text)) return null;
+      names.push(...imported[1].split(',').map((part) => part.trim().split(/\s+as\s+/).at(-1).split('.')[0]));
+      continue;
+    }
+    if (text === 'pass' || text === '...') continue;
+    const defined = /^def\s+(\w+)\s*\(/.exec(text);
+    if (defined !== null && functions) {
+      names.push(defined[1]);
+      continue;
+    }
+    const bound = BINDING.exec(text);
+    if (bound === null || !PLAIN_VALUE.test(bound[2].trim())) return null;
+    names.push(bound[1]);
+  }
+  return names.some((name) => SPECIAL.test(name)) ? null : names;
+}
+
+// A compound statement at module level, read for the names it binds, or null.
+function bindingOf(lines) {
+  const head = lines[0].trim();
+  if (!/^(?:try|if)\b/.test(head)) {
+    const bound = BINDING.exec(lines.join(' ').replace(/\s+/g, ' ').trim());
+    return bound !== null && !SPECIAL.test(bound[1]) && PLAIN_VALUE.test(bound[2].trim()) ? [bound[1]] : null;
+  }
+  const names = [];
+  let block = [];
+  const close = () => {
+    if (block.length === 0) return true;
+    const bound = blockBinds(block, head.startsWith('if'));
+    block = [];
+    if (bound === null) return false;
+    names.push(...bound);
+    return true;
+  };
+  for (const line of lines) {
+    if (/^\S/.test(line)) {
+      if (!close()) return null;
+      const text = line.trim();
+      const fits = head.startsWith('try') ? /^(?:try\s*:|except\b[\w\s.,()]*:|else\s*:|finally\s*:)$/.test(text) : CONDITION.test(text) || /^else\s*:$/.test(text);
+      if (!fits) return null;
+    } else block.push(line);
+  }
+  return close() ? names : null;
+}
+
 function conftestPart(text) {
   const units = [];
   let decorators = [];
@@ -243,12 +316,30 @@ function conftestPart(text) {
       decorators = [...decorators, ...statement];
       continue;
     }
+    // NB-413: `elif`, `else`, `except` and `finally` continue the statement before them.
+    if (decorators.length === 0 && CONTINUES.test(statement[0]) && units.length > 0) {
+      const last = units.pop();
+      const lines = [...last.lines, ...statement];
+      units.push({ ...unitOf([], lines), lines });
+      continue;
+    }
     units.push({ ...unitOf(decorators, statement), lines: [...decorators, ...statement] });
     decorators = [];
+  }
+  for (const unit of units) {
+    if (unit.name !== null || unit.imports || !unit.kept || unit.lines[0].startsWith('@')) continue;
+    const bound = bindingOf(unit.lines);
+    if (bound !== null && bound.length > 0) Object.assign(unit, { kept: false, binds: bound });
   }
   const kept = new Set(units.filter((unit) => unit.kept));
   for (let grown = true; grown;) {
     grown = false;
+    for (const unit of units.filter((candidate) => !kept.has(candidate) && candidate.binds !== undefined)) {
+      if ([...kept].some((other) => !other.imports && unit.binds.some((name) => namesIn(other.lines, name)))) {
+        kept.add(unit);
+        grown = true;
+      }
+    }
     for (const unit of units.filter((candidate) => !kept.has(candidate) && candidate.name !== null)) {
       if ([...kept].some((other) => !other.imports && namesIn(other.lines, unit.name))) {
         kept.add(unit);

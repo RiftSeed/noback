@@ -379,6 +379,16 @@ export function scriptTokens(text) {
   return normaliseScript(text, tokens) === null ? null : tokens;
 }
 
+// NB-415: Round 18, track E1. 17 Dec 2026, replay of round 18: a formatter added trailing commas to an
+// eslint and a jest configuration written in JavaScript, and each stopped. A comma right before `)`, `]`
+// or `}` changes nothing in JavaScript or TypeScript, unless it follows another comma or an opener (an
+// array hole, `[a, ,]`): the tokens without it.
+export function withoutTrailingCommas(tokens) {
+  if (tokens === null) return null;
+  return tokens.filter((token, at) => !(token.text === ',' && token.kind === 'punct' && [')', ']', '}'].includes(tokens[at + 1]?.text)
+    && ![',', '(', '[', '{'].includes(tokens[at - 1]?.text)));
+}
+
 const NORMALISE = { toml: normaliseToml, ini: normaliseIni, json: normaliseJson, yaml: normaliseYaml, script: normaliseScript };
 
 // The text with its comments taken out and its whitespace collapsed, or null when the format is not

@@ -5,7 +5,7 @@ import { CONFIG_FILE, DEVIATIONS_DIR, LOCK_FILE, approversPath, emptyLock, judge
 import { onlyCommentsChanged } from './comments.mjs';
 import { judgedPart, NOX_SESSIONS, NOXFILE, TEST_STEPS } from './sections.mjs';
 import { actionBumps, addedNotes, floorOf, ignoresClaim, stricterNotes, suppressionsClaim } from './stricter.mjs';
-import { raisedCheckers } from './checkers.mjs';
+import { addedCheckers, raisedCheckers } from './checkers.mjs';
 import { movedTools, toolsHeld } from './toolmoves.mjs';
 import { statedFailUnder } from './covergate.mjs';
 import { shadowLoosenings } from './shadows.mjs';
@@ -24,6 +24,7 @@ import { projectMove } from './projects.mjs';
 import { typecheckKept } from './typecheck.mjs';
 import { postsStatus, runsTests, testSteps, testStepsChange } from './workflow.mjs';
 import { scriptsChange, stepScripts } from './stepscripts.mjs';
+import { leavesOf } from './expand.mjs';
 import { madeTargets, MAKEFILE, makeChange, makeInvocations, makeScriptNames, makeTargets, parseMakefile, targetMoved } from './makefile.mjs';
 import { constraintTags } from './gotags.mjs';
 import { freshNotes } from './fresh.mjs';
@@ -31,6 +32,7 @@ import { goneWithDirectory, isLiteralGlob } from './gonedir.mjs';
 import { inlinedFrom, inlinedNotes } from './inlined.mjs';
 import { storedForm } from './stored.mjs';
 import { includesNothing } from './tsreach.mjs';
+import { leftOutOfBuild } from './tsbuild.mjs';
 import { loadBaseDeviations, loadWorkingDeviations } from './deviations.mjs';
 import { fail } from './errors.mjs';
 import { changedFields } from './fields.mjs';
@@ -471,6 +473,9 @@ function stricterOf(root, base, { path, bytes }, baseRead, sections, renames = (
   const why = [];
   const context = { ...baseRead(), renames: renames(), why, projectFloor: () => projectFloor(root, base), goFloor: () => runtimeFloor(root, base, 'go').after,
     packageVersions: () => packageVersions(root, base, path), raised: (names) => raisedSince(root, base, names), movedTools: movedOnce,
+    // NB-421: the plugins the change adds, named by no file of the base but the rules of Noback.
+    added: (names) => addedCheckers(changedSince(root, base.commit).map((entry) => entry.path), (file) => ({ before: textOrNull(showAt(root, base.commit, file)), after: workingText(root)(file) }),
+      names, (name) => mentionedAt(root, base.commit, name, [CONFIG_FILE, LOCK_FILE, '.noback'])),
     // NB-375: Round 17, track A1. 17 Dec 2026, replay of round 17: a `[tool.pyright]` table added where no
     // file of the base named pyright stopped, because noback.json names it (its suppression patterns and
     // judged sections). The rules, the lock and the records of Noback name every tool it knows and run
@@ -656,6 +661,27 @@ function configContext(root, base, baseRead) {
     scriptNow: (path, name) => {
       try {
         const value = JSON.parse(readText(path) ?? 'null')?.scripts?.[name];
+        return typeof value === 'string' ? value : null;
+      } catch {
+        return null;
+      }
+    },
+    // NB-414: the commands a script of a step runs in the end, read through the scripts of the
+    // package.json of its directory at the base or in the change, or null.
+    stepLeaves: (side, dir, run) => {
+      const path = posix.join(dir ?? '.', 'package.json');
+      let scripts = null;
+      try {
+        scripts = JSON.parse((side === 'base' ? textOrNull(showAt(root, base.commit, path)) : readText(path)) ?? 'null')?.scripts ?? null;
+      } catch {
+        scripts = null;
+      }
+      return leavesOf(run, (name) => (scripts !== null && typeof scripts[name] === 'string' ? scripts[name] : null));
+    },
+    // NB-414: a script of a package.json of the base, or null.
+    scriptBase: (path, name) => {
+      try {
+        const value = JSON.parse(textOrNull(showAt(root, base.commit, path)) ?? 'null')?.scripts?.[name];
         return typeof value === 'string' ? value : null;
       } catch {
         return null;
@@ -976,6 +1002,20 @@ function selfClaims(root, base) {
   return [...generatedHeaderLoosenings(root, base), ...warningMarkLoosenings(root, base)].filter((item) => !seen.has(item.key) && seen.add(item.key));
 }
 
+// NB-420: the TypeScript files the change adds that the build of the base, read in the change, leaves
+// out (tsbuild.mjs).
+function buildLoosenings(root, base) {
+  const baseSide = { paths: () => listAt(root, base.commit).map((entry) => entry.path), text: (path) => textOrNull(showAt(root, base.commit, path)) };
+  const nowSide = { paths: () => trackedPaths(root), text: workingText(root) };
+  return leftOutOfBuild(baseSide, nowSide).map(({ path, files }) => {
+    const named = `${files.slice(0, 3).join(', ')}${files.length > 3 ? ` and ${files.length - 3} more` : ''}`;
+    return {
+      ...loosening(`judge:${path}`, `TypeScript files the build of ${path} does not reach: ${named}, which no project of its references includes, so tsc -b never type checks them`),
+      approvable: `the change adds TypeScript files that no project of the build of ${path} includes, so they are not type checked: ${named}`,
+    };
+  });
+}
+
 function judgeFileLoosenings(root, base) {
   const loosened = changedJudgeFiles(root, base).filter((entry) => entry.stricter === null);
   if (loosened.length === 0) return [];
@@ -1020,10 +1060,16 @@ function withShadows(root, base, found) {
   return [...found, ...shadowLoosenings(root, base).filter((item) => !keys.has(item.key)).map(({ key, message }) => loosening(key, message))];
 }
 
+// NB-420: a build that leaves files out, unless its configuration is a loosening already.
+function withBuild(root, base, found) {
+  const keys = new Set(found.map((item) => item.key));
+  return [...found, ...buildLoosenings(root, base).filter((item) => !keys.has(item.key))];
+}
+
 // NB-17
 export function detectLoosenings(root, base, working) {
   const fromConfig = base.config ? withShadows(root, base, [
-    ...ratchetLoosenings(root, base, working), ...settingLoosenings(root, base, working), ...judgeFileLoosenings(root, base), ...typeTestLoosenings(root, base),
+    ...ratchetLoosenings(root, base, working), ...settingLoosenings(root, base, working), ...withBuild(root, base, judgeFileLoosenings(root, base)), ...typeTestLoosenings(root, base),
   ]) : [];
   // NB-451, NB-452: what the change says of a file of the base that turns a check off for it, where no
   // loosening already names the path.

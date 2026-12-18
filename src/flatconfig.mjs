@@ -24,6 +24,7 @@
 // the version package.json names, and the rules of a plugin replaced by its successor under the names
 // the successor gives them.
 import { ESLINT_PRESETS, ESLINT_SUCCESSORS } from './successors.mjs';
+import { withoutTrailingCommas } from './comments.mjs';
 
 const FLAT_SEVERITY = { off: 0, warn: 1, error: 2, 0: 0, 1: 1, 2: 2 };
 const severityOf = (token) => {
@@ -543,9 +544,32 @@ function successorsRead(was, now, context) {
   return { was: gone.reduce((tokens, pkg) => withoutImportsFrom(tokens, pkg), base.tokens), now: change.tokens, notes: [...replaced, 'presets read as the rules they hold'] };
 }
 
+// NB-415: the tokens of a flat configuration without what changes nothing: trailing commas, and a spread
+// written at the top of the array an `extends` key holds (`extends: [...preset]` and `extends: [preset]`),
+// since `defineConfig` and `tseslint.config` flatten what `extends` lists.
+function written(tokens) {
+  const plain = withoutTrailingCommas(tokens);
+  const out = [];
+  const stack = [];
+  for (let at = 0; at < plain.length; at += 1) {
+    const token = plain[at];
+    if (OPENERS.has(token.text)) stack.push(token.text === '[' && plain[at - 1]?.text === ':' && ruleKey(plain[at - 2]) === 'extends');
+    else if (CLOSERS.has(token.text)) stack.pop();
+    // The tokens of NB-80 write a spread as three dots.
+    if (token.text === '.' && plain[at + 1]?.text === '.' && plain[at + 2]?.text === '.' && stack.at(-1) === true && [',', '['].includes(plain[at - 1]?.text)) {
+      at += 2;
+      continue;
+    }
+    out.push(token);
+  }
+  return out;
+}
+
 // The notes of a change that only makes the configuration stricter, or null.
 export function flatEslint(was, now, context = null) {
   if (was === null || now === null) return null;
+  [was, now] = [written(was), written(now)];
+  if (sameTokens(was, now)) return ['the same configuration, written another way: trailing commas, or a spread in extends'];
   const swapped = wrapperSwap(was, now);
   if (swapped !== null) return swapped;
   const plain = hunkNotes(was, now);
