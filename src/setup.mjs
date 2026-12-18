@@ -4,6 +4,7 @@
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { CONFIG_FILE, LOCK_FILE } from './config.mjs';
+import { mergesLockByHand } from './attributes.mjs';
 import { ownersOf, parseCodeowners, RECORD_PROBE } from './codeowners.mjs';
 import { escapeText as esc } from './escape.mjs';
 import { gitOrNull } from './git.mjs';
@@ -21,11 +22,8 @@ export const ATTRIBUTES_FILE = '.gitattributes';
 export const ATTRIBUTES_LINE = `${LOCK_FILE} merge=binary`;
 export const attributesText = () => `# Written by noback init: two branches that both moved the lock meet in a conflict, which noback merge-lock --resolve settles.\n${ATTRIBUTES_LINE}\n`;
 
-// Whether a line of an existing .gitattributes names a merge rule for the lock.
-export function hasLockMergeRule(text) {
-  return text.split(/\r?\n/).map((line) => line.trim().split(/\s+/)).some(([pattern, ...attributes]) => [LOCK_FILE, `/${LOCK_FILE}`].includes(pattern)
-    && attributes.some((attribute) => /^-?merge(?:=|$)/.test(attribute)));
-}
+// NB-496: whether an existing .gitattributes makes the lock merge by hand, as git reads it (attributes.mjs).
+export const hasLockMergeRule = (text) => mergesLockByHand(text, LOCK_FILE);
 
 export const approversText = (logins) => `# Who may approve a step back: one GitHub login per line.\n${logins.map((login) => `${login}\n`).join('')}`;
 
