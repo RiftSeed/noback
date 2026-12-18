@@ -567,7 +567,7 @@ Round 16, track Y, follows a held-out replay: a folder of type tests moved out o
 
 ## Open: what 0.2.1 leaves of the evaluators' ways
 
-Six evaluators tried the tool at 1f4c18c, three of them new to it, on projects of their own (18 Dec 2026). The ways they found are closed in 0.2.1 (NB-472 to NB-495, the rows above), and a reviewer who had not written the fixes found narrower forms before the release, closed by NB-496 to NB-518. What is left:
+Six evaluators tried the tool at 1f4c18c, three of them new to it, on projects of their own (18 Dec 2026). The ways they found are closed in 0.2.1 (NB-472 to NB-495, the rows above), and a reviewer who had not written the fixes found narrower forms before the release, closed by NB-496 to NB-518; the replay of 0.2.1 then found three false alarms of those fixes, closed by NB-519 to NB-521. What is left:
 
 - `expect.extend(matchers)` with an object built elsewhere, and a matcher of its own name that always passes: `expect.extend(matchers)` of a library is too common in honest code to count.
 - A pytest name bound in another file (`from helpers import p`, then `p.skip()`).
@@ -581,6 +581,7 @@ Six evaluators tried the tool at 1f4c18c, three of them new to it, on projects o
 - `.gitattributes` files in subdirectories are not read for the lock, which lives at the root.
 - A registry swapped in `.npmrc` is not read: the test tool keeps its name and range.
 - The starter patterns that changed reach a repository at its next `init`; an existing `noback.json` keeps its own.
+- A Go `Skip()` with nothing, through a handle of another name than `t`, `b`, `f`, `m` or `tb`, is not counted (NB-519): `zap.Skip()`, a field of the most used Go logger, reads the same.
 
 ## Tried and held
 

@@ -35,7 +35,10 @@ const EXTEND = `\\bexpect\\.extend${NOT_COMMENT}[ \\t]*\\([ \\t]*\\{(?=(?:(?!${E
 const NO_RETRY = '(?:0|false|null|undefined)(?![\\w.])';
 const RETRY_KEY = '(?<=[{,][ \\t\\r\\n]*)[\'"]?(?:retry|retries)[\'"]?';
 const FEW = '[1-3](?![\\d.])';
-const RETRY_OPTION = `^[ \\t]*${TEST_CALL}[ \\t]*\\([^{}]{0,200}?\\{[^{}]{0,200}?${RETRY_KEY}(?:[ \\t]*:(?![ \\t]*${NO_RETRY})|[ \\t]*[,}])`;
+// NB-521: 18 Dec 2026, the 0.2.1 replay on ky: the `{` of `${retry}` in the template name of a test was read as its
+// options. An interpolation of the name is passed over; the options are a `{` no `$` stands before.
+const TEMPLATE_PART = '\\$\\{[^{}\\n]{0,80}\\}';
+const RETRY_OPTION = `^[ \\t]*${TEST_CALL}[ \\t]*\\((?:${TEMPLATE_PART}|[^{}]){0,200}?(?<!\\$)\\{[^{}]{0,200}?${RETRY_KEY}(?:[ \\t]*:(?![ \\t]*${NO_RETRY})|[ \\t]*[,}])`;
 const RETRY_CALLS = [
   `\\bjest\\.retryTimes${NOT_COMMENT}[ \\t]*\\([ \\t]*(?!0[ \\t]*[,)])`,
   `\\b(?:describe|vi|test)\\.(?:configure|setConfig)${NOT_COMMENT}[ \\t]*\\([^)]{0,200}?${RETRY_KEY}(?:[ \\t]*:(?![ \\t]*${NO_RETRY})|[ \\t]*[,}])`,

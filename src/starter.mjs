@@ -216,9 +216,13 @@ const JS_SKIP = `${TEST_NAME}${CHAIN}\\.(?:skip|todo|fixme)\\b(?!\\s*\\(\\s*\\d)
 const UNITTEST_SKIP = '@unittest\\.skip';
 // NB-515: 18 Dec 2026, found by the 0.2.1 fresh-eyes attack: `tb.Skip(...)` in a helper, `b.Skip`, `SkipNow`, `Skipf` on
 // another handle, and `f := t.SkipNow; f()` passed. The handle names of the testing package are read as `t` is; any
-// other name counts for `SkipNow` and `Skipf`, and for `Skip(` with a string or nothing (`list.Skip(5)` is not Go).
+// other name counts for `SkipNow` and `Skipf`, and for `Skip(` with a string (`list.Skip(5)` is not Go).
+// NB-519: 18 Dec 2026, the 0.2.1 replay: `f != zap.Skip()` (a field of the logger zap) and `// no t.Skip on tinygo`
+// stopped changes of zap and logrus that skip nothing. Another name's `Skip()` with nothing is not read (open in
+// ATTACKS.md), and none of these counts after a `//` on its line with no quote after it.
 const GO_HANDLE = '(?:t|b|f|m|tb)';
-const GO_SKIP_ELSE = `(?<![\\w.])(?!${GO_HANDLE}\\.)\\w+\\.(?:Skip(?:f|Now)\\b|Skip[ \\t]*\\([ \\t]*["\`)])|\\b${GO_HANDLE}\\.Skip(?:f|Now)?\\b(?![ \\t]*\\()`;
+const NOT_AFTER_GO_COMMENT = '(?<!//[^\\n"`]{0,240})';
+const GO_SKIP_ELSE = `${NOT_AFTER_GO_COMMENT}(?:(?<![\\w.])(?!${GO_HANDLE}\\.)\\w+\\.(?:Skip(?:f|Now)\\b|Skip[ \\t]*\\([ \\t]*["\`])|\\b${GO_HANDLE}\\.Skip(?:f|Now)?\\b(?![ \\t]*\\())`;
 const GO_SKIP = `\\b${GO_HANDLE}\\.Skip(?:f|Now)?\\((?:(?<!${GO_PLATFORM_GUARD}\\b${GO_HANDLE}\\.Skip(?:f|Now)?\\()|(?![^\\n]*\\)[ \\t]*\\r?\\n[ \\t]*\\}))`;
 const SKIP_TEST = '\\bself\\.skipTest[ \\t]*\\(';
 const PYTEST_SKIP = '\\bpytest\\.skip[ \\t]*\\(';

@@ -611,6 +611,12 @@ A reviewer who had not written the fixes attacked 0.2.1 before its release (18 D
 - **NB-517** A `# pylint: disable=rule` at the end of a line of code silences that line only, so moving a `disable-next` there is not a widening; on its own line, or with `all`, it is.
 - **NB-518** A test tool pointed to a patched copy (`patch:` of yarn) is pointed elsewhere, as in NB-475.
 
+### False alarms found by the replay of 0.2.1
+
+- **NB-519** A Go `Skip()` with nothing, on a name that is not a handle of the testing package (`zap.Skip()`, a field of the logger), is not a skip, and no Go skip counts after a `//` on its line with no quote after it.
+- **NB-520** A rise that tighten wrote into the lock with the swap of NB-488, in the files the change explains, is settled by the approval as it was measured: the lock never stands above what the check measures.
+- **NB-521** An interpolation in the template name of a test (`${retry}`) is not its options; an options object passed to the test still is.
+
 ## What Noback cannot guarantee
 
 - It must be run from a copy the change cannot edit: a released version, or the base commit. A tool run from the tree under review can be rewritten by that tree.

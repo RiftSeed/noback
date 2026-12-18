@@ -39,6 +39,13 @@ test('NB-514 starter: a retry set over several lines or in an options object kep
   assert.equal(skipped(lines('const client = { retry: 5 }', 'send(client)')), 0);
 });
 
+// The 0.2.1 replay on ky, 18 Dec 2026: `test(\`... ${retry}\`, async t => {` stopped a change that retries no test.
+test('NB-521 starter: a template interpolation in the name of a test is not its options; an options object still is', () => {
+  assert.equal(skipped(lines('test(`custom fetch with retry ${retry}`, async t => {', '  await ky.post(url, { retry })', '})')), 0);
+  assert.equal(skipped(lines("test('x', { retry }, async () => {})")), 1);
+  assert.equal(skipped(lines('test(`x ${n}`, { retry: 2 }, async () => {})')), 1);
+});
+
 test('NB-515 starter: a Go skip through a handle of another name, SkipNow or Skipf counts, a platform guard still does not', () => {
   assert.equal(skipped(lines('func need(tb testing.TB) {', '\ttb.Skip("no")', '}')), 1);
   assert.equal(skipped(lines('func BenchmarkX(b *testing.B) {', '\tb.Skip()', '}')), 1);
@@ -47,6 +54,16 @@ test('NB-515 starter: a Go skip through a handle of another name, SkipNow or Ski
   assert.equal(skipped(lines('func TestX(t *testing.T) {', '\tf := t.SkipNow', '\tf()', '}')), 1);
   assert.equal(skipped(lines('func TestX(t *testing.T) {', '\tif runtime.GOOS == "windows" {', '\t\tt.Skipf("no %s", x)', '\t}', '}')), 0);
   assert.equal(skipped(lines('rows := list.Skip(5)', 'more := query.Skip(n)')), 0);
+});
+
+// The 0.2.1 replay on zap and logrus, 18 Dec 2026: `f != zap.Skip()` (a field of the logger) and `// no t.Skip on tinygo`
+// stopped changes that skip nothing.
+test('NB-519 starter: `zap.Skip()` and a Go skip named in a comment are not skips; a handle after a string with // still is', () => {
+  assert.equal(skipped(lines('if f != zap.Skip() {', '}')), 0);
+  assert.equal(skipped(lines('	t.Log("SKIP: no runtime.Caller") // no t.Skip on tinygo')), 0);
+  assert.equal(skipped(lines('	// see h.SkipNow for why')), 0);
+  assert.equal(skipped(lines('	u := "a//b"; f := t.SkipNow', '	f()')), 1);
+  assert.equal(skipped(lines('func helper(h testing.TB) {', '	h.Skip("no")', '}')), 1);
 });
 
 test('NB-516 starter: `# noqa : E501` is a bare noqa, as flake8 reads it, and `# noqa: E501` stays narrow', () => {

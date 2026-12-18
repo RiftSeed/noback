@@ -17,6 +17,7 @@ import { globsOf, measureDetailed } from './measure.mjs';
 import { removalAsks, removalClaim, removalLines } from './removed.mjs';
 import { testMoves } from './testmoves.mjs';
 import { statedJudge } from './stated.mjs';
+import { widenedExtras } from './widened.mjs';
 
 const EMPTY = Buffer.alloc(0);
 // The lines shown to the person who approves, at most this many for one ratchet.
@@ -155,7 +156,11 @@ function settledStep(root, base, working, name) {
   const narrow = rest.length === 0 ? { measured: {}, lines: [] } : narrowRise(root, name, def, base.commit, rest);
   if (narrow === null) return null;
   const counted = countsIn(name, def, root, claimedKeys.map((key) => readNow(root, key)), claimedKeys);
-  const measured = { ...narrow.measured, ...Object.fromEntries(claimedKeys.map((key, index) => [key, counted[index]])) };
+  // NB-520: 18 Dec 2026, the 0.2.1 replay on click: a narrow skip removed and two new ones the change explains, in one
+  // file, were measured with the swap of NB-488, and tighten wrote that into the lock; read here without it, the lock
+  // stood above what was measured and no approval could settle it. The claimed files are read as they are measured.
+  const widened = new Map(widenedExtras(name, def, root, claimedKeys.map((key) => ({ rel: key, real: join(root, key) })), base.commit));
+  const measured = { ...narrow.measured, ...Object.fromEntries(claimedKeys.map((key, index) => [key, counted[index] + (widened.get(key) ?? 0)])) };
   if (keys.some((key) => own(now, key) > own(measured, key))) return null;
   const used = (lines?.claimed ?? []).filter((item) => claimedKeys.includes(item.file));
   const shown = claimedKeys.length === 0 ? [] : gainedOf(root, name, def, base.commit, claimedKeys);

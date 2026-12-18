@@ -52,6 +52,29 @@ test('NB-488 widened: a marker that stays as it is, in a file that changed, pass
   assert.equal(check(repo).status, 0);
 });
 
+// The 0.2.1 replay on click, 18 Dec 2026: the lock tighten wrote with the swap of NB-488 could not be settled.
+test('NB-520 widened: a narrow skip removed beside new skips the change explains is settled by the approval, as tighten wrote it', () => {
+  const skips = starterConfig(['**/test_*.py'], { python: true }).ratchets['skipped-tests'];
+  const body = (name) => `def ${name}():\n    assert run()\n\n\n`;
+  const windows = '@pytest.mark.skipif(WIN, reason="w")\n';
+  const flaky = '@pytest.mark.skipif(\n    MAC and sys.version_info >= (3, 13) and not sys._is_gil_enabled(),\n    reason="flaky",\n)\n';
+  const repo = makeRepo({
+    'tests/test_u.py': `import pytest\n\n\n${windows}${body('test_a')}${flaky}${body('test_b')}`,
+    '.noback/approvers': 'alice\n',
+    'noback.json': config({ 'skipped-tests': skips }, { approval: { mode: 'review', approvers: '.noback/approvers' } }),
+    'noback.lock.json': lockOf({ 'skipped-tests': { 'tests/test_u.py': 2 } }),
+  });
+  git(repo, 'checkout', '-q', '-b', 'feature');
+  write(repo, 'tests/test_u.py', `import pytest\n\n\n${windows}${body('test_a')}${body('test_b')}${windows}${body('test_c')}${windows}${body('test_d')}`);
+  commitAll(repo, 'change');
+  assert.equal(cli(repo, ['tighten', '--base', 'main']).status, 0);
+  commitAll(repo, 'tighten');
+  const report = JSON.parse(cli(repo, ['check', '--base', 'main', '--json']).stdout);
+  const lock = report.loosenings.find((item) => item.key === 'lock:skipped-tests');
+  assert.equal(lock?.covered, true, JSON.stringify(report.loosenings));
+  assert.equal(lock?.settled, true);
+});
+
 // NB-490, NB-491: the range and line suppressions of ruff are counted; the formatter switches are not.
 const countOf = (pattern, text) => (text.match(new RegExp(pattern, 'gm')) ?? []).length;
 test('NB-490 ruff: disable and ignore are counted as suppressions, enable and the formatter switches are not', () => {
