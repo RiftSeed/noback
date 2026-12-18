@@ -51,3 +51,28 @@ test('NB-488 widened: a marker that stays as it is, in a file that changed, pass
   commitAll(repo, 'unrelated edit');
   assert.equal(check(repo).status, 0);
 });
+
+// NB-490, NB-491: the range and line suppressions of ruff are counted; the formatter switches are not.
+const countOf = (pattern, text) => (text.match(new RegExp(pattern, 'gm')) ?? []).length;
+test('NB-490 ruff: disable and ignore are counted as suppressions, enable and the formatter switches are not', () => {
+  const { pattern, narrow } = suppressions().match;
+  for (const line of ['# ruff: disable[E501]', '# ruff: disable', '# ruff: ignore[E501]', '# ruff: ignore', '# ruff: file-ignore[E501]', '# ruff: noqa: E501']) {
+    assert.equal(countOf(pattern, line), 1, line);
+  }
+  for (const line of ['# ruff: enable[E501]', '# ruff: enable', '# fmt: off', '# fmt: on', '# fmt: skip', '# ruff: isort: skip_file', 'x = 1  # ruff is a linter']) {
+    assert.equal(countOf(pattern, line), 0, line);
+  }
+  assert.equal(countOf(narrow, '# ruff: ignore[E501]'), 1);
+  for (const line of ['# ruff: disable[E501]', '# ruff: ignore', '# ruff: file-ignore[E501]']) assert.equal(countOf(narrow, line), 0, line);
+});
+
+test('NB-490 ruff: a new range suppression is a rise, and a `# fmt: off` is not', () => {
+  const repo = suppressionRepo({ 'a.py': 'x = 1\n' }, { 'a.py': 0 });
+  write(repo, 'a.py', 'x = 1\n# fmt: off\ny = [1,2]\n# fmt: on\n');
+  commitAll(repo, 'format switch');
+  assert.equal(check(repo).status, 0);
+  write(repo, 'a.py', 'x = 1\n# ruff: disable[E501]\ny = 2\n# ruff: enable[E501]\n');
+  commitAll(repo, 'range');
+  const run = check(repo);
+  assert.equal(run.status, 1, run.stdout);
+});
