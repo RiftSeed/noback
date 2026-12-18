@@ -12,6 +12,11 @@ import { showAt } from './git.mjs';
 export const CODEOWNERS_PLACES = ['.github/CODEOWNERS', 'CODEOWNERS', 'docs/CODEOWNERS'];
 // What a record path looks like: whoever owns it reviews every new record.
 export const RECORD_PROBE = '.noback/deviations/x.json';
+// NB-500: 18 Dec 2026, found by the 0.2.1 fresh-eyes attack: a line `/.noback/deviations/2*` or `*-*.json` with no
+// owner left x.json owned and the real records (`<date>-<ratchet>-<hash>.json`, createRecord) with nobody.
+export const REALISTIC_RECORD_PROBE = '.noback/deviations/20261218-x-0123abcd.json';
+// NB-501: GitHub ignores a CODEOWNERS file over 3 MB: it then owns nothing.
+export const CODEOWNERS_MAX_BYTES = 3 * 1024 * 1024;
 // A user or a team (@name, @org/team), or an e-mail address.
 const OWNER = /^@[A-Za-z0-9][A-Za-z0-9-]*(?:\/[A-Za-z0-9_.-]+)?$|^[^@\s]+@[^@\s]+$/;
 const UNREADABLE = /[![\\]/;
@@ -62,6 +67,7 @@ export function ownersOf(rules, path) {
 export function codeownersAt(root, commit) {
   for (const file of CODEOWNERS_PLACES) {
     const content = showAt(root, commit, file);
+    if (content !== null && content.length > CODEOWNERS_MAX_BYTES) return { file, rules: [] }; // NB-501: ignored by GitHub, so it owns nothing
     if (content !== null) return { file, rules: parseCodeowners(content.toString('utf8'), `${file} at base`) };
   }
   return null;

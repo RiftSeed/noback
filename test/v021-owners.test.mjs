@@ -147,8 +147,8 @@ test('NB-494 attributes: an emptied .gitattributes, or the lock line made to nam
   assert.equal(check(gone).status, 1);
 });
 
-test('NB-495 attributes: an unrelated line, another rule for the lock, and a base with none pass', () => {
-  for (const text of [`${ATTRIBUTES}*.png binary\n`, '/noback.lock.json merge=union\n', `*.png binary\n${ATTRIBUTES}`]) {
+test('NB-495 attributes: an unrelated line, and a base with none pass', () => {
+  for (const text of [`${ATTRIBUTES}*.png binary\n`, `*.png binary\n${ATTRIBUTES}`]) {
     const repo = owned();
     write(repo, '.gitattributes', text);
     commitAll(repo, 'attributes');
@@ -173,4 +173,86 @@ test('NB-489 widened: in mode review the approval of the pull request does not s
   const run = check(repo);
   assert.equal(run.status, 1, run.stdout);
   assert.doesNotMatch(run.stdout, /settled/);
+});
+
+// NB-496 to NB-499 (18 Dec 2026, found by the 0.2.1 fresh-eyes attack): the effective merge attribute of the lock.
+const ATTRIBUTE_LOOSENINGS = [
+  ['merge=text', 'noback.lock.json merge=text\n'],
+  ['a later *.json merge=text', `${ATTRIBUTES}*.json merge=text\n`],
+  ['a later line for the lock with merge=text', `${ATTRIBUTES}noback.lock.json merge=text\n`],
+  ['a later * !merge', `${ATTRIBUTES}* !merge\n`],
+  ['a made-up driver', 'noback.lock.json merge=noconflict\n'],
+  ['merge=union', '/noback.lock.json merge=union\n'],
+  ['a macro that sets merge', '[attr]soft merge\nnoback.lock.json soft\n'],
+  ['a later line that leaves binary for text', `${ATTRIBUTES}noback.lock.json -binary merge\n`],
+];
+for (const [label, text] of ATTRIBUTE_LOOSENINGS) {
+  test(`NB-496 attributes: ${label} stops, as git then merges the lock as text`, () => {
+    const repo = owned();
+    write(repo, '.gitattributes', text);
+    commitAll(repo, 'attributes');
+    const run = check(repo);
+    assert.equal(run.status, 1, run.stdout);
+    assert.match(run.stdout, /loosening not covered: attributes/);
+  });
+}
+
+const SAFE_ATTRIBUTES = [
+  ['the binary macro', 'noback.lock.json binary\n'],
+  ['an unset merge', 'noback.lock.json -merge\n'],
+  ['a pattern at any depth', '**/noback.lock.json merge=binary\n'],
+  ['an anchored pattern', '/noback.lock.json merge=binary\n'],
+  ['a glob', '*.lock.json merge=binary\n'],
+  ['a macro defined by the file', '[attr]hand -merge\nnoback.lock.json hand\n'],
+  ['a later line that restores it', `${ATTRIBUTES}*.json merge=text\nnoback.lock.json merge=binary\n`],
+];
+for (const [label, text] of SAFE_ATTRIBUTES) {
+  test(`NB-497 attributes: ${label} keeps the lock merged by hand and passes`, () => {
+    const repo = owned();
+    write(repo, '.gitattributes', text);
+    commitAll(repo, 'attributes');
+    const run = check(repo);
+    assert.equal(run.status, 0, run.stdout);
+  });
+}
+
+test('NB-498 attributes: a line for another path or a later *.png merge=text does not touch the lock', () => {
+  const repo = owned();
+  write(repo, '.gitattributes', `${ATTRIBUTES}*.png merge=text\nsub/noback.lock.json merge=text\n/other/* merge=text\n`);
+  commitAll(repo, 'attributes');
+  assert.equal(check(repo).status, 0);
+});
+
+// NB-500: the records are named <date>-<ratchet>-<hash>.json; the probe must look like one.
+for (const line of ['/.noback/deviations/2*', '*-*.json']) {
+  test(`NB-500 codeowners: a later ${line} with no owner stops, as the real records have nobody`, () => {
+    const repo = owned();
+    write(repo, '.github/CODEOWNERS', `${OWNERS}${line}\n`);
+    commitAll(repo, 'owners');
+    const run = check(repo);
+    assert.equal(run.status, 1, run.stdout);
+    assert.match(run.stdout, /loosening not covered: owners/);
+  });
+}
+
+// NB-501: GitHub ignores a CODEOWNERS over 3 MB.
+test('NB-501 codeowners: a file over 3 MB stops, one just under it passes', () => {
+  const pad = (bytes) => `# ${'x'.repeat(bytes)}\n`;
+  const big = owned();
+  write(big, '.github/CODEOWNERS', `${OWNERS}${pad(3 * 1024 * 1024)}`);
+  commitAll(big, 'huge');
+  const run = check(big);
+  assert.equal(run.status, 1, run.stdout);
+  assert.match(run.stdout, /loosening not covered: owners/);
+  const fine = owned();
+  write(fine, '.github/CODEOWNERS', `${OWNERS}${pad(3 * 1024 * 1024 - 1024)}`);
+  commitAll(fine, 'large');
+  assert.equal(check(fine).status, 0);
+});
+
+test('NB-501 codeowners: a base over 3 MB was no owner, so the change is no loss', () => {
+  const repo = ownedRepo({ '.github/CODEOWNERS': `${OWNERS}# ${'x'.repeat(3 * 1024 * 1024)}\n`, '.gitattributes': ATTRIBUTES });
+  write(repo, '.github/CODEOWNERS', '# nobody\n');
+  commitAll(repo, 'owners');
+  assert.equal(check(repo).status, 0);
 });

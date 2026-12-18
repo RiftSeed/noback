@@ -9,18 +9,20 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { CONFIG_FILE } from './config.mjs';
-import { codeownersAt, codeownersInTree, ownersOf, parseCodeowners, RECORD_PROBE } from './codeowners.mjs';
+import { codeownersAt, codeownersInTree, CODEOWNERS_MAX_BYTES, ownersOf, parseCodeowners, RECORD_PROBE, REALISTIC_RECORD_PROBE } from './codeowners.mjs';
 import { showAt } from './git.mjs';
 import { ATTRIBUTES_FILE, hasLockMergeRule, WORKFLOW_FILE } from './setup.mjs';
 
 // The paths `init` gives an owner (setup.mjs): the records, the approvers, the rules, the workflows, the guard.
-const PROBES = [RECORD_PROBE, '.noback/approvers', CONFIG_FILE, WORKFLOW_FILE, '.claude/settings.json'];
+const PROBES = [RECORD_PROBE, REALISTIC_RECORD_PROBE, '.noback/approvers', CONFIG_FILE, WORKFLOW_FILE, '.claude/settings.json'];
 
 const loosening = (key, message) => ({ key, message, coverable: true });
 
 function rulesInTree(root) {
   const found = codeownersInTree(root);
   if (found === null) return null;
+  // NB-501, 18 Dec 2026, found by the 0.2.1 fresh-eyes attack: GitHub ignores a CODEOWNERS over 3 MB, so it owns nothing (fail closed, as a parse failure does).
+  if (Buffer.byteLength(found.text) > CODEOWNERS_MAX_BYTES) return null;
   try {
     return parseCodeowners(found.text, found.file);
   } catch {
