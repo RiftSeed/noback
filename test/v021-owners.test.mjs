@@ -174,3 +174,12 @@ test('NB-489 widened: in mode review the approval of the pull request does not s
   assert.equal(run.status, 1, run.stdout);
   assert.doesNotMatch(run.stdout, /settled/);
 });
+
+// NB-516: 18 Dec 2026, found by the 0.2.1 fresh-eyes attack: `# noqa: E501` made `# noqa : E501` (bare for flake8) passed.
+test('NB-516 widened: a noqa whose colon moved away from the word is a bare noqa and stops at the same count', () => {
+  const repo = suppressionRepo({ 'a.py': 'x = 1  # noqa: E501\n' }, { 'a.py': 1 });
+  write(repo, 'a.py', 'x = 1  # noqa : E501\n');
+  commitAll(repo, 'widen');
+  const run = check(repo);
+  assert.equal(run.status, 1, run.stdout);
+});

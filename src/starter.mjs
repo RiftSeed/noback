@@ -55,12 +55,17 @@ const anyCase = (word) => word.replace(/[a-z]/g, (letter) => `[${letter}${letter
 const NOQA = anyCase('noqa');
 const NARROW_TAILS = {
   eslint: '-(?:next-)?line[ \\t]+[@\\w]',
-  noqa: '[ \\t]*:[ \\t]*[A-Z]+[0-9]+',
+  // NB-516: 18 Dec 2026, found by the 0.2.1 fresh-eyes attack: flake8 reads `# noqa(?::[\\s]?(?P<codes>...))?`, so a
+  // space before the colon makes the marker bare, and more than one space after it too.
+  noqa: ':[ \\t]?[A-Z]+[0-9]+',
   biome: '[ \\t]+lint/\\w',
   deno: '[ \\t]+[a-z]',
   nolint: ':[a-z]',
   lint: 'ignore[ \\t]+[A-Z]+[0-9]',
-  pylint: 'disable-next=[a-z]',
+  // NB-517: 18 Dec 2026, found by the 0.2.1 fresh-eyes attack: a `# pylint: disable=rule` after code on its line has the
+  // scope of a disable-next on the line above, so moving one to the other is no step back. On a line of its own it
+  // holds to the end of its block and is not narrow; `all` names nothing.
+  pylint: '(?:disable-next=[a-z]|disable=(?!all\\b)[a-z](?<=^[ \\t]*[^\\s#][^\\n]*))',
   nosec: '[ \\t]+[BG][0-9]',
 };
 const ESLINT = '(?://|/\\*+|<!--)[ \\t]*eslint-disable';
@@ -209,7 +214,12 @@ const CHAIN = `(?:\\.${ANY_MODIFIER})*`;
 const ATTRIBUTE_AT = '(?<=^[ \\t]*(?:(?:#\\[[^\\]\\n]{0,200}\\]|@[\\w.]+(?:\\([^)\\n]{0,200}\\))?)[ \\t]*){0,8})';
 const JS_SKIP = `${TEST_NAME}${CHAIN}\\.(?:skip|todo|fixme)\\b(?!\\s*\\(\\s*\\d)`;
 const UNITTEST_SKIP = '@unittest\\.skip';
-const GO_SKIP = `\\bt\\.Skip(?:f|Now)?\\((?:(?<!${GO_PLATFORM_GUARD}\\bt\\.Skip(?:f|Now)?\\()|(?![^\\n]*\\)[ \\t]*\\r?\\n[ \\t]*\\}))`;
+// NB-515: 18 Dec 2026, found by the 0.2.1 fresh-eyes attack: `tb.Skip(...)` in a helper, `b.Skip`, `SkipNow`, `Skipf` on
+// another handle, and `f := t.SkipNow; f()` passed. The handle names of the testing package are read as `t` is; any
+// other name counts for `SkipNow` and `Skipf`, and for `Skip(` with a string or nothing (`list.Skip(5)` is not Go).
+const GO_HANDLE = '(?:t|b|f|m|tb)';
+const GO_SKIP_ELSE = `(?<![\\w.])(?!${GO_HANDLE}\\.)\\w+\\.(?:Skip(?:f|Now)\\b|Skip[ \\t]*\\([ \\t]*["\`)])|\\b${GO_HANDLE}\\.Skip(?:f|Now)?\\b(?![ \\t]*\\()`;
+const GO_SKIP = `\\b${GO_HANDLE}\\.Skip(?:f|Now)?\\((?:(?<!${GO_PLATFORM_GUARD}\\b${GO_HANDLE}\\.Skip(?:f|Now)?\\()|(?![^\\n]*\\)[ \\t]*\\r?\\n[ \\t]*\\}))`;
 const SKIP_TEST = '\\bself\\.skipTest[ \\t]*\\(';
 const PYTEST_SKIP = '\\bpytest\\.skip[ \\t]*\\(';
 const NOT_A_COMMENT_GO = `(?<!^[ \\t]*//[^\\n]{0,${COMMENT_REACH}})`;
@@ -217,7 +227,7 @@ const GO_DYNAMIC_METHOD = `\\bMethodByName[ \\t]*\\(${NOT_A_COMMENT_GO}[ \\t]*(?
 const SKIPPED = [
   // Not followed by a number: `it.skip(1)` is an iterator, not a test.
   JS_SKIP, '\\bx(?:it|test|describe)\\(',
-  UNITTEST_SKIP, GO_SKIP,
+  UNITTEST_SKIP, GO_SKIP, GO_SKIP_ELSE,
   ahead('#\\[ignore\\b', ATTRIBUTE_AT), ahead('@Disabled\\b', ATTRIBUTE_AT), ahead('@Ignore\\b', ATTRIBUTE_AT),
   // Round 9, track H. 16 Dec 2026, a fresh evaluator: `@pytest.mark.xfail`, `pytest.skip()` in a test,
   // `pytest.importorskip()` at the top of a module and `__test__ = False` passed. A mark of pytest
