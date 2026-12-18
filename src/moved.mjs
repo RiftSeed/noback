@@ -17,7 +17,6 @@ import { liveSpans } from './live.mjs';
 import { declaredKeys, markReader } from './marked.mjs';
 import { compileGlob } from './glob.mjs';
 import { alwaysTrueVersion, DEFAULT_TEST_GLOBS, TYPE_TEST_GLOBS } from './starter.mjs';
-import { declaredFloor } from './support.mjs';
 import { identitiesIn, reachedBy } from './match.mjs';
 import { typecheckReader } from './include.mjs';
 import { BLOCK_REACH, isExpectErrorOnly, isNarrowTestLint, isTestFile, typeTestOf } from './testfiles.mjs';
