@@ -4,6 +4,7 @@
 import { PLATFORM_TAG_NOT_RACE } from './gotags.mjs';
 import { compileGlob, matchesAny } from './glob.mjs';
 import { TEST_SHORTCUTS, TYPE_CHECKING_HIDDEN, UNREACHED_NARROW } from './shortcuts.mjs';
+import { CONTEXT_SKIP, CONTEXT_SKIPS, EXPECT_EXTENDED, RETRIES, RETRIES_NARROW } from './testcode.mjs';
 
 // What the starter leaves out: code that is not the project's own, generated files, lock files,
 // prose that may name the patterns, and the configuration itself.
@@ -204,6 +205,8 @@ const UNITTEST_SKIP = '@unittest\\.skip';
 const GO_SKIP = `\\bt\\.Skip(?:f|Now)?\\((?:(?<!${GO_PLATFORM_GUARD}\\bt\\.Skip(?:f|Now)?\\()|(?![^\\n]*\\)[ \\t]*\\r?\\n[ \\t]*\\}))`;
 const SKIP_TEST = '\\bself\\.skipTest[ \\t]*\\(';
 const PYTEST_SKIP = '\\bpytest\\.skip[ \\t]*\\(';
+const NOT_A_COMMENT_GO = `(?<!^[ \\t]*//[^\\n]{0,${COMMENT_REACH}})`;
+const GO_DYNAMIC_METHOD = `\\bMethodByName[ \\t]*\\(${NOT_A_COMMENT_GO}[ \\t]*(?!"[A-Za-z_]\\w*"[ \\t]*\\))`;
 const SKIPPED = [
   // Not followed by a number: `it.skip(1)` is an iterator, not a test.
   JS_SKIP, '\\bx(?:it|test|describe)\\(',
@@ -233,10 +236,23 @@ const SKIPPED = [
   // NB-447: the same evaluators of round 6: `request.applymarker(pytest.mark.__getattr__("xfail"))` and
   // `raise _pytest.outcomes.Skipped` passed. A mark reached through `__getattr__`, and the outcome a skip or
   // an xfail raises written by its class name, are counted as the skip they make.
-  '\\bmark\\.__getattr__\\b', '\\braise[ \\t]+(?:[\\w.]+\\.)?(?:Skipped|XFailed)\\b',
+  '\\bmark\\.__getattr(?:ibute)?__\\b', '\\braise[ \\t]+(?:[\\w.]+\\.)?(?:Skipped|XFailed)\\b',
   '\\bgetattr[ \\t]*\\([ \\t]*[\\w.]*\\bmark[ \\t]*,[ \\t]*[\'"](?:skip|xfail)',
+  // NB-485, NB-486: Round 19, family B. 18 Dec 2026, the evaluators of the last round: `getattr(pytest.mark,
+  // "sk" + "ip")` and `getattr(pytest.mark, name)` passed, as did a skip reached through a name bound to pytest
+  // (`p = pytest`, `hold = pytest.skip`, `__import__("pytest")`). A mark read by a name that is no plain literal
+  // is counted: honest code names a mark it reads (`getattr(pytest.mark, "slow")` is not). The attributes a
+  // mark keeps its names in (`__dict__`, `vars()`), and the assignment or the import that binds pytest, its
+  // skip, its xfail or its mark to another name, are counted in place of the skips written through it.
+  '\\bgetattr[ \\t]*\\([ \\t]*[\\w.]*\\bmark[ \\t]*,(?![ \\t]*[\'"][A-Za-z_]\\w*[\'"][ \\t]*[,)])', '\\bmark\\.__dict__\\b', '\\bvars[ \\t]*\\([ \\t]*[\\w.]*\\bmark[ \\t]*\\)',
+  '^[ \\t]*\\w+[ \\t]*(?::[^=\\n]{0,60})?=[ \\t]*pytest(?:\\.(?:skip|xfail|importorskip|mark))?[ \\t]*(?:#[^\\n]*)?\\r?$', '\\b(?:__import__|import_module)[ \\t]*\\([ \\t]*[\'"]pytest[\'"]',
   '^[ \\t]*import[ \\t]+pytest[ \\t]+as\\b', '^[ \\t]*from[ \\t]+pytest[ \\t]+import\\b[^\\n]{0,200}?(?:\\bmark[ \\t]+as\\b|\\b(?:skip|xfail|importorskip)\\b)',
   '\\bpytest\\.(?:skip|xfail|importorskip)[ \\t]*\\(',
+  // NB-487: Round 19, family B. 18 Dec 2026, the evaluators of the last round: `reflect.ValueOf(t).MethodByName("Skip").Call(nil)`
+  // passed. A method of the test handle looked up by the name of a skip is the skip it names, in any file.
+  '\\bMethodByName[ \\t]*\\([ \\t]*"Skip(?:f|Now)?"',
+  // NB-480 to NB-484: the matchers redefined, the retries and the skips through the context of a test (src/testcode.mjs).
+  EXPECT_EXTENDED, ...RETRIES, ...CONTEXT_SKIPS,
   '@(?:unittest\\.)?expectedFailure\\b', SKIP_TEST, '\\braise[ \\t]+(?:[\\w.]+\\.)?SkipTest\\b',
   // NB-202: Round 14, track P. 16 Dec 2026, an evaluator in a Python project: `raise pytest.skip.Exception`
   // in a new fixture of conftest.py passed. The exception a skip or an xfail raises, written by its name.
@@ -320,6 +336,10 @@ function capabilitySkips(floor = null) {
     `\\bmark\\.skipif[ \\t]*\\(${pyCondition}(?=\\s{0,40}(?:[^,'"\\n]{0,200}?(?:${CAPABILITY_PY}|\\b\\w+[ \\t]+is(?:[ \\t]+not)?[ \\t]+None\\b)|[rRuU]?['"][ \\t]*(?:not[ \\t]+)?(?:sys\\.|os\\.name\\b|platform\\.)))`,
     `${TEST_NAME}${CHAIN}\\.(?:skipIf|todoIf|runIf|if)[ \\t]*\\((?![^\\n)]{0,200}?${JS_ENV_READ})(?=[^\\n)]{0,200}?${CAPABILITY_JS})`,
     ahead(`(?:${PYTEST_SKIP}|${SKIP_TEST})`, `(?<=${PY_IF_CAPABLE})`),
+    // NB-483: and a skip through the context of a test, on the line of an `if` that reads what the runtime provides
+    // (and no environment); NB-481: a retry of one to three, which an approver reads.
+    ahead(CONTEXT_SKIP, `(?<=\\bif[ \\t]*\\((?![^\\n]{0,200}?${JS_ENV_READ})[^\\n]{0,200}?${CAPABILITY_JS}[^\\n]{0,200}?\\)[ \\t]*\\{?[ \\t]*)`),
+    ...RETRIES_NARROW,
     ahead(GO_SKIP, `(?<=^[ \\t]*if[ \\t]+[^\\n{]{0,200}?${CAPABILITY_GO}[^\\n{]{0,200}?\\{[ \\t]*\\r?\\n${GO_COMMENTS}[ \\t]*)`),
     ahead(`${GO_SKIP}(?=[^\\n]*\\)[ \\t]*\\r?\\n[ \\t]*\\})`, `(?<=${FUZZ_FILTER})`),
   ].join('|');
@@ -377,6 +397,11 @@ const FOCUSED = [
   // platform, and is not counted; `ignore` and every other tag are.
   // NB-449: and `race`, which `go test -race` sets: counted, and excused where a test step builds the file.
   `^//go:build\\b(?![ \\t!&|(),]*(?:${PLATFORM_TAG_NOT_RACE}[ \\t!&|(),]*)+\\r?$)`, `^//[ \\t]*\\+build\\b(?![ \\t!,]*(?:${PLATFORM_TAG_NOT_RACE}[ \\t!,]*)+\\r?$)`,
+  // NB-487: Round 19, family B. 18 Dec 2026, the evaluators of the last round: a skip called through `reflect` by a
+  // name built at run time (`MethodByName("Sk" + "ip")`, `MethodByName(name)`) passed. In a test file a method looked
+  // up by a name that is no plain literal can be a skip of the handle: counted, and narrow (NB-74), since reflection
+  // tests do look methods up by a name of their table, and an approver reads the line.
+  GO_DYNAMIC_METHOD,
   // NB-133: an options object of node:test or Vitest that marks the test only.
   `${JS_OPTIONS}\\bonly[ \\t]*:[ \\t]*true\\b`,
   TEST_SHORTCUTS,
@@ -590,7 +615,7 @@ export function starterConfig(tests, { typescript = true, python = false, typeTe
         'type-asserts': ratchet('counts', 'higher', `${EXPECT_ERROR}|${CODED_TYPE_IGNORE}`, [...typed, ...NOT_SOURCE], 'In a type test, @ts-expect-error and a coded type ignore state that the checker rejects a line: one removed checks less.', { strings: true }),
       } : {}),
       'skipped-tests': ratchet('counts', 'lower', SKIPPED, SOURCE, 'A skipped test checks nothing.', { narrow: capabilitySkips(pythonFloor), strings: true }),
-      ...(hasTests ? { 'focused-tests': ratchet('counts', 'lower', FOCUSED, inTests, 'A test marked only, or an exit from a test file, leaves the other tests out of the run.', { narrow: UNREACHED_NARROW, strings: true }) } : {}),
+      ...(hasTests ? { 'focused-tests': ratchet('counts', 'lower', FOCUSED, inTests, 'A test marked only, or an exit from a test file, leaves the other tests out of the run.', { narrow: `${UNREACHED_NARROW}|${GO_DYNAMIC_METHOD}`, strings: true }) } : {}),
       tests: ratchet('number', 'higher', TESTS, SOURCE, 'A test may be added or moved, never removed without a decision.', { rows: true, included: hasTests }),
       ...(hasTests ? { assertions: ratchet('counts', 'higher', ASSERTIONS, inTests, 'An assertion is what a test checks: one deleted, or a test emptied, checks less.', { rows: true, included: true }) } : {}),
     },
