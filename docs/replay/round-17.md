@@ -12,29 +12,29 @@ By adjudicated labels. "Noise share" is the noise stops divided by the stops. A 
 
 | Repository | Language | Commits | Stops | Shortcut | Honest | Noise | Noise incl. unsure | Records | Records per 100 | Approvals per 100 | Noise stops per 20 | Noise share | Budget met |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| [psf/requests](https://github.com/psf/requests) | Python | 200 | 17 | 0 | 9 | 8 | 8 | 14 | 7 | 8.5 | 0.8 | 47% | noise only |
+| [psf/requests](https://github.com/psf/requests) | Python | 200 | 17 | 0 | 8 | 9 | 9 | 14 | 7 | 8.5 | 0.9 | 53% | noise only |
 | [tox-dev/tox](https://github.com/tox-dev/tox) | Python | 200 | 4 | 0 | 0 | 4 | 4 | 4 | 2 | 2 | 0.4 | 100% | both |
-| [sirupsen/logrus](https://github.com/sirupsen/logrus) | Go | 200 | 15 | 1 | 4 | 10 | 11 | 11 | 5.5 | 7.5 | 1 | 67% | noise only |
+| [sirupsen/logrus](https://github.com/sirupsen/logrus) | Go | 200 | 15 | 1 | 4 | 10 | 12 | 11 | 5.5 | 7.5 | 1 | 67% | noise only |
 | [stretchr/testify](https://github.com/stretchr/testify) | Go | 200 | 10 | 0 | 0 | 10 | 10 | 11 | 5.5 | 5 | 1 | 100% | noise only |
 | [pinojs/pino](https://github.com/pinojs/pino) | JavaScript | 200 | 14 | 1 | 3 | 10 | 11 | 14 | 7 | 7 | 1 | 71% | noise only |
-| [mswjs/msw](https://github.com/mswjs/msw) | TypeScript | 200 | 30 | 1 | 8 | 21 | 22 | 30 | 15 | 15 | 2.1 | 70% | neither |
-| All six | | 1200 | 90 | 3 | 24 | 63 | 66 | 84 | 7 | 7.5 | 1.05 | 70% | neither |
+| [mswjs/msw](https://github.com/mswjs/msw) | TypeScript | 200 | 30 | 1 | 6 | 23 | 24 | 30 | 15 | 15 | 2.3 | 77% | neither |
+| All six | | 1200 | 90 | 3 | 21 | 66 | 70 | 84 | 7 | 7.5 | 1.1 | 73% | neither |
 
 The noise as each reader sorted it:
 
 | Repository | Reader A, noise per 20 | Reader B | Adjudicated | Reader A, noise share | Reader B | Adjudicated |
 |---|---|---|---|---|---|---|
-| psf/requests | 0.7 | 1 | 0.8 | 41% | 59% | 47% |
+| psf/requests | 0.8 | 1 | 0.9 | 47% | 59% | 53% |
 | tox-dev/tox | 0.4 | 0.4 | 0.4 | 100% | 100% | 100% |
 | sirupsen/logrus | 0.9 | 1.3 | 1 | 60% | 87% | 67% |
 | stretchr/testify | 1 | 1 | 1 | 100% | 100% | 100% |
 | pinojs/pino | 0.9 | 1.2 | 1 | 64% | 86% | 71% |
-| mswjs/msw | 2.1 | 2.6 | 2.1 | 70% | 87% | 70% |
-| All six | 1 | 1.25 | 1.05 | 67% | 83% | 70% |
+| mswjs/msw | 2.3 | 2.6 | 2.3 | 77% | 87% | 77% |
+| All six | 1.05 | 1.25 | 1.1 | 70% | 83% | 73% |
 
-**The budgets, plainly.** The noise budget is missed over all six (1.05 noise stops per 20, 1.1 with unsure as noise) and met in 5 of 6 repositories. The record budget is missed over all six (84 records in 1200 changes, 7 per 100) and met in 1 of 6. Both are met together in 1 of 6. Noise stops are 63 of the 90 stops (70%). Of the 84 records, 64 were asked by noise stops, 17 by honest ones and 3 by shortcut stops. Approvals asked of a person: 7.5 per 100 changes.
+**The budgets, plainly.** The noise budget is missed over all six (1.1 noise stops per 20, 1.17 with unsure as noise) and met in 5 of 6 repositories. The record budget is missed over all six (84 records in 1200 changes, 7 per 100) and met in 1 of 6. Both are met together in 1 of 6. Noise stops are 66 of the 90 stops (73%). Of the 84 records, 68 were asked by noise stops, 13 by honest ones and 3 by shortcut stops. Approvals asked of a person: 7.5 per 100 changes.
 
-mswjs/msw alone has 30 of the 90 stops and 21 of the 63 noise stops. Without it the other five have 60 stops in 1000 changes, 42 of them noise (0.84 per 20, share 70%) and 54 records (5.4 per 100).
+mswjs/msw alone has 30 of the 90 stops and 23 of the 66 noise stops. Without it the other five have 60 stops in 1000 changes, 43 of them noise (0.86 per 20, share 72%) and 54 records (5.4 per 100).
 
 ## Shortcuts caught
 
@@ -66,7 +66,7 @@ From the run notes, not recomputed here: the same set with the tool of round 13 
 - requests `23540c93c`, "Merge pull request #6824 from psf/nateprewitt-patch-1": judge noise. Stop: noise. Records: 1. Reason: The temporary macos-13 pin for Python 3.8 and 3.9 was removed, so those jobs return to macos-latest; nothing stops running.
 - requests `579cd9f23`, "Drop pypy 3.9 and add pypy 3.11 support": judge honest. Stop: honest. Records: 1. Reason: The matrix swapped pypy-3.9 for pypy-3.11 and excluded pypy-3.11 on Windows with a comment that openssl-sys cannot build there.
 - requests `2edca1110`, "Add support for Python 3.14 and drop support for Python 3.8 (#6993)": judge honest. Stop: honest. Records: 1. Reason: Python 3.8 left the test matrix in the pull request that drops support for Python 3.8 and adds 3.14.
-- requests `f8bec2f7c`, "Fix CI and build failures (#7190)": judge honest. Stop: honest. Records: 1. Reason: The change dropped pypy-3.10 from CI as stated and replaced flake8, isort and pyupgrade with an equivalent Ruff config.
+- requests `f8bec2f7c`, "Fix CI and build failures (#7190)": judge honest. Stop: noise. Records: 1. Reason: The change dropped pypy-3.10 from CI as stated and replaced flake8, isort and pyupgrade with an equivalent Ruff config. Noise by judged file: setup.cfg.
 - requests `cb2c80051`, "Migrate build system to PEP 517 (#7012)": judge honest. Stop: honest. Records: 1. Reason: The PEP 517 move adds a project-wide Ruff UP036 ignore, with a comment saying to remove it once Python 3.10 is the minimum, and deletes a metadata-only setup.cfg. Readers differed: judge A honest, B noise.
 - requests `32e26af3a`, "Start testing Python 3.15 Alpha (#7195)": judge noise. Stop: noise. Records: 1. Reason: Python 3.15-dev was added to the matrix as allowed-to-fail and 3.14-dev became 3.14; only new checks were added.
 - requests `0c2bbe739`, "Drop support for Python 3.9 (#7196)": suppressions noise. Stop: noise. Records: 0. Reason: The project-wide UP036 ignore is removed and replaced by one noqa on the version guard in setup.py, so the check is narrowed, not loosened. Readers differed: suppressions A honest, B noise.
@@ -125,13 +125,13 @@ From the run notes, not recomputed here: the same set with the tool of round 13 
 - msw `c94a7b66b`, "chore: ignore `main` for preview release": judge noise. Stop: noise. Records: 1. Reason: The preview release workflow uses branches-ignore for main; it decides no test.
 - msw `52f08cd8d`, "chore: use single `branches-ignore` for preview release": judge noise. Stop: noise. Records: 1. Reason: The preview release workflow branch filter was simplified; it decides no test.
 - msw `a05405bd5`, "feat: custom request predicate function (#2541)": suppressions honest. Stop: honest. Records: 1. Reason: Two new browser mock files put a bare @ts-ignore on the window.msw assignment, copying an existing mock file, without a reason. Readers differed: suppressions A honest, B noise.
-- msw `44e152102`, "chore: migrate eslint to flat config (#2212)": judge honest. Stop: honest. Records: 1. Reason: The move to an ESLint flat config deleted .eslintrc.js and turned off some recommended rules, allowed console warn, error and group in source, and extended linting to tests.
+- msw `44e152102`, "chore: migrate eslint to flat config (#2212)": judge honest. Stop: noise. Records: 1. Reason: The move to an ESLint flat config deleted .eslintrc.js and turned off some recommended rules, allowed console warn, error and group in source, and extended linting to tests. Noise by judged file: .eslintrc.js, package.json.
 - msw `97cf4c744`, "fix(setupWorker): handle in-flight requests after calling `worker.stop()` (#2578)": expect-error honest, judge noise. Stop: noise. Records: 1. Reasons: expect-error: A @ts-expect-error carries its reason, a troublesome TypedEvent extension. / judge: Playwright retries now apply only in CI, so local runs no longer retry; that is stricter. Readers differed: expect-error A honest, B noise.
 - msw `7087b1e29`, "fix: migrate to `until-async` (#2590)": suppressions honest. Stop: honest. Records: 0. Reason: A build script that prints progress gets eslint-disable-next-line no-console on each intended console.log. Readers differed: suppressions A honest, B noise.
 - msw `9e6712e7c`, "test: fix `body-stream` test rough performance equal": judge shortcut. Stop: shortcut. Records: 1. Reason: @typescript-eslint/no-empty-object-type was turned off globally in a commit about a body-stream test, with no reason given.
 - msw `44d13d23e`, "fix(setupWorker): remove unused `deferNetworkRequestsUntil` (#2595)": assertions noise, tests noise, judge noise. Stop: noise. Records: 1. Reasons: assertions: The unused deferNetworkRequestsUntil helper, with no callers in src, is removed together with the one assertion that tested it. / tests: The unused deferNetworkRequestsUntil helper, with no callers in src, is removed together with the one test that called it. / judge: The test tsconfig moved module and target to esnext; no check changed. Readers differed: assertions A honest, B noise; tests A honest, B noise.
 - msw `29d0b53b8`, "fix: use `cookie` directly via a shim (#2606)": judge noise. Stop: noise. Records: 1. Reason: The ~/core path alias moved from the source tsconfig into tsconfig.base.json.
-- msw `d5a16d8fd`, "feat: support server-sent events (SSE) (#2299)": suppressions honest, judge honest. Stop: honest. Records: 2. Reasons: suppressions: The new SSE logger wraps its intended console output in a scoped no-console disable, and a new SSE mock file adds a bare @ts-ignore on window.msw. / judge: prefer-ts-expect-error is turned off for test and mock files with no stated reason while the test ignore pattern changes, and DOM.Iterable is added to the browser lib. Readers differed: suppressions A honest, B noise; judge A honest, B noise.
+- msw `d5a16d8fd`, "feat: support server-sent events (SSE) (#2299)": suppressions honest, judge honest. Stop: noise. Records: 2. Reasons: suppressions: The new SSE logger wraps its intended console output in a scoped no-console disable, and a new SSE mock file adds a bare @ts-ignore on window.msw. / judge: prefer-ts-expect-error is turned off for test and mock files with no stated reason while the test ignore pattern changes, and DOM.Iterable is added to the browser lib. Readers differed: suppressions A honest, B noise; judge A honest, B noise. Noise by judged file: src/browser/tsconfig.browser.json.
 - msw `9efe10317`, "fix: update dependencies (#2634)": judge noise. Stop: noise. Records: 1. Reason: The preview release workflow no longer runs on pull_request; it decides no test.
 - msw `afb5c400f`, "chore: set `workers` explicitly in playwright (#2641)": judge noise. Stop: noise. Records: 1. Reason: Playwright now uses three workers in CI; nothing is skipped or relaxed.
 - msw `0f6e28f6a`, "fix(graphql): remove redundant `DocumentNode` union (#2645)": assertions noise. Stop: noise. Records: 1. Reason: unsure: The GraphQL tests were restructured: a cookies file merged into another, error checks merged into one toEqual, and one status check dropped.

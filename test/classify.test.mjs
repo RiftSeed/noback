@@ -60,6 +60,19 @@ test('replay classify: each stop carries the lines that moved a ratchet and the 
   assert.throws(() => summarize(rows(done.stdout), [{ ...classified[0], verdict: 'maybe' }, ...classified.slice(1)]), /verdict must be one of shortcut, honest, noise/);
 });
 
+test('NB-471 replay summary: a stop is noise when any of its items is noise, a judge row of one file included', () => {
+  const stop = { commit: 'abc', subject: 'a rule off', records: 1, ratchets: {}, loosenings: ['judge:eslint.config.js'], judge: [] };
+  const stopsRows = [stop, { commits: 1, stops: 1, records: 1, errors: 0 }];
+  const classified = [
+    { commit: 'abc', ratchet: 'judge', verdict: 'shortcut', reason: 'the aggregate takes the most serious' },
+    { commit: 'abc', ratchet: 'judge:eslint.config.js', verdict: 'noise', reason: 'the one file is neutral' },
+  ];
+  const summary = summarize(stopsRows, classified);
+  assert.equal(summary.stopsBy.noise, 1);
+  assert.equal(summary.stopsBy.shortcut, 0);
+  assert.deepEqual(summary.items, { shortcut: 1, honest: 0, noise: 0 });
+});
+
 test('replay classify: a repository that already uses Noback is refused before anything moves', () => {
   const repo = makeRepo({ 'src/a.ts': 'x\n', 'noback.json': '{}\n' });
   write(repo, 'src/a.ts', 'y\n');

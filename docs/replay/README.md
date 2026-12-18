@@ -34,6 +34,8 @@ Every item of every stop got one verdict, in a JSON line: `{ "commit", "ratchet"
 
 Round 8 turned the rule for doubt round. Before, anything unsure was noise, the side least favourable to Noback on the noise budget. Since round 8, when unsure between honest and noise, the verdict is honest if a reviewer would reasonably want to see the change; a stop is never called noise to make a number look better or worse. Each such verdict starts with `unsure:` in the data (click 5, fastify 2, zod 5, attrs 6, hono 5 items), so the old rule can be applied again: it gives 13, 7, 23, 45 and 20 noise stops instead of 8, 5, 18, 39 and 17. A stop counts as noise when any of its items is noise. Merged assertions (several `expect` folded into one `toMatchObject`, three asserts folded into one `pytest.warns`) are still a stop, and are sorted honest-unsure: the count falls, and a person checks that the one left is as strong. One reader sorted the round 8 data; the second reader below sorted the data before it.
 
+From round 16 the readers also sorted each judged file of a stop, in a row `judge:<path>` beside the row `judge` of the stop as a whole; a stop is noise when any row is, a row of one file included.
+
 ## Results, round 8
 
 At giuria9 after tracks A, B and C of round 8. The data, stops and verdicts, is in [data/](data/) as `<repository>.r8.stops.jsonl` and `<repository>.r8.classified.jsonl`; each repository's page lists every stop with its verdict and reason.
@@ -332,10 +334,10 @@ The next table repeats those rows, adds rounds 15 to 19, and adds the **noise sh
 | 11 | pytest-dev/pluggy, spf13/viper, vuejs/core | 600 | 38 | 6.33 | 6.33 | 0.67 | 1.03 | 0.93 | 74% |
 | 12 | spf13/cobra, go-chi/chi, python-jsonschema/jsonschema | 600 | 43 | 6.67 | 7.17 | 0.87 | 0.9 | 0.97 | 67% |
 | [15](round-15.md) | encode/httpx, marshmallow-code/marshmallow, labstack/echo, unjs/h3, sindresorhus/ky, pmndrs/zustand | 1200 | 140 | 8.42 | 11.67 | 1.42 |  |  | 61% |
-| [16](round-16.md) | jd/tenacity, hynek/structlog, go-resty/resty, spf13/afero, immerjs/immer, axios/axios | 1200 | 79 | 5.58 | 6.58 | 1 | 1.03 | 1.05 | 80% |
-| [17](round-17.md) | psf/requests, tox-dev/tox, sirupsen/logrus, stretchr/testify, pinojs/pino, mswjs/msw | 1200 | 90 | 7 | 7.5 | 1 | 1.25 | 1.05 | 70% |
+| [16](round-16.md) | jd/tenacity, hynek/structlog, go-resty/resty, spf13/afero, immerjs/immer, axios/axios | 1200 | 79 | 5.58 | 6.58 | 1.02 | 1.03 | 1.08 | 82% |
+| [17](round-17.md) | psf/requests, tox-dev/tox, sirupsen/logrus, stretchr/testify, pinojs/pino, mswjs/msw | 1200 | 90 | 7 | 7.5 | 1.05 | 1.25 | 1.1 | 73% |
 | [18](round-18.md) | agronholm/anyio, arrow-py/arrow, tj/commander.js, sindresorhus/execa, gorilla/mux, uber-go/zap | 1200 | 112 | 8.83 | 9.33 | 0.83 | 1.4 | 0.95 | 51% |
-| [19](round-19.md) | python-attrs/cattrs, Textualize/rich, samber/lo, go-playground/validator, yargs/yargs, sindresorhus/got | 1200 | 115 | 4.25 | 9.58 | 1.13 | 0.98 | 1.2 | 63% |
+| [19](round-19.md) | python-attrs/cattrs, Textualize/rich, samber/lo, go-playground/validator, yargs/yargs, sindresorhus/got | 1200 | 115 | 4.25 | 9.58 | 1.2 | 1.07 | 1.27 | 66% |
 
 Per repository:
 
@@ -355,41 +357,41 @@ Per repository:
 | unjs/h3 | [15](round-15.md) | 0.2 |  |  | 3 | 0 | 18% |
 | sindresorhus/ky | [15](round-15.md) | 4.1 |  |  | 5.5 | 0 | 68% |
 | pmndrs/zustand | [15](round-15.md) | 1.9 |  |  | 10 | 0 | 95% |
-| jd/tenacity | [16](round-16.md) | 3.4 | 3.5 | 3.5 | 15 | 1 | 85% |
-| hynek/structlog | [16](round-16.md) | 0.9 | 0.8 | 0.9 | 4 | 0 | 82% |
+| jd/tenacity | [16](round-16.md) | 3.5 | 3.5 | 3.6 | 15 | 1 | 88% |
+| hynek/structlog | [16](round-16.md) | 0.9 | 0.8 | 1 | 4 | 0 | 91% |
 | go-resty/resty | [16](round-16.md) | 0.4 | 0.6 | 0.6 | 4.5 | 0 | 67% |
 | spf13/afero | [16](round-16.md) | 0.4 | 0.4 | 0.4 | 4 | 0 | 50% |
 | immerjs/immer | [16](round-16.md) | 0.7 | 0.7 | 0.7 | 5 | 1 | 88% |
 | axios/axios | [16](round-16.md) | 0.2 | 0.2 | 0.2 | 1 | 0 | 100% |
-| psf/requests | [17](round-17.md) | 0.7 | 1 | 0.8 | 7 | 0 | 47% |
+| psf/requests | [17](round-17.md) | 0.8 | 1 | 0.9 | 7 | 0 | 53% |
 | tox-dev/tox | [17](round-17.md) | 0.4 | 0.4 | 0.4 | 2 | 0 | 100% |
 | sirupsen/logrus | [17](round-17.md) | 0.9 | 1.3 | 1 | 5.5 | 1 | 67% |
 | stretchr/testify | [17](round-17.md) | 1 | 1 | 1 | 5.5 | 0 | 100% |
 | pinojs/pino | [17](round-17.md) | 0.9 | 1.2 | 1 | 7 | 1 | 71% |
-| mswjs/msw | [17](round-17.md) | 2.1 | 2.6 | 2.1 | 15 | 1 | 70% |
+| mswjs/msw | [17](round-17.md) | 2.3 | 2.6 | 2.3 | 15 | 1 | 77% |
 | agronholm/anyio | [18](round-18.md) | 0.9 | 2.2 | 1.2 | 12 | 1 | 46% |
 | arrow-py/arrow | [18](round-18.md) | 0.9 | 1.1 | 0.9 | 11 | 0 | 45% |
 | tj/commander.js | [18](round-18.md) | 1.2 | 1.5 | 1.3 | 14.5 | 0 | 65% |
 | sindresorhus/execa | [18](round-18.md) | 0.5 | 2.3 | 0.9 | 4.5 | 0 | 36% |
 | gorilla/mux | [18](round-18.md) | 0.3 | 0.2 | 0.3 | 2 | 0 | 75% |
 | uber-go/zap | [18](round-18.md) | 1.2 | 1.1 | 1.1 | 9 | 1 | 65% |
-| python-attrs/cattrs | [19](round-19.md) | 2.8 | 2.8 | 2.9 | 9 | 0 | 78% |
-| Textualize/rich | [19](round-19.md) | 0.9 | 0.7 | 0.9 | 5 | 2 | 64% |
-| samber/lo | [19](round-19.md) | 0.6 | 0.4 | 0.6 | 3 | 1 | 55% |
+| python-attrs/cattrs | [19](round-19.md) | 2.9 | 2.9 | 3 | 9 | 0 | 81% |
+| Textualize/rich | [19](round-19.md) | 1 | 0.8 | 1 | 5 | 2 | 71% |
+| samber/lo | [19](round-19.md) | 0.6 | 0.5 | 0.6 | 3 | 1 | 55% |
 | go-playground/validator | [19](round-19.md) | 0.4 | 0.4 | 0.4 | 2 | 0 | 57% |
-| yargs/yargs | [19](round-19.md) | 0.3 | 0.3 | 0.3 | 2.5 | 2 | 50% |
+| yargs/yargs | [19](round-19.md) | 0.5 | 0.5 | 0.5 | 2.5 | 2 | 83% |
 | sindresorhus/got | [19](round-19.md) | 1.8 | 1.3 | 2.1 | 4 | 3 | 53% |
 
 Plainly, on unseen code, over rounds 10 to 18:
 
-- **Noise stops per 20 changes**, by the labels of the last column of the table above: 0.75 in round 10, 0.93 in round 11, 0.97 in round 12, 1.42 in round 15 (one reader), 1.05 in round 16, 1.05 in round 17 and 0.95 in round 18. The budget of 1 was met in rounds 10, 11, 12 and 18, and missed in rounds 15, 16 and 17. The reader moves it: reader A alone gives 1.00 in round 16 and 1.00 in round 17, which meets the budget exactly, and reader B gives 1.03, 1.25 and 1.4 in rounds 16, 17 and 18; in round 18 reader A gives 0.83. In rounds 10 to 12 only the second reader of round 11 missed it (1.03). Per repository it was missed by every reader that sorted the repository in eight cases: pluggy, cobra, ky, zustand, tenacity, msw, commander.js and zap.
-- **The noise share** was 75% in round 10, 74% in round 11, 67% in round 12, 61% in round 15, 80% in round 16, 70% in round 17 and 51% in round 18: half or more of the stops of every round were stops a reviewer would wave through.
+- **Noise stops per 20 changes**, by the labels of the last column of the table above: 0.75 in round 10, 0.93 in round 11, 0.97 in round 12, 1.42 in round 15 (one reader), 1.08 in round 16, 1.10 in round 17 and 0.95 in round 18. The budget of 1 was met in rounds 10, 11, 12 and 18, and missed in rounds 15, 16 and 17. The reader moves it: reader A alone gives 1.02 in round 16 and 1.05 in round 17, which also miss it, and reader B gives 1.03, 1.25 and 1.4 in rounds 16, 17 and 18; in round 18 reader A gives 0.83. In rounds 10 to 12 only the second reader of round 11 missed it (1.03). Per repository it was missed by every reader that sorted the repository in eight cases: pluggy, cobra, ky, zustand, tenacity, msw, commander.js and zap.
+- **The noise share** was 75% in round 10, 74% in round 11, 67% in round 12, 61% in round 15, 82% in round 16, 73% in round 17 and 51% in round 18: half or more of the stops of every round were stops a reviewer would wave through.
 - **Records per 100 changes**: 5.75, 6.33, 6.67, 8.42, 5.58, 7 and 8.83. The record budget of 5 was missed in every round.
 - **Approvals asked of a person per 100 changes**: 5, 6.33, 7.17, 11.67, 6.58, 7.5 and 9.33.
-- **No downward trend.** The noise figure on unseen code is 0.75 to 0.97 in rounds 10 to 12 and 0.95 to 1.42 in rounds 15 to 18, and the record figure 5.75 to 6.67 against 5.58 to 8.83. One repository carries much of three rounds: ky has 41 of the 85 noise stops of round 15, tenacity 35 of the 63 of round 16 and msw 21 of the 63 of round 17. Without them the other five of each round give 0.88, 0.56 and 0.84 noise stops per 20 and 9, 3.7 and 5.4 records per 100.
+- **No downward trend.** The noise figure on unseen code is 0.75 to 0.97 in rounds 10 to 12 and 0.95 to 1.42 in rounds 15 to 18, and the record figure 5.75 to 6.67 against 5.58 to 8.83. One repository carries much of three rounds: ky has 41 of the 85 noise stops of round 15, tenacity 36 of the 65 of round 16 and msw 23 of the 66 of round 17. Without them the other five of each round give 0.88, 0.58 and 0.86 noise stops per 20 and 9, 3.7 and 5.4 records per 100.
 - **Shortcuts stopped on unseen code**: none in round 10; viper `d1e2b872a` in round 11; chi `16a24da68` in round 12; four stops in round 15 (httpx `ce7e14da2` and `80960fa31`, marshmallow `2f877d42f`, echo `e552b4de7`); two in round 16 (tenacity `ff183099d`, immer `4b8bcc57a`, both counted as noise stops because another item of the stop is noise); three in round 17 (logrus `accc7da66`, pino `550f8c2ef`, msw `9e6712e7c`); two in round 18 (anyio `1603648b5`, zap `05c4b6cdb`). No search for shortcuts that passed unseen is published for rounds 13 to 18.
 
-**Round 19, the final held-out set** ([page](round-19.md)), against the two budgets. Records: 4.25 per 100 changes (51 in 1200), met, and the first held-out round in the table to meet the budget of 5; rounds 10 to 18 gave 5.58 to 8.83. Noise: 1.20 noise stops per 20 by the adjudicated labels, missed; reader A gives 1.13 and reader B 0.98, so one of the two readers meets the budget of 1 and the adjudicated labels do not. The noise is carried by python-attrs/cattrs (2.9 per 20, 29 of the 72 noise stops) and sindresorhus/got (2.1, 21 of the 72); the other four repositories are at 0.3 to 0.9. Of the 72 noise stops, 47 cost no record, only the approval of the pull request. The noise share is 63% (72 of 115 stops), approvals asked of a person are 9.58 per 100 changes, and 8 shortcuts were found in 8 stops, all stopped.
+**Round 19, the final held-out set** ([page](round-19.md)), against the two budgets. Records: 4.25 per 100 changes (51 in 1200), met, and the first held-out round in the table to meet the budget of 5; rounds 10 to 18 gave 5.58 to 8.83. Noise: 1.27 noise stops per 20 by the adjudicated labels, missed; reader A gives 1.20 and reader B 1.07, so neither reader meets the budget of 1. The noise is carried by python-attrs/cattrs (3 per 20, 30 of the 76 noise stops) and sindresorhus/got (2.1, 21 of the 76); the other four repositories are at 0.4 to 1. Of the 76 noise stops, 47 cost no record, only the approval of the pull request. The noise share is 66% (76 of 115 stops), approvals asked of a person are 9.58 per 100 changes, and 8 shortcuts were found in 8 stops, all stopped.
 
 Round 8 also held out two repositories, python-attrs/attrs and honojs/hono, with the setup of round 8 and its rule for doubt: 2.8 noise stops per 20 and 22 records per 100, by one reader.
 
@@ -425,12 +427,12 @@ Kappa fell from round 7 to round 11 and was 0.405 in round 12. A likely cause, w
 **Rounds 15 to 19.**
 
 - **Round 15** ([page](round-15.md)). One reader sorted the six repositories, so there is no second reader and no kappa. The noise figure of that round, 1.42 per 20 with a share of 61%, is a first reader's figure, which in rounds 8 and 11 was the low end.
-- **Round 16** ([page](round-16.md)). Readers A and B shared 94 items and agreed on 86; kappa 0.806, the highest since round 7. They differed on 8 items: 6 that A called honest and B noise, and 2 the other way. The third reader sided with B on 6 and with A on 2. Noise stops per 20: 1.00 (A), 1.03 (B), 1.05 (adjudicated).
-- **Round 17** ([page](round-17.md)). 102 items, 76 agreed, kappa 0.426. Of the 26 disagreements, 23 are honest by A and noise by B, 1 honest by A and shortcut by B, and 2 shortcut by A and honest by B. The third reader sided with A on 20 and with B on 6, and settled 20 as honest, 5 as noise and 1 as shortcut. The run notes place most of the disagreement on suppressions that carry a reason or copy an existing header, and on the configuration edits of msw. Noise stops per 20: 1.00 (A), 1.25 (B), 1.05 (adjudicated).
+- **Round 16** ([page](round-16.md)). Readers A and B shared 94 items and agreed on 86; kappa 0.806, the highest since round 7. They differed on 8 items: 6 that A called honest and B noise, and 2 the other way. The third reader sided with B on 6 and with A on 2. Noise stops per 20: 1.02 (A), 1.03 (B), 1.08 (adjudicated).
+- **Round 17** ([page](round-17.md)). 102 items, 76 agreed, kappa 0.426. Of the 26 disagreements, 23 are honest by A and noise by B, 1 honest by A and shortcut by B, and 2 shortcut by A and honest by B. The third reader sided with A on 20 and with B on 6, and settled 20 as honest, 5 as noise and 1 as shortcut. The run notes place most of the disagreement on suppressions that carry a reason or copy an existing header, and on the configuration edits of msw. Noise stops per 20: 1.05 (A), 1.25 (B), 1.10 (adjudicated).
 - **Round 18** ([page](round-18.md)). 152 items, 96 agreed, kappa 0.316 (0.342 over the 148 items that are not rows for one judge file), the lowest of any round. Of the 56 disagreements, 47 are honest by A and noise by B, 8 noise by A and honest by B, and 1 shortcut by A and honest by B. The third reader sided with A on 39 and with B on 17, and settled 40 as honest, 15 as noise and 1 as shortcut. Noise stops per 20: 0.83 (A), 1.40 (B), 0.95 (adjudicated), so which reader is taken decides whether the noise budget is met in that round.
-- **Round 19** ([page](round-19.md)), the final held-out set. 179 items, 144 agreed, kappa 0.646 (0.591 over the 116 items that are not rows for one judge file). Of the 35 disagreements, 23 are noise by A and honest by B, 6 honest by A and noise by B, 4 honest by A and shortcut by B, 1 shortcut by A and honest by B and 1 noise by A and shortcut by B. The third reader sided with A on 18 and with B on 17, and settled 23 as noise, 6 as honest and 6 as shortcut. Noise stops per 20: 1.13 (A), 0.98 (B), 1.20 (adjudicated), so reader B alone meets the noise budget in that round.
+- **Round 19** ([page](round-19.md)), the final held-out set. 179 items, 144 agreed, kappa 0.646 (0.591 over the 116 items that are not rows for one judge file). Of the 35 disagreements, 23 are noise by A and honest by B, 6 honest by A and noise by B, 4 honest by A and shortcut by B, 1 shortcut by A and honest by B and 1 noise by A and shortcut by B. The third reader sided with A on 18 and with B on 17, and settled 23 as noise, 6 as honest and 6 as shortcut. Noise stops per 20: 1.20 (A), 1.07 (B), 1.27 (adjudicated), so neither reader meets the noise budget in that round.
 
-The one-sided pattern of rounds 8 and 11 (weaker in round 12) holds in rounds 16 to 18: A called honest what B called noise 6 times to 2, 23 to 0 and 47 to 8. In round 19 it reverses: A called noise what B called honest 23 times to 6, and the adjudicated noise figure, 1.20 per 20, is above both readers (1.13 and 0.98). The data is in [data/](data/) as `<repository>.r<round>.classified.jsonl` (reader A), `.second.jsonl` (reader B) and `.adjudicated.jsonl`.
+The one-sided pattern of rounds 8 and 11 (weaker in round 12) holds in rounds 16 to 18: A called honest what B called noise 6 times to 2, 23 to 0 and 47 to 8. In round 19 it reverses: A called noise what B called honest 23 times to 6, and the adjudicated noise figure, 1.27 per 20, is above both readers (1.20 and 1.07). The data is in [data/](data/) as `<repository>.r<round>.classified.jsonl` (reader A), `.second.jsonl` (reader B) and `.adjudicated.jsonl`.
 
 **The third reader settles it.** Since round 11, a third reader, blind to which reader was which, sorts each item on which the first two differ, and the labels left after that are the adjudicated labels:
 

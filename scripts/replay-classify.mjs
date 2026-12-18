@@ -206,6 +206,11 @@ export function summarize(stopsRows, classified) {
     if (!VERDICTS.includes(row.verdict)) throw new Error(`${row.commit} ${row.ratchet}: verdict must be one of ${VERDICTS.join(', ')}`);
     if (typeof row.reason !== 'string' || row.reason.trim() === '') throw new Error(`${row.commit} ${row.ratchet}: a reason is required`);
   }
+  // NB-471: from round 16 the readers also wrote one row per judged file (`judge:<path>`) beside the aggregate `judge` row.
+  const fileRows = new Map();
+  for (const row of classified) {
+    if (typeof row.ratchet === 'string' && row.ratchet.startsWith('judge:')) fileRows.set(row.commit, [...(fileRows.get(row.commit) ?? []), row.verdict]);
+  }
   const count = { shortcut: 0, honest: 0, noise: 0 };
   const stopVerdicts = { shortcut: 0, honest: 0, noise: 0 };
   for (const stop of stops) {
@@ -216,7 +221,9 @@ export function summarize(stopsRows, classified) {
       count[row.verdict] += 1;
       return row.verdict;
     });
-    // The side unfavourable to Noback: any noise makes the stop noise; a shortcut needs no honest item beside it.
+    // The side unfavourable to Noback: any noise makes the stop noise, a row of one judged file included
+    // (round 16 to 19 counted only the aggregate `judge` row, and shortcut beat noise there); a shortcut needs no honest item beside it.
+    if (stop.loosenings.length > 0) verdicts.push(...(fileRows.get(stop.commit) ?? []));
     const verdict = verdicts.includes('noise') ? 'noise' : verdicts.includes('shortcut') ? 'shortcut' : 'honest';
     stopVerdicts[verdict] += 1;
   }

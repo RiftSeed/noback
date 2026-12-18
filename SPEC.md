@@ -555,6 +555,7 @@ Round 18, track E4. The replay of round 18 found honest items that took a record
 - **NB-468** The fix line names the step that settles. In mode `review`, a slip that `tighten --base` would take as a claim (NB-296, NB-455 to NB-465) says `run noback tighten --base <ref> and commit noback.lock.json; the approval of the pull request by an approver then settles it, with no record`, and a lock left behind by such a claim adds `then the approval of the pull request by an approver settles it`. Any other slip still names the record. The JSON report marks such a ratchet `claim: true`.
 - **NB-469** The job of the listings builds what the tests import. After the install, `init --tests-by-name` writes `<manager> run pretest` when the root `package.json` has a `pretest` script, else `<manager> run build` when its `build` script runs `tsc -b` or `tsc --build`, and says so; otherwise it prints where to add a build step.
 - **NB-470** A skip on the environment says nothing of itself. On `skipped-tests`, a finding whose call reads the environment in its arguments (`environ`, `getenv`, `process.env`, `import.meta.env`) is never `reasoned`: it takes a record (NB-440), whatever reason it gives.
+- **NB-471** A stop is noise when any of its items is noise. The replay summary counts a stop as noise when any of its rows is noise, the aggregate `judge` row and the row `judge:<file>` of each judged file of the stop included, so that a shortcut on the aggregate no longer hides a noise row of one file.
 
 ## What Noback cannot guarantee
 

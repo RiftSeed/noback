@@ -12,39 +12,39 @@ By adjudicated labels. "Noise share" is the noise stops divided by the stops. A 
 
 | Repository | Language | Commits | Stops | Shortcut | Honest | Noise | Noise incl. unsure | Records | Records per 100 | Approvals per 100 | Noise stops per 20 | Noise share | Budget met |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| [python-attrs/cattrs](https://github.com/python-attrs/cattrs) | Python | 200 | 37 | 0 | 8 | 29 | 32 | 18 | 9 | 18.5 | 2.9 | 78% | neither |
-| [Textualize/rich](https://github.com/Textualize/rich) | Python | 200 | 14 | 1 | 4 | 9 | 9 | 10 | 5 | 7 | 0.9 | 64% | both |
+| [python-attrs/cattrs](https://github.com/python-attrs/cattrs) | Python | 200 | 37 | 0 | 7 | 30 | 33 | 18 | 9 | 18.5 | 3 | 81% | neither |
+| [Textualize/rich](https://github.com/Textualize/rich) | Python | 200 | 14 | 0 | 4 | 10 | 10 | 10 | 5 | 7 | 1 | 71% | both |
 | [samber/lo](https://github.com/samber/lo) | Go | 200 | 11 | 1 | 4 | 6 | 7 | 6 | 3 | 5.5 | 0.6 | 55% | both |
 | [go-playground/validator](https://github.com/go-playground/validator) | Go | 200 | 7 | 0 | 3 | 4 | 4 | 4 | 2 | 3.5 | 0.4 | 57% | both |
-| [yargs/yargs](https://github.com/yargs/yargs) | JavaScript | 200 | 6 | 2 | 1 | 3 | 4 | 5 | 2.5 | 3 | 0.3 | 50% | both |
+| [yargs/yargs](https://github.com/yargs/yargs) | JavaScript | 200 | 6 | 1 | 0 | 5 | 5 | 5 | 2.5 | 3 | 0.5 | 83% | both |
 | [sindresorhus/got](https://github.com/sindresorhus/got) | TypeScript | 200 | 40 | 3 | 16 | 21 | 27 | 8 | 4 | 20 | 2.1 | 53% | records only |
-| All six | | 1200 | 115 | 7 | 36 | 72 | 83 | 51 | 4.25 | 9.58 | 1.2 | 63% | records only |
+| All six | | 1200 | 115 | 5 | 34 | 76 | 86 | 51 | 4.25 | 9.58 | 1.27 | 66% | records only |
 
 The noise as each reader sorted it:
 
 | Repository | Reader A, noise per 20 | Reader B | Adjudicated | Reader A, noise share | Reader B | Adjudicated |
 |---|---|---|---|---|---|---|
-| python-attrs/cattrs | 2.8 | 2.8 | 2.9 | 76% | 76% | 78% |
-| Textualize/rich | 0.9 | 0.7 | 0.9 | 64% | 50% | 64% |
-| samber/lo | 0.6 | 0.4 | 0.6 | 55% | 36% | 55% |
+| python-attrs/cattrs | 2.9 | 2.9 | 3 | 78% | 78% | 81% |
+| Textualize/rich | 1 | 0.8 | 1 | 71% | 57% | 71% |
+| samber/lo | 0.6 | 0.5 | 0.6 | 55% | 45% | 55% |
 | go-playground/validator | 0.4 | 0.4 | 0.4 | 57% | 57% | 57% |
-| yargs/yargs | 0.3 | 0.3 | 0.3 | 50% | 50% | 50% |
+| yargs/yargs | 0.5 | 0.5 | 0.5 | 83% | 83% | 83% |
 | sindresorhus/got | 1.8 | 1.3 | 2.1 | 45% | 33% | 53% |
-| All six | 1.13 | 0.98 | 1.2 | 59% | 51% | 63% |
+| All six | 1.2 | 1.07 | 1.27 | 63% | 56% | 66% |
 
-**The budgets, plainly.** The noise budget is missed over all six (1.2 noise stops per 20, 1.38 with unsure as noise) and met in 4 of 6 repositories. The record budget is met over all six (51 records in 1200 changes, 4.25 per 100) and met in 5 of 6. Both are met together in 4 of 6. Noise stops are 72 of the 115 stops (63%). Of the 51 records, 28 were asked by noise stops, 18 by honest ones and 5 by shortcut stops. Approvals asked of a person: 9.58 per 100 changes.
+**The budgets, plainly.** The noise budget is missed over all six (1.27 noise stops per 20, 1.43 with unsure as noise) and met in 4 of 6 repositories. The record budget is met over all six (51 records in 1200 changes, 4.25 per 100) and met in 5 of 6. Both are met together in 4 of 6. Noise stops are 76 of the 115 stops (66%). Of the 51 records, 32 were asked by noise stops, 16 by honest ones and 3 by shortcut stops. Approvals asked of a person: 9.58 per 100 changes.
 
-sindresorhus/got alone has 40 of the 115 stops and 21 of the 72 noise stops. Without it the other five have 75 stops in 1000 changes, 51 of them noise (1.02 per 20, share 68%) and 43 records (4.3 per 100).
+sindresorhus/got alone has 40 of the 115 stops and 21 of the 76 noise stops. Without it the other five have 75 stops in 1000 changes, 55 of them noise (1.1 per 20, share 73%) and 43 records (4.3 per 100).
 
 ## Shortcuts caught
 
 8 items in 8 stops were sorted as a shortcut in the adjudicated labels, each stopped by the check:
 
 - rich `410199189`, "Merge pull request #3486 from Textualize/fine-grained-errors": item judge. The judged edit removes CI jobs for a supported Python and one OS/version pair with no reason. The stop counts as noise in the tables because another item of it is noise.
-- rich `4a9a4637c`, "Merge pull request #4251 from Textualize/py315": item judge. Among the judged edits, the CI black format check is disabled with no reason.
+- rich `4a9a4637c`, "Merge pull request #4251 from Textualize/py315": item judge. Among the judged edits, the CI black format check is disabled with no reason. The stop counts as noise in the tables because another item of it is noise.
 - lo `cd7829288`, ":lipstick:": item suppressions. Exempts two whole test functions from errcheck and forcetypeassert with a function-level nolint, in a commit titled only with an emoji and no reason.
 - yargs `8d72fb396`, "fix(build): address problems with typescript compilation (#2445)": item judge. The judged edit lowers the coverage gate without a reason.
-- yargs `d90af45f1`, "feat!: yargs is now ESM first": item judge. Among the judged edits the ESM test job leaves CI and two TypeScript lint rules are switched off, neither explained.
+- yargs `d90af45f1`, "feat!: yargs is now ESM first": item judge. Among the judged edits the ESM test job leaves CI and two TypeScript lint rules are switched off, neither explained. The stop counts as noise in the tables because another item of it is noise.
 - got `fb909e904`, "Tweaks": item tests. Inlines urlToOptions into the cache request path and deletes its nine unit tests under the message Tweaks, though the logic they covered still runs.
 - got `4d7e628b1`, "Tweaks": item tests. unsure: Deletes the test that init hook errors reach beforeError hooks, in a commit titled 'Tweaks', with no replacement or reason.
 - got `1e157c43c`, "Rewrite HTTP/2 support (#2464)": item suppressions. Opens the new 1,580-line HTTP/2 client with a file-wide disable of five rules, no-deprecated among them, with no reason given.
@@ -55,11 +55,11 @@ The notes of reader A on the round (PATTERNS-A-1.md, -2.md and -3.md of the run)
 
 ## Notes from the run
 
-This is the final held-out set of the trial. Against round 18 on its own held-out set (the tool at `c4f4ae4` then, `e818be5` here, other repositories): records 8.83 to 4.25 per 100 changes, noise stops 0.95 to 1.20 per 20, and kappa 0.32 to 0.65.
+This is the final held-out set of the trial. Against round 18 on its own held-out set (the tool at `c4f4ae4` then, `e818be5` here, other repositories): records 8.83 to 4.25 per 100 changes, noise stops 0.95 to 1.27 per 20, and kappa 0.32 to 0.65.
 
-The noise is carried by two repositories. python-attrs/cattrs has 29 and sindresorhus/got 21 of the 72 noise stops, 50 together; the other four have 22 noise stops in 800 changes (0.55 per 20) and 25 records (3.13 per 100). In cattrs the causes are new tests that skip on a Python version or a missing optional library, settled with no record but still a stop; in got, type tests that carry `@ts-expect-error` and lint disables of house patterns.
+The noise is carried by two repositories. python-attrs/cattrs has 30 and sindresorhus/got 21 of the 76 noise stops, 51 together; the other four have 25 noise stops in 800 changes (0.63 per 20) and 25 records (3.13 per 100). In cattrs the causes are new tests that skip on a Python version or a missing optional library, settled with no record but still a stop; in got, type tests that carry `@ts-expect-error` and lint disables of house patterns.
 
-Of the 72 noise stops, 47 asked for no record, only the approval of the pull request; the other 25 asked for at least one.
+Of the 76 noise stops, 47 asked for no record, only the approval of the pull request; the other 29 asked for at least one.
 
 ## Every stop
 
@@ -89,7 +89,7 @@ Of the 72 noise stops, 47 asked for no record, only the approval of the pull req
 - cattrs `75bfffac2`, "Improve Hypothesis test robustness (#684)": assertions noise. Stop: noise. Records: 1. Reason: Replaces two inline repr checks with a stricter assert_only_unstructured helper and adds tests for that helper.
 - cattrs `5a1bb1a59`, "Split `test_baseconverter.py::test_310_union_field_roundtrip` into two to make it less flaky (#687)": skipped-tests noise. Stop: noise. Records: 0. Reason: Splits a flaky 3.10+ test into dict and tuple halves, each keeping the same version skip.
 - cattrs `88af007e5`, "Enable Python 3.14 (#653)": skipped-tests noise, suppressions noise. Stop: noise. Records: 0. Reasons: skipped-tests: Adds a new slotted-dataclass test that runs only on Python 3.11+. / suppressions: Copies the existing PLC0415 noqa onto the same local import in a new Python 3.14 branch of the function.
-- cattrs `9e0e6eebd`, "Remove 3.9 (#698)": judge honest. Stop: honest. Records: 1. Reason: The judged edits ignore four ruff rules with stated reasons as Python 3.9 is dropped.
+- cattrs `9e0e6eebd`, "Remove 3.9 (#698)": judge honest. Stop: noise. Records: 1. Reason: The judged edits ignore four ruff rules with stated reasons as Python 3.9 is dropped. Noise by judged file: tests/conftest.py.
 - cattrs `1ac3ce800`, "Introduce tomllib (#715)": cover-pragmas noise. Stop: noise. Records: 0. Reason: Marks the ImportError fallback for the optional tomli_w dependency in a new module as nocover, as the repo already does for its other optional imports. Readers differed: cover-pragmas A noise, B honest.
 - cattrs `e1ad8cd95`, "Support `annotationlib.ForwardRef`": suppressions honest, judge noise. Stop: noise. Records: 1. Reasons: suppressions: unsure: Adds noqa F821 on self-referencing annotations in a new test file for PEP 649 deferred annotations. / judge: The judged edit only version-gates a new test file.
 - cattrs `994ba0633`, "Make it possible to skip cbor2 tests": assertions noise. Stop: noise. Records: 1. Reason: Moves the cbor2 case of a parametrized test into its own test that calls the same body, so the assertions still run.
@@ -115,7 +115,7 @@ Of the 72 noise stops, 47 asked for no record, only the approval of the pull req
 - rich `cd5074f87`, "Merge pull request #3861 from Textualize/python314": skipped-tests honest. Stop: honest. Records: 0. Reason: Skips existing inspect and pretty rendering tests on Python 3.14, where output differs, with a stated reason.
 - rich `f000c3149`, "Merge pull request #3930 from Textualize/cell-string": cover-pragmas noise. Stop: noise. Records: 1. Reason: Moves a no-cover pragma: one goes with a removed __main__ block in cells.py, one lands on a version-gated import fallback in a new module, and the total holds.
 - rich `9cb198944`, "Merge pull request #4075 from Textualize/empty-end": judge:.github/workflows/pythonpackage.yml noise. Stop: noise. Records: 0. Reason: Drops Python 3.8 from CI as the declared support moves to 3.9+.
-- rich `4a9a4637c`, "Merge pull request #4251 from Textualize/py315": skipped-tests honest, judge shortcut. Stop: shortcut. Records: 1. Reasons: skipped-tests: Skips existing inspect and pretty rendering tests on Python 3.15, where output differs, with a stated reason. / judge: Among the judged edits, the CI black format check is disabled with no reason.
+- rich `4a9a4637c`, "Merge pull request #4251 from Textualize/py315": skipped-tests honest, judge shortcut. Stop: noise. Records: 1. Reasons: skipped-tests: Skips existing inspect and pretty rendering tests on Python 3.15, where output differs, with a stated reason. / judge: Among the judged edits, the CI black format check is disabled with no reason. Noise by judged file: Makefile, tox.ini.
 - lo `2554fc697`, "chore(ci): adding codeql (#819)": judge honest. Stop: honest. Records: 1. Reason: Across the three workflows the push triggers point at a main branch the repo lacks, a slip that stops post-merge runs on master even though PR runs are added. Readers differed: judge A noise, B honest.
 - lo `84beb70d2`, "oops": judge noise. Stop: noise. Records: 1. Reason: The judged edit only fixes the branch name in a push filter.
 - lo `ac8295b68`, "style(simd): rename sse to avx (#821)": skipped-tests noise. Stop: noise. Records: 0. Reason: Renames the SSE kernels to AVX and guards their tests with a requireAVX skip that says how to check, like the existing AVX2 and AVX-512 guards. Readers differed: skipped-tests A honest, B noise.
@@ -137,9 +137,9 @@ Of the 72 noise stops, 47 asked for no record, only the approval of the pull req
 - yargs `c91653dd6`, "build: switch primary branch to main (#2034)": judge noise. Stop: noise. Records: 1. Reason: The judged edits only follow the default branch rename.
 - yargs `d92984def`, "fix(build): update typescript / eslint / rollup deps fixing bundling of yargs (#2384)": judge:.github/workflows/ci.yaml noise. Stop: noise. Records: 0. Reason: Moves the CI Node matrix from 12-16 to 16-20 as the change requires Node 16.15.1 or later.
 - yargs `8d72fb396`, "fix(build): address problems with typescript compilation (#2445)": judge shortcut. Stop: shortcut. Records: 1. Reason: The judged edit lowers the coverage gate without a reason.
-- yargs `d90af45f1`, "feat!: yargs is now ESM first": tests honest, judge shortcut. Stop: shortcut. Records: 1. Reasons: tests: unsure: Drops tests for the removed CJS entry, the singleton API and command-name derivation, as the breaking-change notes say, but also comments out the locale-override test and drops two commandDir tests with no reason. / judge: Among the judged edits the ESM test job leaves CI and two TypeScript lint rules are switched off, neither explained. Readers differed: judge A honest, B shortcut.
+- yargs `d90af45f1`, "feat!: yargs is now ESM first": tests honest, judge shortcut. Stop: noise. Records: 1. Reasons: tests: unsure: Drops tests for the removed CJS entry, the singleton API and command-name derivation, as the breaking-change notes say, but also comments out the locale-override test and drops two commandDir tests with no reason. / judge: Among the judged edits the ESM test job leaves CI and two TypeScript lint rules are switched off, neither explained. Readers differed: judge A honest, B shortcut. Noise by judged file: .nycrc, package.json.
 - yargs `ee7b7ab53`, "chore: skip build if release-please not doing actual release (#2620)": judge noise. Stop: noise. Records: 1. Reason: The judged edit is in a release workflow and decides no test or lint.
-- yargs `9588a7643`, "chore: rework lint and formatting (#2632)": judge honest. Stop: honest. Records: 1. Reason: The judged edits migrate lint from gts to ESLint and Prettier, explained, with one rule relaxed and a comment saying why.
+- yargs `9588a7643`, "chore: rework lint and formatting (#2632)": judge honest. Stop: noise. Records: 1. Reason: The judged edits migrate lint from gts to ESLint and Prettier, explained, with one rule relaxed and a comment saying why. Noise by judged file: package.json, tsconfig.json.
 - got `fb03d84eb`, "Fix socket reuse timing phases preservation": suppressions honest. Stop: honest. Records: 0. Reason: Adds a no-unnecessary-type-assertion disable with a comment that TypeScript cannot prove the value is defined.
 - got `f7ab6e9ff`, "Fix TypeScript type inference for `got.extend()` with `responseType` option": suppressions honest. Stop: honest. Records: 1. Reason: unsure: Adds a file-wide no-unnecessary-type-arguments disable to a type-test file whose point is passing explicit type arguments, with no comment.
 - got `13c889dda`, "Make `uploadProgress` emit granular events for `json`/`form` options (#2437)": suppressions noise. Stop: noise. Records: 0. Reason: Copies the file's existing ban-types disable for Node error-or-null callbacks onto new request.end calls and adds a no-await-in-loop on writes that must run in order. Readers differed: suppressions A noise, B honest.

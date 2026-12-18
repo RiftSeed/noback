@@ -12,29 +12,29 @@ By adjudicated labels. "Noise share" is the noise stops divided by the stops. A 
 
 | Repository | Language | Commits | Stops | Shortcut | Honest | Noise | Noise incl. unsure | Records | Records per 100 | Approvals per 100 | Noise stops per 20 | Noise share | Budget met |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| [jd/tenacity](https://github.com/jd/tenacity) | Python | 200 | 41 | 0 | 6 | 35 | 39 | 30 | 15 | 20.5 | 3.5 | 85% | neither |
-| [hynek/structlog](https://github.com/hynek/structlog) | Python | 200 | 11 | 0 | 2 | 9 | 9 | 8 | 4 | 5.5 | 0.9 | 82% | both |
+| [jd/tenacity](https://github.com/jd/tenacity) | Python | 200 | 41 | 0 | 5 | 36 | 39 | 30 | 15 | 20.5 | 3.6 | 88% | neither |
+| [hynek/structlog](https://github.com/hynek/structlog) | Python | 200 | 11 | 0 | 1 | 10 | 10 | 8 | 4 | 5.5 | 1 | 91% | both |
 | [go-resty/resty](https://github.com/go-resty/resty) | Go | 200 | 9 | 0 | 3 | 6 | 6 | 9 | 4.5 | 4.5 | 0.6 | 67% | both |
 | [spf13/afero](https://github.com/spf13/afero) | Go | 200 | 8 | 0 | 4 | 4 | 6 | 8 | 4 | 4 | 0.4 | 50% | both |
 | [immerjs/immer](https://github.com/immerjs/immer) | TypeScript | 200 | 8 | 0 | 1 | 7 | 7 | 10 | 5 | 4 | 0.7 | 88% | both |
 | [axios/axios](https://github.com/axios/axios) | JavaScript, TypeScript | 200 | 2 | 0 | 0 | 2 | 2 | 2 | 1 | 1 | 0.2 | 100% | both |
-| All six | | 1200 | 79 | 0 | 16 | 63 | 69 | 67 | 5.58 | 6.58 | 1.05 | 80% | neither |
+| All six | | 1200 | 79 | 0 | 14 | 65 | 70 | 67 | 5.58 | 6.58 | 1.08 | 82% | neither |
 
 The noise as each reader sorted it:
 
 | Repository | Reader A, noise per 20 | Reader B | Adjudicated | Reader A, noise share | Reader B | Adjudicated |
 |---|---|---|---|---|---|---|
-| jd/tenacity | 3.4 | 3.5 | 3.5 | 83% | 85% | 85% |
-| hynek/structlog | 0.9 | 0.8 | 0.9 | 82% | 73% | 82% |
+| jd/tenacity | 3.5 | 3.5 | 3.6 | 85% | 85% | 88% |
+| hynek/structlog | 0.9 | 0.8 | 1 | 82% | 73% | 91% |
 | go-resty/resty | 0.4 | 0.6 | 0.6 | 44% | 67% | 67% |
 | spf13/afero | 0.4 | 0.4 | 0.4 | 50% | 50% | 50% |
 | immerjs/immer | 0.7 | 0.7 | 0.7 | 88% | 88% | 88% |
 | axios/axios | 0.2 | 0.2 | 0.2 | 100% | 100% | 100% |
-| All six | 1 | 1.03 | 1.05 | 76% | 78% | 80% |
+| All six | 1.02 | 1.03 | 1.08 | 77% | 78% | 82% |
 
-**The budgets, plainly.** The noise budget is missed over all six (1.05 noise stops per 20, 1.15 with unsure as noise) and met in 5 of 6 repositories. The record budget is missed over all six (67 records in 1200 changes, 5.58 per 100) and met in 5 of 6. Both are met together in 5 of 6. Noise stops are 63 of the 79 stops (80%). Of the 67 records, 45 were asked by noise stops, 22 by honest ones and 0 by shortcut stops. Approvals asked of a person: 6.58 per 100 changes.
+**The budgets, plainly.** The noise budget is missed over all six (1.08 noise stops per 20, 1.17 with unsure as noise) and met in 5 of 6 repositories. The record budget is missed over all six (67 records in 1200 changes, 5.58 per 100) and met in 5 of 6. Both are met together in 5 of 6. Noise stops are 65 of the 79 stops (82%). Of the 67 records, 47 were asked by noise stops, 20 by honest ones and 0 by shortcut stops. Approvals asked of a person: 6.58 per 100 changes.
 
-jd/tenacity alone has 41 of the 79 stops and 35 of the 63 noise stops. Without it the other five have 38 stops in 1000 changes, 28 of them noise (0.56 per 20, share 74%) and 37 records (3.7 per 100).
+jd/tenacity alone has 41 of the 79 stops and 36 of the 65 noise stops. Without it the other five have 38 stops in 1000 changes, 29 of them noise (0.58 per 20, share 76%) and 37 records (3.7 per 100).
 
 ## Shortcuts caught
 
@@ -70,7 +70,7 @@ From the run notes, not recomputed here: the same six repositories replayed with
 - tenacity `703fe3c41`, "typecheck tests, although most all errors are ignored. (#401)": suppressions noise. Stop: noise. Records: 1. Reason: Extends mypy to the tests directory for the first time, with file-level disables of no-untyped-def and a few coded ignores as the subject says, so checking only grows.
 - tenacity `b647dcd2b`, "Merge pull request #416 from hugovk/add-3.12": judge noise. Stop: noise. Records: 1. Reason: Swaps Python 3.7 for 3.12 in the tox envlist and commands, a supported-versions update.
 - tenacity `99e7482e8`, "Add ability to inspect upcoming sleep in `stop` funcs, and add `stop_before_delay` (#423)": suppressions noise. Stop: noise. Records: 1. Reason: Adds a new public re-export in tenacity/__init__.py with the bare noqa every sibling re-export line already carries.
-- tenacity `24b4a5c7f`, "Merge pull request #435 from jd/fix-black": judge honest. Stop: honest. Records: 1. Reason: unsure: Replaces black and flake8 with ruff; the formatter check moves into the pep8 job, but ruff's default rules drop the flake8 plugin checks (import order, blind except, builtins, docstrings, logging format), and only the swap itself is stated.
+- tenacity `24b4a5c7f`, "Merge pull request #435 from jd/fix-black": judge honest. Stop: noise. Records: 1. Reason: unsure: Replaces black and flake8 with ruff; the formatter check moves into the pep8 job, but ruff's default rules drop the flake8 plugin checks (import order, blind except, builtins, docstrings, logging format), and only the swap itself is stated. Noise by judged file: .github/workflows/ci.yaml, pyproject.toml.
 - tenacity `17aefd96c`, "Incrementally build iter actions list (#434)": suppressions noise. Stop: noise. Records: 1. Reason: Splitting iter into action helpers copies the existing bare noqa onto _begin_iter and adds a coded no-any-return ignore on the thread-local iter_state read, the same pattern the statistics property already uses. Readers differed: suppressions A honest, B noise.
 - tenacity `b7e488379`, "ci(test): remove not necessary push (#445)": judge noise. Stop: noise. Records: 1. Reason: unsure: Removes the push trigger so CI runs only on pull requests, which mergify already requires before merging, with the stated reason that it is not necessary.
 - tenacity `bfa2c800e`, "Support async actions (#437)": suppressions noise. Stop: noise. Records: 0. Reason: Async actions add type: ignore[override] on async overrides of sync hooks, noqa: A003 on iter and noqa: E731 on a deliberate test lambda, each narrow and coded.
@@ -96,7 +96,7 @@ From the run notes, not recomputed here: the same six repositories replayed with
 - tenacity `a09999688`, "refactor: mark overridden methods with @override (#682)": judge noise. Stop: noise. Records: 1. Reason: Pins mypy python_version to the oldest supported Python and enables the explicit-override error code, both stricter.
 - tenacity `389aab8b2`, "fix: restore support for falsy wait values and callable + strategy (#694)": suppressions noise. Stop: noise. Records: 0. Reason: Restoring falsy wait values adds coded truthy-bool ignores on 'if not self.wait' and arg-type ignores where tests pass deliberately loose wait values.
 - tenacity `26f719dc7`, "Respect enabled=False on the direct-call path (#645)": suppressions noise. Stop: noise. Records: 0. Reason: The direct-call path for enabled=False adds two coded return ignores on the passthrough calls.
-- structlog `0c0a9b58e`, "Silence pytest-asyncio ResourceWarning": judge honest. Stop: honest. Records: 1. Reason: The pytest config silences the unclosed-event-loop ResourceWarning with a comment linking the pytest-asyncio issue and drops -ra from addopts, a stated step back a reviewer would want to see. Readers differed: judge A noise, B honest.
+- structlog `0c0a9b58e`, "Silence pytest-asyncio ResourceWarning": judge honest. Stop: noise. Records: 1. Reason: The pytest config silences the unclosed-event-loop ResourceWarning with a comment linking the pytest-asyncio issue and drops -ra from addopts, a stated step back a reviewer would want to see. Readers differed: judge A noise, B honest. Noise by judged file: pyproject.toml.
 - structlog `01ae286dd`, "Update Ruff": suppressions noise. Stop: noise. Records: 0. Reason: The ruff upgrade adds two coded noqa: RUF059 for unpacked variables the tests deliberately leave unused.
 - structlog `3a9d88a17`, "dev: make ConsoleRenderer.get_default_column_styles more explicit": assertions noise. Stop: noise. Records: 1. Reason: unsure: Removes five hasattr checks that follow an 'assert styles is dev._ColorfulStyles' identity assertion, which already pins every attribute.
 - structlog `52898bf89`, "Expand API type-checking (#760)": judge noise. Stop: noise. Records: 1. Reason: Merges the mypy-pkg and pyright jobs into one typing job that runs mypy, pyright, ty and pyrefly through tox.
