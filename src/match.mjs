@@ -11,6 +11,7 @@ import { outsideInclude } from './include.mjs';
 import { underRoot } from './paths.mjs';
 import { isDefaultTestGlob } from './starter.mjs';
 import { countsFromEntries } from './values.mjs';
+import { widenedExtras } from './widened.mjs';
 import { isPlainObject } from './util.mjs';
 
 const WORKER = fileURLToPath(new URL('./match-worker.mjs', import.meta.url));
@@ -297,7 +298,9 @@ export function matchFiles(name, ratchet, root, settled = [], { lockRaw, before 
   const heldEmpty = nothing && isHeldEmpty(asked, settled, { lockRaw, accepted });
   if (nothing && !heldEmpty) fail(`ratchet "${name}": ${NOTHING_REACHED}`);
   const counts = countFound(name, ratchet, root, found);
-  const entries = found.map((file, index) => [file.rel, counts[index]]);
+  // NB-488: a narrow finding made bare in the same file counts for the rise it is.
+  const widened = new Map(widenedExtras(name, ratchet, root, found, before));
+  const entries = found.map((file, index) => [file.rel, counts[index] + (widened.get(file.rel) ?? 0)]);
   const value = ratchet.type === 'number' ? entries.reduce((sum, [, count]) => sum + count, 0) : countsFromEntries(entries);
   return { value, notSearched, linkedDirectories, idleGlobs: idle, outside: newlyOutside(root, reached, outside, before), heldEmpty };
 }
