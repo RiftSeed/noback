@@ -72,10 +72,17 @@ const DENO = '(?://|/\\*)[ \\t]*deno-lint-ignore';
 // reason after `--` or `:`, names what it silences on its line, as a coded type ignore does: narrow. A bare
 // `@ts-ignore` names nothing and keeps its record.
 const TS_IGNORE_NAMED = `${TS_MARKER}ignore(?:[ \\t]+TS[0-9]{4,5}\\b|[ \\t]*(?:--|:)[ \\t]*\\S)`;
+// NB-490: Round 19, family C. 18 Dec 2026, the evaluators of the last round: ruff reads `# ruff: disable[E501]`
+// (a range that holds until `# ruff: enable[E501]`) and `# ruff: ignore[E501]` (one line) as it reads `# noqa`,
+// and neither was counted. `disable` and `ignore` are suppressions; `enable` ends one and is not. `# ruff:
+// ignore[E501]` names its code on its line, so it is narrow; a range reaches past its line, so `disable` is not.
+// `# fmt: off` and `# fmt: skip` are left out (NB-491): they silence no diagnostic, only the layout a formatter writes.
+const RUFF_IGNORE = '#\\s*ruff:\\s*(?:ignore|file-ignore|disable)\\b';
+const RUFF_IGNORE_CODED = `#\\s*ruff:\\s*ignore${CODES}`;
 const NARROW = [
   TS_IGNORE_NAMED,
   `${ESLINT}${NARROW_TAILS.eslint}`, `${BIOME}${NARROW_TAILS.biome}`, `${DENO}${NARROW_TAILS.deno}`,
-  `#\\s*${NOQA}${NARROW_TAILS.noqa}`, `#\\s*type:\\s*ignore${CODES}`, `#\\s*pylint:\\s*${NARROW_TAILS.pylint}`, `#\\s*pyright:\\s*ignore${CODES}`,
+  `#\\s*${NOQA}${NARROW_TAILS.noqa}`, RUFF_IGNORE_CODED, `#\\s*type:\\s*ignore${CODES}`, `#\\s*pylint:\\s*${NARROW_TAILS.pylint}`, `#\\s*pyright:\\s*ignore${CODES}`,
   `#\\s*nosec${NARROW_TAILS.nosec}`, `//\\s*nolint${NARROW_TAILS.nolint}`, `//\\s*lint:${NARROW_TAILS.lint}`,
 ].join('|');
 // Round 9, track H. 16 Dec 2026, a fresh evaluator in a Python project: `# pragma: no cover` and an
@@ -137,7 +144,7 @@ const OTHER_SUPPRESSIONS = [
   `${TS_MARKER}(?:ignore|nocheck)`,
   BIOME, DENO,
   `#\\s*${NOQA}`, '#\\s*type:\\s*ignore', '#\\s*pylint:\\s*(?:disable|skip-file)', '#\\s*pyright:\\s*ignore',
-  '#\\s*mypy:\\s*ignore[-_]errors', '#\\s*nosec\\b', `#\\s*(?:${anyCase('flake8')}|${anyCase('ruff')}):\\s*${NOQA}`, '#\\s*rubocop:(?:disable|todo)',
+  '#\\s*mypy:\\s*ignore[-_]errors', RUFF_IGNORE, '#\\s*nosec\\b', `#\\s*(?:${anyCase('flake8')}|${anyCase('ruff')}):\\s*${NOQA}`, '#\\s*rubocop:(?:disable|todo)',
   '//\\s*nolint', '//\\s*lint:(?:file-)?ignore',
   // An attribute of Rust at the start of a line or after another one; an annotation of Java there,
   // after other annotations, or on a parameter.
