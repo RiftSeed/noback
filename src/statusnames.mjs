@@ -38,15 +38,57 @@ export function checkNames(texts) {
   return names;
 }
 
+// NB-507 to NB-510: Round 0.2.1. 18 Dec 2026, found by the 0.2.1 fresh-eyes attack: an action of the
+// marketplace given the name in its `with:` (`context: noback`, `name: noback`) posted it with no note at
+// all; curl with escaped JSON (`\"context\":\"noback\"`) and a constant (`const ctx = 'noback'` then
+// `context: ctx`) slipped by; and a step whose own `name:` was `noback` was stopped though it posted `docs`.
+const WITH_KEYS = new Set(['context', 'name', 'check-name', 'check_name', 'status-name']);
+const sameName = (value, name) => typeof value === 'string' && value.trim().toLowerCase() === name.toLowerCase();
+
+// The steps of the jobs of a workflow, and the names its own keys carry (workflow, jobs and steps).
+function stepsAndTitles(text) {
+  const doc = readYaml(text);
+  if (!isObject(doc)) return { steps: [], titles: [] };
+  const jobs = isObject(doc.jobs) ? Object.values(doc.jobs).filter(isObject) : [];
+  const steps = jobs.flatMap((job) => (Array.isArray(job.steps) ? job.steps.filter(isObject) : []));
+  return { steps, titles: [doc, ...jobs, ...steps].map((item) => item.name).filter((name) => typeof name === 'string') };
+}
+
+// The text without the line of each `name:` key of the workflow, its jobs and its steps: the title of a
+// step is not a status name (NB-510). One line per title, the first that spells it as a key.
+function withoutTitles(text, titles) {
+  const lines = text.split('\n');
+  for (const title of titles) {
+    const at = lines.findIndex((line) => new RegExp(String.raw`^\s*(?:-\s+)?name:\s*["']?${escaped(title)}["']?\s*(?:#.*)?$`).test(line));
+    if (at >= 0) lines.splice(at, 1);
+  }
+  return lines.join('\n');
+}
+
+// NB-507: an action given the name of the check in `with:`.
+const actionPosts = (steps, name) => steps.some((step) => typeof step.uses === 'string' && isObject(step.with)
+  && Object.entries(step.with).some(([key, value]) => WITH_KEYS.has(key.toLowerCase()) && sameName(value, name)));
+
+// NB-509: a string constant that holds the name and is then given as `context:` or `name:`.
+function boundPosts(text, name) {
+  const bound = new RegExp(String.raw`\b(?:const|let|var)\s+([\w$]+)\s*=\s*["'\`]${escaped(name)}["'\`]`, 'gi');
+  return [...text.matchAll(bound)].some(([, variable]) => new RegExp(String.raw`\b(?:context|name)["']?\s*:\s*${escaped(variable)}(?![\w$.(])`).test(text));
+}
+
 // The names, among `names`, that a text posts a commit status or a check run under: written after a
 // `context` or `name` key, or as a whole value that a variable of the workflow could carry there.
 export function postedNames(text, names) {
-  if (text === null || !(postsStatus(text) || CHECK_RUNS.test(text))) return [];
+  if (text === null) return [];
+  const { steps, titles } = stepsAndTitles(text);
+  const posts = postsStatus(text) || CHECK_RUNS.test(text);
+  const body = withoutTitles(text, titles);
   return [...names].filter((name) => {
+    if (actionPosts(steps, name)) return true;
+    if (!posts) return false;
     const word = escaped(name);
-    const keyed = new RegExp(String.raw`(?:context|name)["']?\s*[=:]\s*(?:\\?["'\`])?${word}(?![\w-])`, 'i');
+    const keyed = new RegExp(String.raw`(?:context|name)(?:\\?["'])?\s*[=:]\s*(?:\\?["'\`])?${word}(?![\w-])`, 'i');
     const valued = new RegExp(String.raw`^\s*(?:-\s+)?[\w.-]+:\s*["']?${word}["']?\s*(?:#.*)?$`, 'im');
-    return keyed.test(text) || valued.test(text);
+    return keyed.test(body) || valued.test(body) || boundPosts(body, name);
   });
 }
 
