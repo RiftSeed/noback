@@ -99,7 +99,7 @@ const multiset = (items) => {
 
 // A reader of the reverts of one change against its base `commit`; `isProduct` says whether a path is
 // product code.
-export function revertReader(root, commit, { isProduct }) {
+export function revertReader(root, commit, { isProduct, isTest = () => false }) {
   let headers = null;
   const blames = new Map();
   const changes = new Map();
@@ -162,8 +162,10 @@ export function revertReader(root, commit, { isProduct }) {
     const parents = parentsOf(root, sha);
     const listed = parents.length !== 1 ? null : gitOrNull(root, ['diff', '--name-only', '-z', '--no-renames', parents[0], sha, '--']);
     const paths = (listed ?? '').split('\0').filter(Boolean).filter((path) => !NOBACK_FILES.test(path)).sort();
-    // A commit that wrote no product code is no feature taken back: its tests deleted keep their record (NB-353).
-    const result = paths.some(isProduct) && paths.length <= MAX_TOUCHED && paths.length === touchedNow.length && paths.every((path, index) => path === touchedNow[index])
+    // A commit that wrote only tests is no change taken back: its tests deleted keep their record (NB-353).
+    // One that also wrote product code or a configuration (a linter turned on with the fixes it asked) is.
+    // 18 Dec 2026, replay r18 of a Go logger: a lint commit reverted whole kept two records.
+    const result = paths.some((path) => isProduct(path) || !isTest(path)) && paths.length <= MAX_TOUCHED && paths.length === touchedNow.length && paths.every((path, index) => path === touchedNow[index])
       && paths.every((path) => same(showAt(root, commit, path), showAt(root, sha, path)) && same(nowOf(root, path), showAt(root, parents[0], path)));
     exact.set(sha, result);
     return result;

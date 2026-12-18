@@ -289,6 +289,19 @@ test('NB-465 review: a change that returns every file a recent commit touched to
   const back = settledByApproval(repo, before, 'an exact revert, by hand', { message: 'Take shout out again' });
   assert.match(back.stdout, /which the change reverts in every file it touched/);
   keepsItsRecord(repo, { 'tests/test_utils.py': TESTS }, 'a partial revert');
+  // A lint rule turned on with the test fixes it asked, taken back whole: no product code, still a change taken back.
+  const lint = adopted();
+  git(lint, 'checkout', '-q', 'main');
+  const ruled = {
+    'tests/test_more.py': 'from pkg import utils\n\n\ndef test_more():\n    assert utils.helper(2) == 3\n',
+    'pyproject.toml': `${PROJECT['pyproject.toml']}\n[tool.ruff.lint]\nselect = ["E", "F", "PT"]\n`,
+  };
+  for (const [path, text] of Object.entries(ruled)) write(lint, path, text);
+  commitAll(lint, 'Turn on PT with its fixes');
+  assert.equal(cli(lint, ['tighten']).status, 0);
+  commitAll(lint, 'lock');
+  const unruled = settledByApproval(lint, { 'tests/test_more.py': null, 'pyproject.toml': PROJECT['pyproject.toml'] }, 'a revert of tests and a configuration', { message: 'Take PT out again' });
+  assert.match(unruled.stdout, /which the change reverts in every file it touched/);
 });
 
 test('NB-466 review: a judge file the change relaxes waits for the approval when a message of the change names what it relaxes; a message that names nothing of it, and a file that runs Noback, keep their record', () => {

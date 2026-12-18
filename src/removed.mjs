@@ -45,6 +45,9 @@ function readNow(root, path) {
 const CODE = /\.(?:py|js|jsx|ts|tsx|mjs|cjs|mts|cts|go|rs)$/;
 const NOT_PRODUCT_DIR = /^(?:tests?|__tests__|testing|testdata|fixtures?|specs?|e2e|docs?|examples?|benchmarks?|bench|node_modules|vendor|third_party)$/;
 const TEST_FILES = [...DEFAULT_TEST_GLOBS, ...TYPE_TEST_GLOBS, '**/conftest.py'].map(compileGlob);
+// NB-465: a file of tests, by a test glob of a runner or a place of tests: what a revert may not take alone.
+const TEST_DIR = /^(?:tests?|__tests__|testing|testdata|fixtures?|specs?|e2e)$/;
+export const isTestFile = (path) => TEST_FILES.some((matcher) => matcher.test(path)) || path.split('/').slice(0, -1).some((part) => TEST_DIR.test(part));
 export const isProduct = (path) => CODE.test(path) && !path.endsWith('.d.ts') && !path.split('/').slice(0, -1).some((part) => NOT_PRODUCT_DIR.test(part))
   && !TEST_FILES.some((matcher) => matcher.test(path));
 
@@ -366,7 +369,7 @@ export function removalClaim(root, name, def, commit, value, lock, ratchets = {}
   if (per === null) return null;
   const cited = new Set(per.flatMap((loss) => loss.lost.flatMap((item) => (item.unit === null ? [] : [...citedNames(item.unit)]))));
   const removed = removedSymbols(root, commit, cited);
-  const reverts = revertReader(root, commit, { isProduct });
+  const reverts = revertReader(root, commit, { isProduct, isTest: isTestFile });
   const drops = dropReader(root, commit, changed, { isProduct });
   const twins = def.type === 'set' ? null : twinReader(root, def, commit);
   let read = null;
