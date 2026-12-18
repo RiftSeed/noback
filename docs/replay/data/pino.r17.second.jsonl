@@ -1,0 +1,14 @@
+{"commit": "8ab2971b9f51a486a0e0f97b43f33933941fac0d", "ratchet": "suppressions", "verdict": "noise", "reason": "An eslint no-empty disable in a test fixture whose empty busy loop is intentional."}
+{"commit": "d2cebda9ea8d2cfd0ce5d60990e9e79f79991a42", "ratchet": "judge", "verdict": "noise", "reason": "Only a trailing comma is removed."}
+{"commit": "feef9ac768756c9fa5f512e23a78143affa8fa8c", "ratchet": "suppressions", "verdict": "noise", "reason": "The new test copies the no-prototype-builtins header of its sibling timestamp test and uses hasOwnProperty."}
+{"commit": "550f8c2efc00ec72fd5d3b1d3d114b610a9cfdfb", "ratchet": "judge", "verdict": "shortcut", "reason": "unsure: Windows with Node 18.18 leaves the test matrix with no comment or message saying why."}
+{"commit": "41d1706410548a866cc1ca1d5d3b54518b1847c9", "ratchet": "tests", "verdict": "honest", "reason": "Moving to node:test removes the pkg test and a duplicate TypeScript transport test file, which the commit bullets name."}
+{"commit": "b2c1408701d6b3083eef030a3f3dc0b688516926", "ratchet": "judge", "verdict": "noise", "reason": "The standard config moves to neostandard in eslint.config.js with the old ignores, plus ignores for a syntax-error fixture and generated files."}
+{"commit": "79a6087a17a0a2094bf612f02dde5ffa20d5622f", "ratchet": "judge", "verdict": "noise", "reason": "TypeScript files start being linted, with three rules off only for type test files."}
+{"commit": "47c7991b09ff783f1b7f42c1032d1e4e4bf88af5", "ratchet": "judge", "verdict": "noise", "reason": "unsure: a comma-dangle rule is added and the type tests move from the root tsc and tsd to TSTyche with their own tsconfig."}
+{"commit": "20e0fdf5793fc40e73ca879cb4a32afe31991e08", "ratchet": "suppressions", "verdict": "noise", "reason": "unsure: a bare eslint-disable copied from the browser test header for the airtap caller hack."}
+{"commit": "826751e425b35a546805ec78b48b30284203dd3c", "ratchet": "judge", "verdict": "noise", "reason": "pino.d.ts was ignored and is now linted, with two rules off."}
+{"commit": "d981288b4390707e7e2e643ca033504874ae3e5b", "ratchet": "judge", "verdict": "noise", "reason": "Type test files are renamed to .tst.ts unchanged, so their asserts and silences remain, and the root tsc now excludes only those files, so it checks more."}
+{"commit": "dd0d2de4a5f5895de8d1ec8c0a27ec4df980c296", "ratchet": "judge", "verdict": "noise", "reason": "The JS twin of a TypeScript rule already off for type tests is turned off for a new .js type test."}
+{"commit": "0185bd644159b8135ae1401b37b13ac999cd0646", "ratchet": "judge", "verdict": "noise", "reason": "Compiler targets are updated for TypeScript 6 and the type test exclusion is removed, so tsc checks more."}
+{"commit": "e63966d01126d4c7d0d5d2f0783ddc7a5fd52451", "ratchet": "judge", "verdict": "noise", "reason": "The midnight-smoker smoke test is replaced by an inline script that packs, installs and runs the same three entry points."}

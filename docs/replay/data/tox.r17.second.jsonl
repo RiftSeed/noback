@@ -1,0 +1,4 @@
+{"commit": "dd213b2539e6e624c3b593cc79e25b7966cb999c", "ratchet": "assertions", "verdict": "noise", "reason": "unsure: the Windows/posix parametrization collapses because lookup now gives one message on every platform, and new assertions are added for the PATH search."}
+{"commit": "32f231d8b445df8505bed4e216b4264f5a8404e8", "ratchet": "assertions", "verdict": "noise", "reason": "The change only adds tests and assertions for included set_env values; the lower count comes from reshaping the parametrize lists."}
+{"commit": "8fdd7e2db9333add73bf541616f064e9f247a1b0", "ratchet": "assertions", "verdict": "noise", "reason": "Two loose substring checks become one exact equality on the output, and other files gain assertions."}
+{"commit": "ec0a600c798f1ec42b629b54cd503e19160fa261", "ratchet": "focused-tests", "verdict": "noise", "reason": "The match is a signal handler string inside a new parametrized test, not a focused test."}

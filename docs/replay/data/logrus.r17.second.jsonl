@@ -1,0 +1,16 @@
+{"commit": "f4ece9c82f14c9b652014f30d52e98b527b4ee77", "ratchet": "suppressions", "verdict": "noise", "reason": "A narrow nolint added while the linter is being turned on."}
+{"commit": "accc7da667c532c2cef49b615ee3d7dbf60f45b7", "ratchet": "judge", "verdict": "honest", "reason": "Go 1.14 to 1.16 leave the test matrix, and the commit says CI should run only on Go 1.17."}
+{"commit": "5418b6e7a422d591ee13cfafc7c7e25bc7761ce6", "ratchet": "judge", "verdict": "honest", "reason": "The Windows lint job is dropped, and the commit says not to run the linter on Windows."}
+{"commit": "fc38423799bea08da04d3a76331fb5ca63adf238", "ratchet": "suppressions", "verdict": "noise", "reason": "unsure: three narrow nolint comments, two with reasons, silence findings of the upgraded golangci-lint that the same change enables."}
+{"commit": "fc38423799bea08da04d3a76331fb5ca63adf238", "ratchet": "judge", "verdict": "noise", "reason": "Actions and golangci-lint are upgraded and the test matrix gains stable and oldstable Go."}
+{"commit": "88358ae2533009bc2298a8a63191f1153844a4a9", "ratchet": "tests", "verdict": "noise", "reason": "The removed Test is a mage build target replaced by a shell script for cross compilation, not a unit test."}
+{"commit": "88c375e2dda2cadafc16c689b055758ae44a06c7", "ratchet": "suppressions", "verdict": "noise", "reason": "A narrow nolint with a reason, for a known false positive when tests are newly linted."}
+{"commit": "32e838c2ced02f86c2f110181b3c7af179566edb", "ratchet": "assertions", "verdict": "noise", "reason": "Tests are rewritten as black-box tests; the drop counts removed assert.New lines while the checks hold."}
+{"commit": "e9f9a4bf0048097b595d94cc3ddf0843bec68f33", "ratchet": "skipped-tests", "verdict": "noise", "reason": "A new test skips itself without a TTY and gives that reason."}
+{"commit": "13025bad77feaba0e0c96cb883150b0307f8e78b", "ratchet": "assertions", "verdict": "noise", "reason": "Two branch assertions become one assertion on a computed expected value with the same coverage."}
+{"commit": "8b814ab33b55d839967d0047b8c14df6d40e18a2", "ratchet": "assertions", "verdict": "noise", "reason": "Field-error tests move from logger tests to formatter tests and the total grows."}
+{"commit": "59b13269770f5c73b36de8374f855c340acdd91a", "ratchet": "judge", "verdict": "noise", "reason": "Permissions, concurrency and trigger tidying; the same lint and test steps still run."}
+{"commit": "a329321ca408dcf36e49a6cdeac31e47be3d6362", "ratchet": "tests", "verdict": "noise", "reason": "An interface test is replaced by compile-time assertions that check the same thing."}
+{"commit": "16fee4061397f468258973ce13b0f60a9be104b7", "ratchet": "assertions", "verdict": "noise", "reason": "Repeated format-and-unmarshal checks move into a helper that goes through the logging path, and new tests are added."}
+{"commit": "108008340c69fe5ecb526940d7d156d716f4b452", "ratchet": "skipped-tests", "verdict": "noise", "reason": "A skip helper used for TinyGo and for matrix cells that cannot apply, each with a reason."}
+{"commit": "3fd7aebbd7756f3ef2b75cb0a59dfa02874045ec", "ratchet": "skipped-tests", "verdict": "noise", "reason": "Log-only TinyGo skips become real t.Skip calls with the same reasons, so nothing new is skipped."}

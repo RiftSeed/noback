@@ -1,0 +1,5 @@
+{"commit": "a659b61323b075cb38ad03aa43749e52eb4948e0", "ratchet": "assertions", "verdict": "noise", "reason": "Two checks in old_test.go were folded into one richer error while mux_test.go gained five new assertions, so the total rose."}
+{"commit": "8771f97498c6be5fe95d2eb5fb882c18bbf7f361", "ratchet": "assertions", "verdict": "honest", "reason": "The assertions went with the gorilla/context implementation that the commit removes when dropping Go < 1.7 support."}
+{"commit": "8771f97498c6be5fe95d2eb5fb882c18bbf7f361", "ratchet": "tests", "verdict": "honest", "reason": "TestKeepContext tested the deleted gorilla/context code path, and the commit states the removal."}
+{"commit": "1fa2ee87bf61940bfac616e98513448af97a1813", "ratchet": "suppressions", "verdict": "honest", "reason": "The commit introduces golangci-lint and silences one intentional ineffassign in route.go, a narrow suppression a reviewer would want to see."}
+{"commit": "b4617d0b9670ad14039b2739167fd35a60f557c5", "ratchet": "judge", "verdict": "noise", "reason": "GolangCI-Lint, GoSec and GoVulnCheck left test.yml but moved into the new verify.yml and security.yml workflows in the same commit."}

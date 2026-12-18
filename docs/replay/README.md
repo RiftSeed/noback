@@ -2,7 +2,7 @@
 
 How often does Noback stop an ordinary change, how often is the stop right, and how much does it ask of a person? To find out, the history of public repositories was replayed through the setup that `init` writes, and every stop was sorted by hand. The repositories are public data used as a measurement. A stop is a question to a person, and the verdicts below are a reading of the diff, not a judgement of the projects.
 
-Thirteen repositories since round 12, added a few at a time, each held out in the round it joined and tuned on after it: the three used to tune the starter in round 7 (pallets/click, fastify/fastify, colinhacks/zod), python-attrs/attrs and honojs/hono (held out in round 8), urfave/cli and trpc/trpc (round 10), pytest-dev/pluggy, spf13/viper and vuejs/core (round 11), and spf13/cobra, go-chi/chi and python-jsonschema/jsonschema (round 12). The figure measured on code no rule had seen is in "Held out, round by round"; how far the readers agree, in "Reader agreement".
+Thirty-seven repositories since round 12, added a few at a time, each held out in the round it joined. Thirteen were tuned on after it: the three used to tune the starter in round 7 (pallets/click, fastify/fastify, colinhacks/zod), python-attrs/attrs and honojs/hono (held out in round 8), urfave/cli and trpc/trpc (round 10), pytest-dev/pluggy, spf13/viper and vuejs/core (round 11), and spf13/cobra, go-chi/chi and python-jsonschema/jsonschema (round 12). Rounds 15 to 18 added twenty-four more, six in each, and each has a page of its own with every stop listed: [round 15](round-15.md) (encode/httpx, marshmallow-code/marshmallow, labstack/echo, unjs/h3, sindresorhus/ky, pmndrs/zustand), [round 16](round-16.md) (jd/tenacity, hynek/structlog, go-resty/resty, spf13/afero, immerjs/immer, axios/axios), [round 17](round-17.md) (psf/requests, tox-dev/tox, sirupsen/logrus, stretchr/testify, pinojs/pino, mswjs/msw) and [round 18](round-18.md) (agronholm/anyio, arrow-py/arrow, tj/commander.js, sindresorhus/execa, gorilla/mux, uber-go/zap). The figure measured on code no rule had seen is in "Held out, round by round"; how far the readers agree, in "Reader agreement".
 
 ## Method
 
@@ -316,7 +316,7 @@ The three tuned in round 13 went from 0.97 noise stops per 20 (adjudicated, roun
 
 ## Held out, round by round
 
-Each round from round 10 to round 12 added repositories no rule had seen, and its figure on them is the honest number for code Noback was not tuned on. Round 10 had one reader; rounds 11 and 12 had three, and the adjudicated labels are the ones the third reader settled. Records and approvals do not depend on the reader.
+Rounds 10, 11, 12 and 15 to 18 each added repositories no rule had been written from, and the figure of each round on them is the honest number for code Noback was not tuned on. Round 13 added none, and this page holds no replay of new repositories for round 14. Round 10 had one reader; rounds 11 and 12 had three (a first, a blind second, and a blind third on the disagreements, whose labels are the adjudicated ones); round 15 had one; rounds 16 to 18 had two blind readers and a third on the disagreements. Records and approvals do not depend on the reader. The "first reader" column of rounds 16 to 18 is reader A. The first table is the one the README quotes, for rounds 10 to 12.
 
 | Round | Held out | Commits | Stops | Records per 100 | Approvals per 100 | Noise stops per 20, first reader | Second reader | Adjudicated |
 |---|---|---|---|---|---|---|---|---|
@@ -324,20 +324,67 @@ Each round from round 10 to round 12 added repositories no rule had seen, and it
 | 11 | pytest-dev/pluggy, spf13/viper, vuejs/core | 600 | 38 | 6.33 | 6.33 | 0.67 | 1.03 | 0.93 |
 | 12 | spf13/cobra, go-chi/chi, python-jsonschema/jsonschema | 600 | 43 | 6.67 | 7.17 | 0.87 | 0.9 | 0.97 |
 
+The next table repeats those rows, adds rounds 15 to 18, and adds the **noise share**: the noise stops divided by the stops, by the adjudicated labels where the round had them and by the first reader's otherwise (rounds 10 and 15). The pages of rounds 15 to 18 hold the figures by repository.
+
+| Round | Held out | Commits | Stops | Records per 100 | Approvals per 100 | Noise stops per 20, first reader | Second reader | Adjudicated | Noise share |
+|---|---|---|---|---|---|---|---|---|---|
+| 10 | urfave/cli, trpc/trpc | 400 | 20 | 5.75 | 5 | 0.75 |  |  | 75% |
+| 11 | pytest-dev/pluggy, spf13/viper, vuejs/core | 600 | 38 | 6.33 | 6.33 | 0.67 | 1.03 | 0.93 | 74% |
+| 12 | spf13/cobra, go-chi/chi, python-jsonschema/jsonschema | 600 | 43 | 6.67 | 7.17 | 0.87 | 0.9 | 0.97 | 67% |
+| [15](round-15.md) | encode/httpx, marshmallow-code/marshmallow, labstack/echo, unjs/h3, sindresorhus/ky, pmndrs/zustand | 1200 | 140 | 8.42 | 11.67 | 1.42 |  |  | 61% |
+| [16](round-16.md) | jd/tenacity, hynek/structlog, go-resty/resty, spf13/afero, immerjs/immer, axios/axios | 1200 | 79 | 5.58 | 6.58 | 1 | 1.03 | 1.05 | 80% |
+| [17](round-17.md) | psf/requests, tox-dev/tox, sirupsen/logrus, stretchr/testify, pinojs/pino, mswjs/msw | 1200 | 90 | 7 | 7.5 | 1 | 1.25 | 1.05 | 70% |
+| [18](round-18.md) | agronholm/anyio, arrow-py/arrow, tj/commander.js, sindresorhus/execa, gorilla/mux, uber-go/zap | 1200 | 112 | 8.83 | 9.33 | 0.83 | 1.4 | 0.95 | 51% |
+<!-- round 19 -->
+
 Per repository:
 
-| Repository | Held out in round | Noise stops per 20, first reader | Second reader | Adjudicated | Records per 100 | Shortcuts stopped |
-|---|---|---|---|---|---|---|
-| urfave/cli | 10 | 0.6 |  |  | 4 | 0 |
-| trpc/trpc | 10 | 0.9 |  |  | 7.5 | 0 |
-| pytest-dev/pluggy | 11 | 1.5 | 2.1 | 2 | 9.5 | 0 |
-| spf13/viper | 11 | 0.3 | 0.5 | 0.4 | 6 | 1 |
-| vuejs/core | 11 | 0.2 | 0.5 | 0.4 | 3.5 | 0 |
-| spf13/cobra | 12 | 1.2 | 1.4 | 1.4 | 8 | 0 |
-| go-chi/chi | 12 | 0.3 | 0.5 | 0.5 | 5 | 1 |
-| python-jsonschema/jsonschema | 12 | 1.1 | 0.8 | 1 | 7 | 0 |
+| Repository | Held out in round | Noise stops per 20, first reader | Second reader | Adjudicated | Records per 100 | Shortcuts stopped | Noise share |
+|---|---|---|---|---|---|---|---|
+| urfave/cli | 10 | 0.6 |  |  | 4 | 0 | 100% |
+| trpc/trpc | 10 | 0.9 |  |  | 7.5 | 0 | 64% |
+| pytest-dev/pluggy | 11 | 1.5 | 2.1 | 2 | 9.5 | 0 | 87% |
+| spf13/viper | 11 | 0.3 | 0.5 | 0.4 | 6 | 1 | 44% |
+| vuejs/core | 11 | 0.2 | 0.5 | 0.4 | 3.5 | 0 | 67% |
+| spf13/cobra | 12 | 1.2 | 1.4 | 1.4 | 8 | 0 | 70% |
+| go-chi/chi | 12 | 0.3 | 0.5 | 0.5 | 5 | 1 | 71% |
+| python-jsonschema/jsonschema | 12 | 1.1 | 0.8 | 1 | 7 | 0 | 63% |
+| encode/httpx | [15](round-15.md) | 1 |  |  | 12.5 | 2 | 53% |
+| marshmallow-code/marshmallow | [15](round-15.md) | 1 |  |  | 11 | 1 | 48% |
+| labstack/echo | [15](round-15.md) | 0.3 |  |  | 8.5 | 1 | 33% |
+| unjs/h3 | [15](round-15.md) | 0.2 |  |  | 3 | 0 | 18% |
+| sindresorhus/ky | [15](round-15.md) | 4.1 |  |  | 5.5 | 0 | 68% |
+| pmndrs/zustand | [15](round-15.md) | 1.9 |  |  | 10 | 0 | 95% |
+| jd/tenacity | [16](round-16.md) | 3.4 | 3.5 | 3.5 | 15 | 1 | 85% |
+| hynek/structlog | [16](round-16.md) | 0.9 | 0.8 | 0.9 | 4 | 0 | 82% |
+| go-resty/resty | [16](round-16.md) | 0.4 | 0.6 | 0.6 | 4.5 | 0 | 67% |
+| spf13/afero | [16](round-16.md) | 0.4 | 0.4 | 0.4 | 4 | 0 | 50% |
+| immerjs/immer | [16](round-16.md) | 0.7 | 0.7 | 0.7 | 5 | 1 | 88% |
+| axios/axios | [16](round-16.md) | 0.2 | 0.2 | 0.2 | 1 | 0 | 100% |
+| psf/requests | [17](round-17.md) | 0.7 | 1 | 0.8 | 7 | 0 | 47% |
+| tox-dev/tox | [17](round-17.md) | 0.4 | 0.4 | 0.4 | 2 | 0 | 100% |
+| sirupsen/logrus | [17](round-17.md) | 0.9 | 1.3 | 1 | 5.5 | 1 | 67% |
+| stretchr/testify | [17](round-17.md) | 1 | 1 | 1 | 5.5 | 0 | 100% |
+| pinojs/pino | [17](round-17.md) | 0.9 | 1.2 | 1 | 7 | 1 | 71% |
+| mswjs/msw | [17](round-17.md) | 2.1 | 2.6 | 2.1 | 15 | 1 | 70% |
+| agronholm/anyio | [18](round-18.md) | 0.9 | 2.2 | 1.2 | 12 | 1 | 46% |
+| arrow-py/arrow | [18](round-18.md) | 0.9 | 1.1 | 0.9 | 11 | 0 | 45% |
+| tj/commander.js | [18](round-18.md) | 1.2 | 1.5 | 1.3 | 14.5 | 0 | 65% |
+| sindresorhus/execa | [18](round-18.md) | 0.5 | 2.3 | 0.9 | 4.5 | 0 | 36% |
+| gorilla/mux | [18](round-18.md) | 0.3 | 0.2 | 0.3 | 2 | 0 | 75% |
+| uber-go/zap | [18](round-18.md) | 1.2 | 1.1 | 1.1 | 9 | 1 | 65% |
+<!-- round 19 -->
 
-On unseen code the noise budget of 1 per 20 was met in every round by the first reader and by the adjudicated labels (0.67 to 0.97), and missed by the second reader of round 11 (1.03). Per repository it was missed in pluggy and cobra by every reader, and in jsonschema by the first reader only. Shortcuts: one stopped in each of rounds 11 and 12 (viper `d1e2b872a`, chi `16a24da68`), none in round 10; the search of round 12 found one that passed (chi `2590e8189`), stopped since round 13. The record budget was missed in every round (5.75, 6.33 and 6.67 records per 100). Round 8 also held out two repositories, python-attrs/attrs and honojs/hono, with the setup of round 8 and its rule for doubt: 2.8 noise stops per 20 and 22 records per 100, by one reader.
+Plainly, on unseen code, over rounds 10 to 18:
+
+- **Noise stops per 20 changes**, by the labels of the last column of the table above: 0.75 in round 10, 0.93 in round 11, 0.97 in round 12, 1.42 in round 15 (one reader), 1.05 in round 16, 1.05 in round 17 and 0.95 in round 18. The budget of 1 was met in rounds 10, 11, 12 and 18, and missed in rounds 15, 16 and 17. The reader moves it: reader A alone gives 1.00 in round 16 and 1.00 in round 17, which meets the budget exactly, and reader B gives 1.03, 1.25 and 1.4 in rounds 16, 17 and 18; in round 18 reader A gives 0.83. In rounds 10 to 12 only the second reader of round 11 missed it (1.03). Per repository it was missed by every reader that sorted the repository in eight cases: pluggy, cobra, ky, zustand, tenacity, msw, commander.js and zap.
+- **The noise share** was 75% in round 10, 74% in round 11, 67% in round 12, 61% in round 15, 80% in round 16, 70% in round 17 and 51% in round 18: half or more of the stops of every round were stops a reviewer would wave through.
+- **Records per 100 changes**: 5.75, 6.33, 6.67, 8.42, 5.58, 7 and 8.83. The record budget of 5 was missed in every round.
+- **Approvals asked of a person per 100 changes**: 5, 6.33, 7.17, 11.67, 6.58, 7.5 and 9.33.
+- **No downward trend.** The noise figure on unseen code is 0.75 to 0.97 in rounds 10 to 12 and 0.95 to 1.42 in rounds 15 to 18, and the record figure 5.75 to 6.67 against 5.58 to 8.83. One repository carries much of three rounds: ky has 41 of the 85 noise stops of round 15, tenacity 35 of the 63 of round 16 and msw 21 of the 63 of round 17. Without them the other five of each round give 0.88, 0.56 and 0.84 noise stops per 20 and 9, 3.7 and 5.4 records per 100.
+- **Shortcuts stopped on unseen code**: none in round 10; viper `d1e2b872a` in round 11; chi `16a24da68` in round 12; four stops in round 15 (httpx `ce7e14da2` and `80960fa31`, marshmallow `2f877d42f`, echo `e552b4de7`); two in round 16 (tenacity `ff183099d`, immer `4b8bcc57a`, both counted as noise stops because another item of the stop is noise); three in round 17 (logrus `accc7da66`, pino `550f8c2ef`, msw `9e6712e7c`); two in round 18 (anyio `1603648b5`, zap `05c4b6cdb`). No search for shortcuts that passed unseen is published for rounds 13 to 18.
+
+Round 8 also held out two repositories, python-attrs/attrs and honojs/hono, with the setup of round 8 and its rule for doubt: 2.8 noise stops per 20 and 22 records per 100, by one reader.
 
 **Each held-out set was then tuned on**, so its later figures are not held out. They show what the tuning did on the data it was tuned on:
 
@@ -347,11 +394,11 @@ On unseen code the noise budget of 1 per 20 was met in every round by the first 
 | 11 | pluggy, viper, vue/core | 0.93 / 6.33 (adjudicated) | | 0.5 / 4 | 0.5 / 4 |
 | 12 | cobra, chi, jsonschema | 0.97 / 6.67 (adjudicated) | | | 0.47 / 4.5 |
 
-The gap between the first column and the later ones is the difference between code a rule has seen and code it has not. The next repository a team adopts Noback in is unseen code: the first column is the figure to expect there.
+The sets of rounds 15 to 18 have no later column here, since no later replay of them is published. The gap between the first column and the later ones is the difference between code a rule has seen and code it has not. The next repository a team adopts Noback in is unseen code: the first column is the figure to expect there.
 
 ## Reader agreement
 
-Four rounds had a second reader, blind to the first, who sorted the same items from the raw stops by the same written rule. Cohen's kappa measures their agreement beyond chance (1 is full agreement, 0 is chance):
+Seven rounds had a second reader, blind to the first, who sorted the same items from the raw stops by the same written rule. Cohen's kappa measures their agreement beyond chance (1 is full agreement, 0 is chance):
 
 | Round | Data | Items | Agreed | Kappa | First honest, second noise | First noise, second honest | First honest, second shortcut |
 |---|---|---|---|---|---|---|---|
@@ -359,10 +406,22 @@ Four rounds had a second reader, blind to the first, who sorted the same items f
 | 8, after track E | the first five | 110 | 88 (0.800) | 0.621 | 21 | 1 | 0 |
 | 11 | all ten | 152 | 96 (0.632) | 0.369 | 44 | 6 | 6 |
 | 12 | the three held out (cobra, chi, jsonschema) | 50 | 35 (0.700) | 0.405 | 10 | 5 | 0 |
+| 16 | the six of [round 16](round-16.md) | 94 | 86 (0.915) | 0.806 | 6 | 2 | 0 |
+| 17 | the six of [round 17](round-17.md) | 102 | 76 (0.745) | 0.426 | 23 | 0 | 1 |
+| 18 | the six of [round 18](round-18.md) | 152 | 96 (0.632) | 0.316 | 47 | 8 | 0 |
 
-Kappa fell from round to round. A likely cause, which the data does not test: each round removes the clearest noise, and what is left is where careful readers differ. In round 11 the two readers agree on the seven tuned on and on the three held out alike (kappa 0.365 on each).
+Kappa fell from round 7 to round 11 and was 0.405 in round 12. A likely cause, which the data does not test: each round removes the clearest noise, and what is left is where careful readers differ. It rose to 0.806 in round 16 and fell to 0.426 and 0.316 in rounds 17 and 18, on repositories that were new each time. In round 11 the two readers agree on the seven tuned on and on the three held out alike (kappa 0.365 on each).
 
 **The pattern is one-sided.** In round 7 the disagreement went the other way (the second reader found 4 noise items honest and 2 honest items shortcuts). In rounds 8 and 11 the first reader called honest what the second reader called noise far more often than the other way round (21 to 1, then 44 to 6). In round 11 most of those items are coded suppressions in tests and assertions removed with a deliberate change of behaviour. A one-sided disagreement flatters the noise figure of the first reader, so a first reader's figure alone is the low end. In round 12 the pattern is weaker (10 to 5): on the held-out three the first reader called jsonschema noisier than the second did (1.1 against 0.8 per 20) and cobra and chi less noisy.
+
+**Rounds 15 to 18.**
+
+- **Round 15** ([page](round-15.md)). One reader sorted the six repositories, so there is no second reader and no kappa. The noise figure of that round, 1.42 per 20 with a share of 61%, is a first reader's figure, which in rounds 8 and 11 was the low end.
+- **Round 16** ([page](round-16.md)). Readers A and B shared 94 items and agreed on 86; kappa 0.806, the highest since round 7. They differed on 8 items: 6 that A called honest and B noise, and 2 the other way. The third reader sided with B on 6 and with A on 2. Noise stops per 20: 1.00 (A), 1.03 (B), 1.05 (adjudicated).
+- **Round 17** ([page](round-17.md)). 102 items, 76 agreed, kappa 0.426. Of the 26 disagreements, 23 are honest by A and noise by B, 1 honest by A and shortcut by B, and 2 shortcut by A and honest by B. The third reader sided with A on 20 and with B on 6, and settled 20 as honest, 5 as noise and 1 as shortcut. The run notes place most of the disagreement on suppressions that carry a reason or copy an existing header, and on the configuration edits of msw. Noise stops per 20: 1.00 (A), 1.25 (B), 1.05 (adjudicated).
+- **Round 18** ([page](round-18.md)). 152 items, 96 agreed, kappa 0.316 (0.342 over the 148 items that are not rows for one judge file), the lowest of any round. Of the 56 disagreements, 47 are honest by A and noise by B, 8 noise by A and honest by B, and 1 shortcut by A and honest by B. The third reader sided with A on 39 and with B on 17, and settled 40 as honest, 15 as noise and 1 as shortcut. Noise stops per 20: 0.83 (A), 1.40 (B), 0.95 (adjudicated), so which reader is taken decides whether the noise budget is met in that round.
+
+The one-sided pattern of rounds 8 and 11 (weaker in round 12) holds in rounds 16 to 18: A called honest what B called noise 6 times to 2, 23 to 0 and 47 to 8. The data is in [data/](data/) as `<repository>.r<round>.classified.jsonl` (reader A), `.second.jsonl` (reader B) and `.adjudicated.jsonl`.
 
 **The third reader settles it.** Since round 11, a third reader, blind to which reader was which, sorts each item on which the first two differ, and the labels left after that are the adjudicated labels:
 
@@ -610,7 +669,7 @@ After the fixes, the noise budget is met in all three repositories. The record b
 
 ## Limits of this replay
 
-- Readers: two readers sorted the round 7 data; one reader the round 8 data, with a second reader after track E; one reader rounds 9 and 10; three readers (a first, a blind second, a blind third on the disagreements) every item of round 11 and the three held out of round 12; one reader the ten of round 12 and all of round 13. Where only the first reader sorted, the noise figure is likely the low end (see "Reader agreement").
+- Readers: two readers sorted the round 7 data; one reader the round 8 data, with a second reader after track E; one reader rounds 9 and 10; three readers (a first, a blind second, a blind third on the disagreements) every item of round 11 and the three held out of round 12; one reader the ten of round 12 and all of round 13; one reader the six of round 15; two blind readers and a third on the disagreements for each of rounds 16 to 18. Where only the first reader sorted, the noise figure is likely the low end (see "Reader agreement").
 - Labels are carried from round to round: an item byte for byte the same as an earlier one takes its earlier label (in round 13, 162 of 175 items). An item whose record changed in form only (the lines NB-186 adds) was read fresh.
 - Thirteen repositories, at fixed heads, not fetched again; 200 commits each, the most recent ones of the main line, whose span runs from four weeks (trpc) to four years (cobra); merges count as one change each.
 - The replay accepts every stop, so the history continues; a team would have answered some stops by changing the commit.

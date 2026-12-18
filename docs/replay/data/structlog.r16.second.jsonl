@@ -1,0 +1,12 @@
+{"commit": "0c0a9b58e64dfe39eeab7413532ae58b17c2d913", "ratchet": "judge", "verdict": "honest", "reason": "A ResourceWarning filter is added with a comment linking the pytest-asyncio issue, and -ra goes from addopts."}
+{"commit": "01ae286ddf3dfded19c7ed7e9fd0fda44877999e", "ratchet": "suppressions", "verdict": "noise", "reason": "A Ruff upgrade adds RUF059 and the change adds the two coded exemptions it asks for."}
+{"commit": "3a9d88a17f2e8143a5b5ebf77868efc718431240", "ratchet": "assertions", "verdict": "noise", "reason": "The hasattr checks were redundant beside the kept assert that styles is _ColorfulStyles."}
+{"commit": "52898bf892a889e67bce6960c5a73a8cc74dadf4", "ratchet": "judge", "verdict": "noise", "reason": "The mypy and pyright jobs merge into one typing job that also adds ty and pyrefly."}
+{"commit": "8b3b2703edfe92ec3afa758beb1d386bf57373f7", "ratchet": "suppressions", "verdict": "honest", "reason": "unsure: a new test silences PT011 on a broad pytest.raises(ValueError) instead of matching the message, with no reason on the line."}
+{"commit": "53051f190c845c1bba6ef85351cf8fd60a4b9192", "ratchet": "judge", "verdict": "noise", "reason": "The fixture restores the logger level after each test, making tests order-independent."}
+{"commit": "65ceffd6a2e3593005df7f5f9b439ad544fc053c", "ratchet": "suppressions", "verdict": "noise", "reason": "A Ruff upgrade adds PLW0108 and the change adds the one coded exemption it asks for."}
+{"commit": "abd263899e5ed04ea780b425dafc6ee87fc756f3", "ratchet": "assertions", "verdict": "honest", "reason": "The warning assertions go with the warning itself, which the change removes because there are valid use cases (fixes #775)."}
+{"commit": "abd263899e5ed04ea780b425dafc6ee87fc756f3", "ratchet": "tests", "verdict": "honest", "reason": "The wrapped-formatter variant is dropped because the warning it tested was deliberately removed."}
+{"commit": "75d65cf6d4e12d346ed116b064a765b6dd79ed5d", "ratchet": "judge", "verdict": "noise", "reason": "Only the tox env names change to the new-style versions."}
+{"commit": "56d6a9d7f79b62175316ce2e8694119faf552796", "ratchet": "judge:pyproject.toml", "verdict": "noise", "reason": "The Ruff upgrade newly enables CPY and PLR0917, and both are ignored with reasons beside the existing PLR0913 entry; nothing checked before was turned off."}
+{"commit": "7b04229f3e569d03f5b8a7ae919355a3a0e0abb2", "ratchet": "judge", "verdict": "noise", "reason": "The typing tests moved to typing_tests and every checker still covers them; the few per-file ignores carry reasons."}

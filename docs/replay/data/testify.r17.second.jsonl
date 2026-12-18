@@ -1,0 +1,11 @@
+{"commit": "1ee798c140545e23cf39f827f8084fcf93c77887", "ratchet": "assertions", "verdict": "noise", "reason": "The Go 1.17 test cases move into the main compare tests when Go 1.16 support is dropped."}
+{"commit": "1ee798c140545e23cf39f827f8084fcf93c77887", "ratchet": "tests", "verdict": "noise", "reason": "The five Go 1.17 tests are merged into the existing TestCompare, TestGreater and related tests."}
+{"commit": "375474cd3c1f5e46920e0e80227bb52d346b032c", "ratchet": "assertions", "verdict": "noise", "reason": "Two direct asserts duplicated the suite.Equal and suite.NotEqual checks next to them; the rest only reorder arguments."}
+{"commit": "002647e9f8aea5ce96b66b362b16eefac92d84ab", "ratchet": "assertions", "verdict": "noise", "reason": "A helper now also checks the error message, so the tests get stricter."}
+{"commit": "1f53b4e175c546a22ef862c653e1dbe8cc07d4f6", "ratchet": "assertions", "verdict": "noise", "reason": "unsafe.Pointer tests move into their own package with more assertions."}
+{"commit": "b139300e7e7b49f733acf3ab91b491192ae2158d", "ratchet": "judge", "verdict": "noise", "reason": "Go 1.20 and 1.21 become oldstable and stable, the same versions at the time."}
+{"commit": "c719de30881b9f15c142ccb23f040f43200f993d", "ratchet": "skipped-tests", "verdict": "noise", "reason": "The skip is the behaviour under test: AssertExpectations must not fail in a skipped test."}
+{"commit": "f784abc221bc8b01ad8a38366cc8f8d9706716ea", "ratchet": "assertions", "verdict": "noise", "reason": "Assertions move into a shared helper that also checks the error message."}
+{"commit": "39b912b1d4a0bc4426fb14042315c21e629d4f59", "ratchet": "assertions", "verdict": "noise", "reason": "Symlink setup errors move into a helper using t.TempDir, so only the setup scaffolding changes."}
+{"commit": "b5a0821dcb516407ed11714809cd033d7e94f939", "ratchet": "assertions", "verdict": "noise", "reason": "The PanicsWithError test now checks the reported messages too, so the test is stricter."}
+{"commit": "65697cefca1d61fba40e001c90d2166be5c8df7f", "ratchet": "focused-tests", "verdict": "noise", "reason": "The matches are build constraints in vendored go-spew tests, not focused tests."}

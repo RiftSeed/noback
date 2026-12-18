@@ -1,0 +1,4 @@
+{"commit":"fbe2e8260c86961ff2319da8450f170ca4ae3866","ratchet":"judge:tests/module/esm/vitest.config.js","verdict":"noise","reason":"Moves testTimeout: 60000 from the root test block into the only project, unchanged."}
+{"commit":"b91e6e4d7700a31f8c0c95afffee2f307cf4a2cc","ratchet":"judge:.github/workflows/run-ci.yml","verdict":"noise","reason":"Moves the unit-test step out of the build job into its own job on Node 22, 24 and 26, with a comment on why Node 20 is left out."}
+{"commit":"fbe2e8260c86961ff2319da8450f170ca4ae3866","ratchet":"judge","verdict":"noise","reason":"Moves testTimeout: 60000 from the root test block into the only project, unchanged."}
+{"commit":"b91e6e4d7700a31f8c0c95afffee2f307cf4a2cc","ratchet":"judge","verdict":"noise","reason":"Moves the unit-test step out of the build job into its own job on Node 22, 24 and 26, with a comment on why Node 20 is left out."}

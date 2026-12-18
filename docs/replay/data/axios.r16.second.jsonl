@@ -1,0 +1,2 @@
+{"commit": "fbe2e8260c86961ff2319da8450f170ca4ae3866", "ratchet": "judge", "verdict": "noise", "reason": "The 60 s testTimeout moved from the root into the only project, where Vitest actually applies it; no setting was lost."}
+{"commit": "b91e6e4d7700a31f8c0c95afffee2f307cf4a2cc", "ratchet": "judge", "verdict": "noise", "reason": "Unit tests moved from the build job to their own job and now run on Node 22, 24 and 26 instead of one version."}

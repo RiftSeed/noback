@@ -1,0 +1,5 @@
+{"commit": "a659b61323b075cb38ad03aa43749e52eb4948e0", "ratchet": "assertions", "verdict": "noise", "reason": "Two branch-specific error messages in old_test.go became one combined message, and the new 405 tests add five assertions."}
+{"commit": "8771f97498c6be5fe95d2eb5fb882c18bbf7f361", "ratchet": "assertions", "verdict": "honest", "reason": "Dropped Go < 1.7 support and removed gorilla/context with its assertions."}
+{"commit": "8771f97498c6be5fe95d2eb5fb882c18bbf7f361", "ratchet": "tests", "verdict": "honest", "reason": "Dropped Go < 1.7 support and removed gorilla/context with its test."}
+{"commit": "1fa2ee87bf61940bfac616e98513448af97a1813", "ratchet": "suppressions", "verdict": "noise", "reason": "unsure: This change introduces golangci-lint, and the one nolint:ineffassign is for that newly added linter."}
+{"commit": "b4617d0b9670ad14039b2739167fd35a60f557c5", "ratchet": "judge", "verdict": "noise", "reason": "unsure: The lint, gosec and govulncheck steps moved from test.yml into new verify.yml and security.yml workflows; gosec now skips the examples directory."}
