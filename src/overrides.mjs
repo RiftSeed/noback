@@ -10,7 +10,9 @@
 export const TOOL_OVERRIDES = 'test-tool-overrides';
 
 const TOOL = /^(?:vitest|@vitest\/[\w.-]+|vite|jest|jest-[\w.-]+|@jest\/[\w.-]+|ts-jest|babel-jest|mocha|chai|chai-[\w.-]+|ava|tap|uvu|jasmine|jasmine-core|karma|karma-[\w.-]+|@playwright\/test|playwright|playwright-core|cypress|eslint|eslint-plugin-[\w.-]+|@eslint\/[\w.-]+|typescript-eslint|@typescript-eslint\/[\w.-]+|typescript|@biomejs\/biome|oxlint|c8|nyc|tsd|expect-type)$/;
-const ELSEWHERE = /^(?:file:|link:|portal:|workspace:|npm:|git[+:]|github:|gitlab:|bitbucket:|gist:|https?:|\.{0,2}\/|~\/|[A-Za-z]:[\\/])|\.(?:tgz|tar\.gz|tar)$|^[\w.-]+\/[\w.-]+(?:#.*)?$/;
+// NB-518: 18 Dec 2026, found by the 0.2.1 fresh-eyes attack: `patch:vitest@3.2.0#./p.patch` (yarn) runs the tool with a
+// patch of the change, and passed. `patch:` is read as `file:` is.
+const ELSEWHERE = /^(?:file:|link:|portal:|workspace:|patch:|npm:|git[+:]|github:|gitlab:|bitbucket:|gist:|https?:|\.{0,2}\/|~\/|[A-Za-z]:[\\/])|\.(?:tgz|tar\.gz|tar)$|^[\w.-]+\/[\w.-]+(?:#.*)?$/;
 
 // The package an override key names: the last of `parent>child` (pnpm) or `parent/child` (Yarn), with
 // `**/` and a version range taken off.
