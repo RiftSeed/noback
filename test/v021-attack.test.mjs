@@ -54,7 +54,7 @@ const monorepo = (rootTest, ci = CI) => adopted({
 });
 
 for (const [way, call] of Object.entries(SPELLINGS)) {
-  test(`NB-504 workspace spellings: a script of a package reached by "${way}" from a judged script is judged`, () => {
+  test(`${/^(cd|npm exec)/.test(way) ? 'NB-506' : 'NB-504'} workspace spellings: a script of a package reached by "${way}" from a judged script is judged`, () => {
     const repo = monorepo(`${call} && vitest run`);
     const soft = changed(repo, { 'packages/a/package.json': PKG({ lint: 'eslint src || true' }) });
     assert.equal(soft.run.status, 1, soft.run.stdout);

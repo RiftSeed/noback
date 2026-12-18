@@ -583,7 +583,33 @@ Six evaluators tried the tool at 1f4c18c, three of them new to it, on projects o
 - **NB-492** A path of the rules that a code owner reviewed in the CODEOWNERS of the base and that nobody reviews in the CODEOWNERS of the change is a loosening, key `owners`, that a record covers. The paths read are those `init` gives an owner: `.noback/deviations/`, `.noback/approvers`, `noback.json`, `.github/workflows/noback.yml` and `.claude/settings.json`. It holds for an emptied file, a file deleted, lines left with no owner, a later line that gives the path to nobody, and owners kept only for other paths.
 - **NB-493** What does not take the owners of a path away is no loosening: another owner in place of one, an owner added, a line about other paths, a CODEOWNERS moved to another of the places GitHub reads (`.github/CODEOWNERS`, `CODEOWNERS`, `docs/CODEOWNERS`), and any change where the base had no owner of the path.
 - **NB-494** A `.gitattributes` that held a merge rule for the lock at the base (NB-58) and does not in the change is a loosening, key `attributes`, that a record covers: emptied, deleted, or with the line made to name no merge attribute. Without the rule two branches that both moved the lock merge with no conflict, and a record is merged beside a lock it was not written against. It is a stop and not a note because the line is written by `init` for this alone, and removing it takes one deliberate change.
-- **NB-495** What keeps a merge rule for the lock is no loosening: a line about other files, another merge attribute for the lock (`/noback.lock.json merge=union`), the line moved in the file, and a base that had no rule.
+- **NB-495** What keeps the merge rule of the lock is no loosening: a line about other files, the line moved in the file, a base that had no rule, and the rule written another safe way (NB-497).
+
+### Ways around found by the fresh-eyes review of 0.2.1
+
+A reviewer who had not written the fixes attacked 0.2.1 before its release (18 Dec 2026) and found narrower forms of the same ways, and three false alarms. These requirements close them.
+
+- **NB-496** The `merge` attribute of the lock is read as git reads it: per pattern, with the last matching line winning. Only `-merge` and `merge=binary` keep a conflict on the lock. Set (`merge`), `!merge`, `merge=text`, `merge=union` and a driver git does not know are loosenings, key `attributes`.
+- **NB-497** The rule written another safe way passes: the `binary` macro, `**/noback.lock.json`, an anchored path, a glob that reaches the lock, a macro defined in the file with `[attr]`.
+- **NB-498** A line whose pattern does not reach the lock (`*.png`, `sub/noback.lock.json`) does not change its attribute.
+- **NB-499** A later line, a macro or `* !merge` that undoes the rule of the lock is a loosening, though the line of `init` is still there.
+- **NB-500** The paths of the rules are probed with a record named as records are (`.noback/deviations/20261218-x-0123abcd.json`) as well as `x.json`, so a pattern that gives only real record names to nobody is a loss.
+- **NB-501** A CODEOWNERS larger than 3 MB, which GitHub does not read, gives no path an owner, in the base and in the change.
+- **NB-504** A workspace call is followed to the script of its package in every spelling: `npm run -w a`, `npm exec -w a`, `npm --prefix dir`, `yarn workspaces run`, `bun run --filter`, `pnpm -C dir`, `pnpm --dir dir`, `pnpm recursive run`, and `cd dir && npm run`.
+- **NB-505** A workflow step written in any of those spellings is a test step: softening it (`|| true`) or removing it is a loosening, and its script is judged.
+- **NB-506** Where the package cannot be told from the call (after a `cd` to a computed path, or `npm exec` with a workspace flag), every `package.json` of the repository is read: the judge reads more, never less.
+- **NB-507** A step that uses an action and passes the name of the check as `context`, `name`, `check-name`, `check_name` or `status-name` (any letter case) posts under that name, a loosening as in NB-476.
+- **NB-508** The name of the check in JSON escaped inside a shell string (`\"context\":\"noback\"`) is read as the name.
+- **NB-509** A string constant that holds the name of the check, used later in the file as `context` or `name`, is read as the name.
+- **NB-510** The `name:` of a workflow, a job or a step is not the name of a status: a step called `noback` that posts another context is no loosening.
+- **NB-511** A status posted by a script file the workflow runs (`node scripts/post.js`) is not read; ATTACKS.md lists it as open.
+- **NB-512** In the starter, `t.todo()` and its kin count as a skip, as `t.skip()` does: a failing test marked to do does not fail the run.
+- **NB-513** The first parameter of a test callback counts under any name: `(testContext) => { testContext.skip() }` is a skip.
+- **NB-514** Retries count when written over several lines (`vi.setConfig`, `describe.configure`) and when an object holding `retry` is passed to a test as its options. A `retry` key elsewhere in a file is not counted.
+- **NB-515** A Go skip counts through any handle (`tb`, `b`, `f`, `m`, a helper's parameter), with `Skip`, `SkipNow` and `Skipf`, and when the method is taken as a value (`f := t.SkipNow`). A skip guarded by the platform, and `Skip(5)` on a list, are not counted.
+- **NB-516** A `noqa` whose colon does not follow the word (`# noqa : E501`) is bare, as flake8 reads it.
+- **NB-517** A `# pylint: disable=rule` at the end of a line of code silences that line only, so moving a `disable-next` there is not a widening; on its own line, or with `all`, it is.
+- **NB-518** A test tool pointed to a patched copy (`patch:` of yarn) is pointed elsewhere, as in NB-475.
 
 ## What Noback cannot guarantee
 

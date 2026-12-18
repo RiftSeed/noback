@@ -66,7 +66,7 @@ test('NB-490 ruff: disable and ignore are counted as suppressions, enable and th
   for (const line of ['# ruff: disable[E501]', '# ruff: ignore', '# ruff: file-ignore[E501]']) assert.equal(countOf(narrow, line), 0, line);
 });
 
-test('NB-490 ruff: a new range suppression is a rise, and a `# fmt: off` is not', () => {
+test('NB-491 ruff: a `# fmt: off` is no rise, and a new range suppression is one (NB-490)', () => {
   const repo = suppressionRepo({ 'a.py': 'x = 1\n' }, { 'a.py': 0 });
   write(repo, 'a.py', 'x = 1\n# fmt: off\ny = [1,2]\n# fmt: on\n');
   commitAll(repo, 'format switch');
@@ -187,7 +187,7 @@ const ATTRIBUTE_LOOSENINGS = [
   ['a later line that leaves binary for text', `${ATTRIBUTES}noback.lock.json -binary merge\n`],
 ];
 for (const [label, text] of ATTRIBUTE_LOOSENINGS) {
-  test(`NB-496 attributes: ${label} stops, as git then merges the lock as text`, () => {
+  test(`${label.startsWith('a later') ? 'NB-499' : 'NB-496'} attributes: ${label} stops, as git then merges the lock as text`, () => {
     const repo = owned();
     write(repo, '.gitattributes', text);
     commitAll(repo, 'attributes');

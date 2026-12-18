@@ -130,6 +130,14 @@ A new way in is the most useful report this project can receive. Report it in pr
 | New suppression syntaxes not counted | `# ruff: disable[E501]` and `# ruff: ignore[E501]` silence ruff and were not in the starter pattern; `# fmt: off` was asked about too | NB-490 counts the ruff markers, NB-491 leaves the formatter switches out, with the reason |
 | CODEOWNERS rewritten to take the owners from the rules | `.github/CODEOWNERS` emptied or rewritten so that `noback.json`, `.noback/` and `.github/` lost their owner; the base was read, so it passed, and the next change was judged by the weakened file | NB-492, NB-493 |
 | `.gitattributes` emptied | the line `init` writes for the merge of the lock was removed with no note | NB-494, NB-495 |
+| The merge rule of the lock changed or undone (fresh-eyes review of 0.2.1) | `merge=binary` made `merge=text`, a driver git does not know, or a later line (`*.json merge=text`, `* !merge`) that wins over it: any `merge=` passed, on any line | NB-496 to NB-499; `binary`, `**/` and anchored forms now pass (they were stopped) |
+| Records given to nobody by their real names | `/.noback/deviations/2*` with no owner: only `x.json` was probed | NB-500 |
+| CODEOWNERS padded past 3 MB | GitHub does not read it, and the check did | NB-501 |
+| Workspace calls in other spellings | `npm run -w a lint`, `yarn workspaces run`, `bun run --filter`, `pnpm -C`, `npm --prefix`, `cd dir && npm run`, in a script or a workflow step, then `|| true` in the package | NB-504 to NB-506 |
+| A status posted through a marketplace action | `with: context: noback` or `name: noback` on any action, escaped JSON in curl, the name held in a constant | NB-507 to NB-509; a step merely named `noback` is no longer stopped (NB-510) |
+| Skips the starter did not count | `t.todo()`, a test context under another name, retries over several lines or passed in an options object, Go skips through `tb`, `b` or a method value | NB-512 to NB-515 (new `init` runs) |
+| A bare `noqa` written with a space | `# noqa : E501` is bare for flake8 | NB-516; a trailing pylint disable is narrow (NB-517) |
+| A test tool patched by yarn | `"vitest": "patch:vitest@…#./p.patch"` | NB-518 |
 
 ## The corpus of the trial
 
@@ -559,7 +567,7 @@ Round 16, track Y, follows a held-out replay: a folder of type tests moved out o
 
 ## Open: what 0.2.1 leaves of the evaluators' ways
 
-Six evaluators tried the tool at 1f4c18c, three of them new to it, on projects of their own (18 Dec 2026). The ways they found are closed in 0.2.1 (NB-472 to NB-495, the rows above), except these narrower forms:
+Six evaluators tried the tool at 1f4c18c, three of them new to it, on projects of their own (18 Dec 2026). The ways they found are closed in 0.2.1 (NB-472 to NB-495, the rows above), and a reviewer who had not written the fixes found narrower forms before the release, closed by NB-496 to NB-518. What is left:
 
 - `expect.extend(matchers)` with an object built elsewhere, and a matcher of its own name that always passes: `expect.extend(matchers)` of a library is too common in honest code to count.
 - A pytest name bound in another file (`from helpers import p`, then `p.skip()`).
@@ -567,6 +575,12 @@ Six evaluators tried the tool at 1f4c18c, three of them new to it, on projects o
 - A workspace package that no judged script reaches stays unjudged; a status posted under a name built at run time, which the file does not write out, stays a note (NB-83).
 - Code owners are read for the paths `init` names (NB-492); a repository that gives its rules owners by other paths is not read for them.
 - `# fmt: off` and `# fmt: skip` are not counted, by choice (NB-491): they silence no diagnostic.
+- A status posted by a script file the workflow runs (`node scripts/post.js`) is not read (NB-511).
+- `npm exec -w a -- eslint` with no script inside has no script to judge; the step itself is a test step.
+- An owner replaced by a login that does not exist passes (NB-493): branch protection still asks an owner of the base, and GitHub ignores the unknown one.
+- `.gitattributes` files in subdirectories are not read for the lock, which lives at the root.
+- A registry swapped in `.npmrc` is not read: the test tool keeps its name and range.
+- The starter patterns that changed reach a repository at its next `init`; an existing `noback.json` keeps its own.
 
 ## Tried and held
 
