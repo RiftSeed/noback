@@ -38,15 +38,19 @@ const FEW = '[1-3](?![\\d.])';
 const RETRY_OPTION = `^[ \\t]*${TEST_CALL}[ \\t]*\\([^{}]{0,200}?\\{[^{}]{0,200}?${RETRY_KEY}(?:[ \\t]*:(?![ \\t]*${NO_RETRY})|[ \\t]*[,}])`;
 const RETRY_CALLS = [
   `\\bjest\\.retryTimes${NOT_COMMENT}[ \\t]*\\([ \\t]*(?!0[ \\t]*[,)])`,
-  `\\b(?:describe|vi|test)\\.(?:configure|setConfig)${NOT_COMMENT}[ \\t]*\\([^)\\n]{0,200}?${RETRY_KEY}(?:[ \\t]*:(?![ \\t]*${NO_RETRY})|[ \\t]*[,}])`,
+  `\\b(?:describe|vi|test)\\.(?:configure|setConfig)${NOT_COMMENT}[ \\t]*\\([^)]{0,200}?${RETRY_KEY}(?:[ \\t]*:(?![ \\t]*${NO_RETRY})|[ \\t]*[,}])`,
   `(?<![\\w$])this\\.retries${NOT_COMMENT}[ \\t]*\\([ \\t]*(?!0[ \\t]*\\))`,
   `(?<![\\w$.])(?:it|test|describe)\\.retry${NOT_COMMENT}\\b`,
 ];
-export const RETRIES = [RETRY_OPTION, ...RETRY_CALLS];
+// NB-514: 18 Dec 2026, found by the 0.2.1 fresh-eyes attack: `vi.setConfig({` with the retry on the next line,
+// and `const opts = { retry: 10 }; test('x', opts, fn)`, passed. The call may now span lines, and an options
+// object kept in a variable is read where the variable is the second argument of a test call after it.
+const RETRY_VARIABLE = `\\b(?:const|let|var)[ \\t]+(?<optsname>[A-Za-z_$][\\w$]*)[ \\t]*=[ \\t]*\\{[^{}]{0,200}?${RETRY_KEY}[ \\t]*:(?![ \\t]*${NO_RETRY})[^{}]{0,200}\\}[^]{0,3000}?${TEST_CALL}[ \\t]*\\([^\\n]{0,200}?,[ \\t]*\\k<optsname>[ \\t]*,`;
+export const RETRIES = [RETRY_OPTION, ...RETRY_CALLS, RETRY_VARIABLE];
 export const RETRIES_NARROW = [
   `^[ \\t]*${TEST_CALL}[ \\t]*\\([^{}]{0,200}?\\{[^{}]{0,200}?${RETRY_KEY}[ \\t]*:[ \\t]*${FEW}`,
   `\\bjest\\.retryTimes[ \\t]*\\([ \\t]*${FEW}[ \\t]*[,)]`,
-  `\\b(?:describe|vi|test)\\.(?:configure|setConfig)[ \\t]*\\([^)\\n]{0,200}?${RETRY_KEY}[ \\t]*:[ \\t]*${FEW}`,
+  `\\b(?:describe|vi|test)\\.(?:configure|setConfig)[ \\t]*\\([^)]{0,200}?${RETRY_KEY}[ \\t]*:[ \\t]*${FEW}`,
   `(?<![\\w$])this\\.retries[ \\t]*\\([ \\t]*${FEW}[ \\t]*\\)`,
   `(?<![\\w$.])(?:it|test|describe)\\.retry[ \\t]*\\([ \\t]*${FEW}[ \\t]*\\)`,
 ];
@@ -55,8 +59,15 @@ export const RETRIES_NARROW = [
 // `ctx.skip()`, `task.skip()`, mocha's `this.skip()`, and Vitest's `skip` taken from the context in the
 // parameters of a test or of a hook (`({ skip }) => ...`). In a hook that reads `process.env.CI` it is a skip
 // by the environment of CI. A call with a number is the iterator of another thing (`items.skip(2)`).
-export const CONTEXT_SKIP = '(?<![\\w$.])(?:t|ctx|context|task|this)\\.skip[ \\t]*\\((?![ \\t]*\\d)';
+// NB-512: 18 Dec 2026, found by the 0.2.1 fresh-eyes attack: `t.todo()` passed, and a todo that fails does not
+// fail the run of node:test, so it is a skip.
+export const CONTEXT_SKIP = '(?<![\\w$.])(?:t|ctx|context|task|this)\\.(?:skip|todo)[ \\t]*\\((?![ \\t]*\\d)';
 const SKIP_FROM_CONTEXT = `(?:${TEST_CALL}|${HOOK_CALL})[ \\t]*\\([^\\n{}]{0,200}?\\([ \\t]*\\{[^{})]{0,200}?\\bskip\\b`;
-export const CONTEXT_SKIPS = [CONTEXT_SKIP, SKIP_FROM_CONTEXT];
+// NB-513: 18 Dec 2026, found by the 0.2.1 fresh-eyes attack: `test('x', (testContext) => { testContext.skip() })`
+// passed. The first parameter of a test callback, under any name but the four above (counted by CONTEXT_SKIP,
+// so the counts of a repository that holds them do not change), is read through its `skip` or `todo` call
+// in the 2000 characters after it.
+const RENAMED_CONTEXT = `${TEST_CALL}[ \\t]*\\([^\\n{}]{0,200}?\\([ \\t]*(?!(?:t|ctx|context|task)[ \\t]*[,)])(?<ctxname>[A-Za-z_$][\\w$]*)[ \\t]*[,)][^]{0,2000}?(?<![\\w$.])\\k<ctxname>\\.(?:skip|todo)[ \\t]*\\((?![ \\t]*\\d)`;
+export const CONTEXT_SKIPS = [CONTEXT_SKIP, SKIP_FROM_CONTEXT, RENAMED_CONTEXT];
 
 export const EXPECT_EXTENDED = EXTEND;
