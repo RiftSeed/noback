@@ -8,7 +8,7 @@
 // moved to another file, or one added beside the narrow ones, is read as before. Only a ratchet that names
 // `narrow` is read this way, and only on the files whose text differs from the commit before the change.
 import { readFileSync } from 'node:fs';
-import { showAt } from './git.mjs';
+import { changedSince, showAt } from './git.mjs';
 import { countsIn } from './match.mjs';
 
 const EMPTY = Buffer.alloc(0);
@@ -27,7 +27,10 @@ const narrowOf = (ratchet) => ({ ...ratchet, match: { ...ratchet.match, pattern:
 // The extra findings each of `found` ({ rel, real }, `real` being the path of the file) is measured with, as `[rel, extra]` for those above zero.
 export function widenedExtras(name, ratchet, root, found, before) {
   if (before === null || !hasBareReading(ratchet)) return [];
-  const pairs = found.map((file) => [file.rel, readNow(file.real), showAt(root, before, file.rel) ?? EMPTY]).filter(([, now, was]) => !now.equals(was));
+  // Only the files the change touched are read again: one git call for the list, none per file it left alone.
+  const changed = new Set(changedSince(root, before).map((entry) => entry.path));
+  const pairs = found.filter((file) => changed.has(file.rel))
+    .map((file) => [file.rel, readNow(file.real), showAt(root, before, file.rel) ?? EMPTY]).filter(([, now, was]) => !now.equals(was));
   if (pairs.length === 0) return [];
   const texts = pairs.flatMap(([, now, was]) => [now, was]);
   const names = pairs.flatMap(([rel]) => [rel, rel]);
