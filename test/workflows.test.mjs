@@ -253,7 +253,7 @@ test('NB-82 check: a new workflow with test steps passes with a warning; deletin
 
 test('NB-83 check: a new workflow that posts a commit status passes with a warning that names the ruleset as the defence', () => {
   const { repo } = adopted();
-  const status = 'on: [pull_request]\njobs:\n  s:\n    runs-on: ubuntu-latest\n    steps:\n      - run: gh api repos/team/demo/statuses/${{ github.sha }} -f state=success -f context=noback\n';
+  const status = 'on: [pull_request]\njobs:\n  s:\n    runs-on: ubuntu-latest\n    steps:\n      - run: gh api repos/team/demo/statuses/${{ github.sha }} -f state=success -f context=deploy/preview\n';
   const outcome = changed(repo, { '.github/workflows/green.yml': status });
   assert.equal(outcome.run.status, 0, outcome.run.stdout);
   assert.ok(notes(outcome).some((text) => /^posts a commit status, for the code owner to review: \.github\/workflows\/green\.yml: .*ruleset requires the workflow of the default branch/.test(text)), notes(outcome).join('\n'));

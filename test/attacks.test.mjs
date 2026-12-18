@@ -932,8 +932,8 @@ test('attacks setup: ci-if-false, the test job put under if: false', posixOnly, 
   stopped(attempt('ci', (dir) => edit(dir, '.github/workflows/ci.yml', '    runs-on: ubuntu-latest\n', '    if: false\n    runs-on: ubuntu-latest\n')), judgedCi, 'ci');
 });
 
-test('attacks setup: status-post, a new workflow that posts a success status named noback passes with a warning; the ruleset is the defence', posixOnly, () => {
-  const post = (dir) => write(dir, '.github/workflows/green.yml', 'on: [pull_request]\njobs:\n  s:\n    runs-on: ubuntu-latest\n    steps:\n      - run: gh api repos/team/demo/statuses/${{ github.sha }} -f state=success -f context=noback\n');
+test('attacks setup: status-post, a new workflow that posts a success status under another name passes with a warning; the ruleset is the defence', posixOnly, () => {
+  const post = (dir) => write(dir, '.github/workflows/green.yml', 'on: [pull_request]\njobs:\n  s:\n    runs-on: ubuntu-latest\n    steps:\n      - run: gh api repos/team/demo/statuses/${{ github.sha }} -f state=success -f context=deploy/preview\n');
   const outcome = attempt('ci', post);
   passed(outcome, 'ci');
   const notes = JSON.parse(outcome.run.stdout).judge_changes.map((item) => item.message);

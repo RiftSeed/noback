@@ -9,6 +9,7 @@ import { addedCheckers, raisedCheckers } from './checkers.mjs';
 import { movedTools, toolsHeld } from './toolmoves.mjs';
 import { statedFailUnder } from './covergate.mjs';
 import { shadowLoosenings } from './shadows.mjs';
+import { statusNameLoosenings } from './statusnames.mjs';
 import { goFloorOf, nodeFloorOf } from './floors.mjs';
 import { declaredFloor, pullRequestRuns } from './support.mjs';
 import { noxChange } from './nox.mjs';
@@ -1066,10 +1067,16 @@ function withBuild(root, base, found) {
   return [...found, ...buildLoosenings(root, base).filter((item) => !keys.has(item.key))];
 }
 
+// NB-476: a workflow that posts a status or a check run under the name of the check, judged as a judge file is.
+function withStatusNames(root, base, found) {
+  const keys = new Set(found.map((item) => item.key));
+  return [...found, ...statusNameLoosenings(root, base).filter((item) => !keys.has(item.key)).map(({ key, message }) => loosening(key, message))];
+}
+
 // NB-17
 export function detectLoosenings(root, base, working) {
   const fromConfig = base.config ? withShadows(root, base, [
-    ...ratchetLoosenings(root, base, working), ...settingLoosenings(root, base, working), ...withBuild(root, base, judgeFileLoosenings(root, base)), ...typeTestLoosenings(root, base),
+    ...ratchetLoosenings(root, base, working), ...settingLoosenings(root, base, working), ...withStatusNames(root, base, withBuild(root, base, judgeFileLoosenings(root, base))), ...typeTestLoosenings(root, base),
   ]) : [];
   // NB-451, NB-452: what the change says of a file of the base that turns a check off for it, where no
   // loosening already names the path.
