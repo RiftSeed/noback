@@ -529,7 +529,7 @@ What Noback adds is narrow: a ratchet for any language, whose rules, locked valu
 
 ## Status and support
 
-- **Version 0.2.0**, not released yet. `noback.json` must now state `approval`; a base written before 0.2 is read as mode `record`. The other formats are stable and this release reads them: the lock (`version: 1`), the records (`version: 1`) and the report (`noback.report/1`, which gains fields). The wording of messages may change: a script should read the exit status and `--json`.
+- **Version 0.2.0**, the first release, a preview: measured on replays of public repositories and by evaluators, not yet in daily use by a team. The ways around it found last and not closed yet are listed in [ATTACKS.md](ATTACKS.md). `noback.json` must now state `approval`; a base written before 0.2 is read as mode `record`. The other formats are stable and this release reads them: the lock (`version: 1`), the records (`version: 1`) and the report (`noback.report/1`, which gains fields). The wording of messages may change: a script should read the exit status and `--json`.
 - Tested on Linux, macOS and Windows, with Node 22, 24 and the current release. It never touches the network and collects nothing.
 - Questions and bugs: [issues](https://github.com/RiftSeed/noback/issues). A way around the check is a security report: see [SECURITY.md](SECURITY.md). Open an issue before a pull request. A change of behaviour starts from a numbered requirement in [SPEC.md](SPEC.md) and a test that names it. What changed in each release: [CHANGELOG.md](CHANGELOG.md).
 

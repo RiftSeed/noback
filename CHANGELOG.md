@@ -2,7 +2,7 @@
 
 The date of a release is the date of its tag.
 
-## 0.2.0, unreleased
+## 0.2.0, 18 Dec 2026
 
 A person approves every step back, by default where the configuration asks for it.
 

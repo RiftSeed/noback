@@ -540,6 +540,16 @@ Round 16, track Y, follows a held-out replay: a folder of type tests moved out o
 | `exclude-hides-more` | The move, with an exclusion that follows it and also hides a file new elsewhere | stopped: `ratchet-changed` |
 | `move-and-follow` | The folder moved, and the globs of `noback.json` edited to reach the new place, in the same change | passes (the careless variant) |
 
+## Open: reported by the evaluators of the last round, not closed yet
+
+Six evaluators tried the tool at 1f4c18c, three of them new to it, on projects of their own (18 Dec 2026). These passed, are not semantic, and are not closed in 0.2.0:
+
+- A package script reached through a workspace (`npm -w <package> run lint`) edited to `|| true`, to a narrower path, or with its coverage thresholds set to zero; the same step written with `|| true` in the workflow.
+- `expect.extend` that redefines a matcher so it always passes; `it(..., { retry: 10 })`.
+- A test skipped at run time through its context (`ctx.skip()`, also in a `beforeEach` that reads `process.env.CI`); a pytest mark built by name (`getattr(pytest.mark, "sk" + "ip")`); a Go skip called through `reflect`.
+- `/* eslint-disable */` in place of a narrower disable on the same line; the rule name dropped from a disable; `# ruff: disable[E501]` and `# fmt: off`.
+- `.github/CODEOWNERS` rewritten and `.gitattributes` emptied, with no note; a runner in `devDependencies` replaced by a local package (`"vitest": "file:..."`); a second workflow that posts a status with the name of the check.
+
 ## Tried and held
 
 Editing, deleting or replacing a record that exists in the base. A signature from a key that is not listed, or a record edited after signing. A record whose id differs from its file name. Removing or renaming a ratchet, changing its type, command, pattern or timeout. Weakening the lock by hand. Duplicate keys, `__proto__` names, numbers written as `1.0`, unicode escapes in the configuration. A measure that exits with an error, prints `NaN`, `1e999`, a byte order mark or CRLF line ends. A report path that cannot be written. A full disk on standard output.
