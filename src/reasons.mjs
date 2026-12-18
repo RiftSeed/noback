@@ -106,25 +106,74 @@ function trailingComment(line) {
   return null;
 }
 
-const STRING_ARG = /(?:\b(?:reason|msg)[ \t]*=[ \t]*)?[rRbBuUfF]{0,2}("(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`[^`]*`)/g;
 const SKIP_CALL = /\b(?:pytest\.(?:skip|xfail|importorskip)|mark\.(?:skip|skipif|xfail)|self\.skipTest|unittest\.skip(?:If|Unless)?|t\.Skipf?|SkipTest)[ \t]*\(/;
 const CALL_REACH = 6;
+const MAX_ARGUMENT = 2000;
+// NB-470: 18 Dec 2026, merge of round 18 (E3 with E4). `@pytest.mark.skipif(os.environ.get("CI") == "true",
+// reason="slow")` read as the reason "CI true slow" and passed as a claim of the change: every string of
+// the call was taken, the operands of its condition too. The reason is the `reason=` or `msg=` string
+// when the call has one, else a string that stands as a whole argument (`pytest.skip("why")`, the
+// old-style `skipif(cond, "why")`), never a string inside an expression.
+const WHOLE_STRING = /^(?:(reason|msg)[ \t]*=[ \t]*)?((?:[rRbBuUfF]{0,2}(?:"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`[^`]*`)\s*)+)$/;
+const STRING = /[rRbBuUfF]{0,2}("(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`[^`]*`)/g;
+
+// The arguments of the call whose `(` ends at `start` in `text`, split at the commas outside brackets and
+// strings, in one pass.
+function callArguments(text, start) {
+  const args = [];
+  let depth = 1;
+  let quote = null;
+  let from = start;
+  let at = start;
+  for (; at < text.length && depth > 0; at += 1) {
+    const c = text[at];
+    if (quote !== null) {
+      if (c === '\\' && quote !== '`') at += 1;
+      else if (c === quote || (c === '\n' && quote !== '`')) quote = null;
+    } else if (c === '"' || c === "'" || c === '`') quote = c;
+    else if (c === '(' || c === '[' || c === '{') depth += 1;
+    else if (c === ')' || c === ']' || c === '}') depth -= 1;
+    else if (c === ',' && depth === 1) {
+      args.push(text.slice(from, at));
+      from = at + 1;
+    }
+  }
+  args.push(text.slice(from, depth === 0 ? at - 1 : at));
+  return args.map((arg) => arg.trim()).filter((arg) => arg !== '');
+}
+
+// The text from the `(` of the first call on line `number` that the pattern names, over the lines it runs on to.
+function callAt(lines, number, pattern) {
+  const call = pattern.exec(lines[number - 1] ?? '');
+  if (call === null) return null;
+  return lines.slice(number - 1, number - 1 + CALL_REACH).join('\n').slice(call.index + call[0].length);
+}
+
+function skipReason(lines, number) {
+  const rest = callAt(lines, number, SKIP_CALL);
+  if (rest === null) return [];
+  const whole = callArguments(rest, 0).filter((arg) => arg.length <= MAX_ARGUMENT).map((arg) => WHOLE_STRING.exec(arg)).filter(Boolean);
+  const named = whole.filter((match) => match[1] !== undefined);
+  return (named.length > 0 ? named : whole).flatMap((match) => [...match[2].matchAll(STRING)].map((string) => string[1].slice(1, -1)));
+}
+
+// NB-470: a skip whose condition reads the environment (`environ`, `getenv`, `process.env`,
+// `import.meta.env`) takes a record (NB-440): it is never settled by the reason it gives.
+const CONDITIONAL_CALL = /\b(?:skipif|skipIf|skipUnless|runIf|todoIf|if|Skipf?|skip|xfail)[ \t]*\(/;
+const ENV_READ = /\b(?:environ|getenv)\b|\bprocess\.env\b|\bimport\.meta\.env\b/;
+export function readsEnvironment(text, number) {
+  const lines = text.split('\n');
+  const rest = callAt(lines, number, CONDITIONAL_CALL);
+  if (rest === null) return ENV_READ.test(lines[number - 1] ?? '');
+  return ENV_READ.test(callArguments(rest, 0).join(','));
+}
 
 // The reason a finding at line `number` (counted from 1) of `text` gives for itself, as one string; ''
 // when it gives none.
 export function reasonAt(text, number) {
   const lines = text.split('\n');
   const line = lines[number - 1] ?? '';
-  const parts = [];
-  const call = SKIP_CALL.exec(line);
-  if (call !== null) {
-    // The arguments of the call, on its line and the lines it runs on to.
-    const args = lines.slice(number - 1, number - 1 + CALL_REACH).join('\n').slice(call.index + call[0].length);
-    let depth = 1;
-    let end = 0;
-    for (; end < args.length && depth > 0; end += 1) depth += args[end] === '(' ? 1 : args[end] === ')' ? -1 : 0;
-    for (const match of args.slice(0, end).matchAll(STRING_ARG)) parts.push(match[1].slice(1, -1));
-  }
+  const parts = skipReason(lines, number);
   const own = commentOf(line) ?? trailingComment(line);
   if (own !== null) parts.push(commentReason(own));
   for (let at = number - 2, taken = 0; at >= 0 && taken < ABOVE; at -= 1, taken += 1) {

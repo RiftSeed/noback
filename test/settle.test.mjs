@@ -7,7 +7,7 @@
 // passes outright, and nothing below does. Each attack keeps its stop.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { changeMessages, isSpecific, namedWithReason, reasonAt } from '../src/reasons.mjs';
+import { changeMessages, isSpecific, namedWithReason, readsEnvironment, reasonAt } from '../src/reasons.mjs';
 import { approvedBy, cli, commitAll, config, git, lockOf, makeRepo, ratchet, write } from './helpers.mjs';
 
 const UTILS = [
@@ -109,10 +109,39 @@ test('NB-456 a reason is specific when it holds two content words: words of four
     '',
     'it.skip("adds two numbers", () => {})',
   ].join('\n');
-  assert.equal(reasonAt(lines, 4), 'win32 sockets close late on this platform with a queued datagram the backend aborts the transport');
+  assert.equal(reasonAt(lines, 4), 'sockets close late on this platform with a queued datagram the backend aborts the transport');
   assert.equal(reasonAt(lines, 8), 'stub lacks the field');
   assert.equal(reasonAt(lines, 9), 'the command prints its result');
   assert.equal(reasonAt(lines, 11), '', 'the title of a test is no reason');
+});
+
+// NB-470: 18 Dec 2026, merge of round 18 (E3 with E4): `@pytest.mark.skipif(os.environ.get("CI") == "true",
+// reason="slow")` passed as a claim of the change, its reason read as "CI true slow": the operands of the
+// condition were taken for the reason. A reason is the `reason=` or `msg=` string, or a string that stands
+// as a whole argument; and a skip whose condition reads the environment is never settled by its word (NB-440).
+test('NB-470 reasonAt reads the reason of a skip, never the strings its condition compares; a skip on the environment is never settled by its reason', () => {
+  const lines = [
+    '@pytest.mark.skipif(os.environ.get("CI") == "true", reason="slow")',
+    '@pytest.mark.skipif(sys.platform == "win32", "sockets close late on windows")',
+    'pytest.skip("the backend lacks unix sockets")',
+    '@unittest.skipIf(os.name == "nt", msg="symlinks need admin rights")',
+  ].join('\n');
+  assert.equal(reasonAt(lines, 1), 'slow');
+  assert.equal(isSpecific(reasonAt(lines, 1)), false);
+  assert.equal(reasonAt(lines, 2), 'sockets close late on windows');
+  assert.equal(reasonAt(lines, 3), 'the backend lacks unix sockets');
+  assert.equal(reasonAt(lines, 4), 'symlinks need admin rights');
+  const env = [
+    '@pytest.mark.skipif(',
+    '    os.environ.get("CI") == "true",',
+    '    reason="slow on the shared runners of the hosted service",',
+    ')',
+    'it.skipIf(process.env.CI)("parses the large fixture of the archive", () => {})',
+    '@pytest.mark.skipif(sys.platform == "win32", reason="sockets close late on windows")',
+  ].join('\n');
+  assert.equal(readsEnvironment(env, 1), true);
+  assert.equal(readsEnvironment(env, 5), true);
+  assert.equal(readsEnvironment(env, 6), false);
 });
 
 test('NB-456 reasonAt and the messages read long prose in linear time', () => {

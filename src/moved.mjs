@@ -12,7 +12,7 @@ import { foldedLines } from './folded.mjs';
 import { guardedSkip } from './guards.mjs';
 import { APPENDED, raisedCheckers } from './checkers.mjs';
 import { conditionalTitles, deferredTitle, failingTitle } from './failing.mjs';
-import { isSpecific, reasonAt } from './reasons.mjs';
+import { isSpecific, readsEnvironment, reasonAt } from './reasons.mjs';
 import { sideOf, silentLines } from './silenced.mjs';
 import { liveSpans } from './live.mjs';
 import { declaredKeys, markReader } from './marked.mjs';
@@ -215,6 +215,7 @@ function reasonedLines(root, name, def, commit, value, lock, taken) {
   return rising.flatMap((file, index) => {
     const text = now[index].toString('utf8');
     const reasons = gained[index].filter(({ text: found }) => name !== 'skipped-tests' || (SKIP_MARK.test(found) && !NOT_A_MARK.test(found)))
+      .filter(({ line }) => name !== 'skipped-tests' || !readsEnvironment(text, line))
       .map(({ line }) => reasonAt(text, line)).filter(isSpecific);
     const count = Math.min(reasons.length, own(value, file) - own(lock, file) - used(file));
     if (count <= 0) return [];
