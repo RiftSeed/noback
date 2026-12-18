@@ -95,7 +95,31 @@ export function failingTitle(text, number) {
 // string, alone in the block of an `if` or on its line; a Go `t.Skip` or `t.Skipf` with a string, alone in
 // the block of an `if`. The titles are the function, or the class and each test method in it, or the Go
 // test function around the skip; the caller reads each at the base.
-const PY_CONDITIONAL = /^[ \t]*@unittest\.skip(?:If|Unless)[ \t]*\(/;
+// NB-442: Round 18, track E3. 17 Dec 2026: since pytest's `mark.skipif(` is counted (NB-440), a new test it
+// skips on a condition, with `reason=` written, is the same claim as `@unittest.skipIf(`. A condition that is a
+// constant expression (`1 == 1`, `bool(1)`: no name in it but `True`, `False`, `None`, `not`, `and`, `or`,
+// `bool` or `int`), or a version of Python that every supported version passes (NB-450), skips the test
+// wherever it runs: no claim, a record as before.
+const PY_CONDITIONAL = /^[ \t]*@(?:unittest\.skip(?:If|Unless)|(?:\w+\.)*mark\.skipif)[ \t]*\(/;
+const CONSTANT_WORDS = /\b(?:True|False|None|not|and|or|is|bool|int)\b/g;
+const isConstantExpression = (condition) => !/[A-Za-z_]/.test(condition.replace(/(?:'[^'\n]*'|"[^"\n]*")/g, '0').replace(CONSTANT_WORDS, ''));
+// NB-442: Round 18, track E3. 17 Dec 2026: the replay of round 16 (axios 2498c23, b0842e8, 7c281d8) took records
+// for new Vitest tests that skip themselves on a name the file computes, where a new pytest test skipped on a
+// flag waits for the approval. A test of Vitest, Jest or bun skipped or run on a condition: the title is the
+// first string of the call that follows. A condition on the environment takes a record (NB-440), as do a
+// constant, and a table (`.each`), whose titles are built.
+const JS_CONDITIONAL = /^[ \t]*(?:it|test|describe|suite|context)(?:\.\w+)*\.(?:skipIf|runIf|if|todoIf)[ \t]*\(/;
+const JS_ENV = /\bprocess\.env\b|\bimport\.meta\.env\b/;
+const JS_CONSTANT_WORDS = /\b(?:true|false|null|undefined|Boolean|Number)\b/g;
+const JS_TITLE = /^\)[ \t]*\([ \t\r\n]*(?:'([^'\n]+)'|"([^"\n]+)"|`([^`$\n]+)`)/;
+function jsConditionalTitle(text, opened) {
+  const args = argsAt(text, opened);
+  if (args === null || args.length !== 1 || JS_ENV.test(args[0])) return null;
+  if (!/[A-Za-z_$]/.test(args[0].replace(/(?:'[^'\n]*'|"[^"\n]*")/g, '0').replace(JS_CONSTANT_WORDS, ''))) return null;
+  const close = closeAt(text, opened);
+  const title = close === -1 ? null : JS_TITLE.exec(text.slice(close, close + 400));
+  return title === null ? null : [title[1] ?? title[2] ?? title[3]];
+}
 const PY_CALL_SKIP = /(?:\bpytest\.skip|\bself\.skipTest|\braise[ \t]+(?:[\w.]+\.)?SkipTest)[ \t]*\(/;
 const GO_CALL_SKIP = /\bt\.Skipf?[ \t]*\(/;
 const CONSTANT = /^(?:not[ \t]+)?(?:True|False|None|\d+|true|false|!?(?:true|false))$/;
@@ -132,6 +156,24 @@ function argsAt(text, at) {
     } else current += c;
   }
   return null;
+}
+
+// The index of the `)` that closes the call whose `(` stands at `at`, or -1; strings are skipped as argsAt does.
+function closeAt(text, at) {
+  let depth = 0;
+  for (let i = at + 1; i < text.length && i < at + 4000; i += 1) {
+    const c = text[i];
+    if (c === '"' || c === "'" || c === '`') {
+      const end = text.indexOf(c, i + 1);
+      if (end === -1) return -1;
+      i = end;
+    } else if ('([{'.includes(c)) depth += 1;
+    else if (')]}'.includes(c)) {
+      if (depth === 0) return i;
+      depth -= 1;
+    }
+  }
+  return -1;
 }
 
 const indentOf = (line) => /^[ \t]*/.exec(line)[0].length;
@@ -200,15 +242,18 @@ function around(lines, index, language) {
 
 // The titles of the test that the skip on line `number` (counted from 1) of `text` skips on a condition with a
 // reason, or null when it is no such skip.
-export function conditionalTitles(text, number) {
+export function conditionalTitles(text, number, always = null) {
   const lines = text.split('\n');
   const line = lines[number - 1];
   if (line === undefined) return null;
   const start = lines.slice(0, number - 1).reduce((sum, each) => sum + each.length + 1, 0);
+  const js = JS_CONDITIONAL.exec(line);
+  if (js !== null) return jsConditionalTitle(text, start + js[0].length - 1);
   const decorator = PY_CONDITIONAL.exec(line);
   if (decorator !== null) {
     const args = argsAt(text, start + decorator[0].length - 1);
-    if (args === null || args.length !== 2 || CONSTANT.test(args[0]) || !PY_STRING.test(args[1])) return null;
+    if (args === null || args.length !== 2 || CONSTANT.test(args[0]) || isConstantExpression(args[0]) || !PY_STRING.test(args[1])) return null;
+    if (always !== null && new RegExp(`^(?:${always})$`).test(args[0].trim())) return null;
     return decorated(lines, number - 1);
   }
   const language = GO_CALL_SKIP.test(line) && !PY_CALL_SKIP.test(line) ? 'go' : PY_CALL_SKIP.test(line) ? 'python' : null;

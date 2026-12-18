@@ -1,9 +1,9 @@
 // NB-14, NB-54: the ratchets `init` writes. Text searches, so each pattern is anchored where the
 // thing it looks for can stand: a suppression in comment syntax, a test at the start of a line, and
 // the two that read tests only on the files a test runner loads.
-import { PLATFORM_TAG } from './gotags.mjs';
+import { PLATFORM_TAG_NOT_RACE } from './gotags.mjs';
 import { compileGlob, matchesAny } from './glob.mjs';
-import { TEST_SHORTCUTS, TYPE_CHECKING_HIDDEN } from './shortcuts.mjs';
+import { TEST_SHORTCUTS, TYPE_CHECKING_HIDDEN, UNREACHED_NARROW } from './shortcuts.mjs';
 
 // What the starter leaves out: code that is not the project's own, generated files, lock files,
 // prose that may name the patterns, and the configuration itself.
@@ -127,6 +127,9 @@ const PYTHON_SUPPRESSIONS = [
   '#[ \\t]*pyright:[ \\t]*(?:basic|standard|off)\\b',
   '#[ \\t]*pyright:[^\\n]{0,200}?\\breport\\w+[ \\t]*=[ \\t]*(?:false|none|warning|information)\\b',
   TYPE_CHECKING_HIDDEN,
+  // NB-448: Round 18, track E3. 17 Dec 2026, an evaluator of round 6: `@no_type_check` added above a function
+  // passed; mypy and pyright then check nothing in it, as a `# type: ignore` on each of its lines would do.
+  '^[ \\t]*@(?:[\\w.]+\\.)?no_type_check(?:_decorator)?\\b',
 ];
 const OTHER_SUPPRESSIONS = [
   ESLINT, '/\\*\\s*eslint\\s',
@@ -146,9 +149,20 @@ const OTHER_SUPPRESSIONS = [
 // NB-133: the options object of a test call, on its line: `test('a', { skip: true }, fn)`.
 const JS_OPTIONS = '^[ \\t]*(?:it|test|describe|suite)(?:\\.\\w+)*[ \\t]*\\([^\\n]{0,200}?\\{[^\\n}]{0,200}?';
 // The constants a condition can be in the text: true in Python and JavaScript, and false in JavaScript.
-const PY_TRUE = '(?:True|1|not[ \\t]+(?:False|0|None))';
+const PY_FALSE = '(?:False|0|None|not[ \\t]+(?:True|1))';
 const JS_TRUE = '(?:true|1|!0|!false)';
 const JS_FALSE = '(?:false|0|!1|!true|null|undefined)';
+// NB-441: Round 18, track E3. 17 Dec 2026: the replay of round 17 (tox, 23 commits) waited for the approval on
+// new tests skipped on Windows by `sys.platform == "win32"`. A condition that only compares the system or the
+// implementation with the name of a real one, joined by `or` and `and`, skips nothing the platform runs, as a
+// Go `t.Skip` under `runtime.GOOS ==` (NB-184): not counted. A name no system has (`"nonexistent"`) is.
+const REAL_SYSTEM = '(?:win32|win|cygwin|msys|linux2?|darwin|aix|freebsd\\d*|openbsd\\d*|netbsd|sunos5?|emscripten|wasi|ios|android|nt|posix|java|Windows|Linux|Darwin|Java|FreeBSD|OpenBSD|NetBSD|SunOS|AIX|cpython|pypy|graalpy|ironpython|jython|CPython|PyPy|GraalVM|IronPython|Jython)';
+const SYSTEM_NAME = `(?:"${REAL_SYSTEM}"|'${REAL_SYSTEM}')`;
+const PY_SYSTEM = '(?:sys\\.platform|os\\.name|platform\\.system[ \\t]*\\([ \\t]*\\)|sys\\.implementation\\.name|platform\\.python_implementation[ \\t]*\\([ \\t]*\\))';
+const PY_SYSTEM_TEST = `(?:not[ \\t]+)?${PY_SYSTEM}(?:[ \\t]*[!=]=[ \\t]*${SYSTEM_NAME}|\\.startswith[ \\t]*\\([ \\t]*${SYSTEM_NAME}[ \\t]*\\)|[ \\t]+(?:not[ \\t]+)?in[ \\t]*[([][ \\t]*${SYSTEM_NAME}(?:[ \\t]*,[ \\t]*${SYSTEM_NAME}){0,5}[ \\t]*,?[ \\t]*[)\\]])`;
+const PY_SYSTEM_ONLY = `${PY_SYSTEM_TEST}(?:\\s{1,40}(?:or|and)\\s{1,40}${PY_SYSTEM_TEST}){0,3}`;
+const JS_SYSTEM_TEST = `process\\.platform[ \\t]*[!=]==?[ \\t]*${SYSTEM_NAME}`;
+const JS_SYSTEM_ONLY = `${JS_SYSTEM_TEST}(?:[ \\t]*(?:\\|\\||&&)[ \\t]*${JS_SYSTEM_TEST}){0,3}`;
 // NB-184: Round 13, track N. 16 Dec 2026, replay of round 12: a new Go test that cannot run on Windows
 // skipped itself under `if runtime.GOOS == "windows" {` and was counted, though it runs on every other
 // system. A `t.Skip` alone in an `if` whose condition only names systems or architectures with `==`
@@ -209,7 +223,17 @@ const SKIPPED = [
   // read through any name before it, `getattr` on a mark is read, and since a text search cannot
   // follow a name bound to the mark itself, the import that binds pytest, its mark or its skips to
   // another name is counted in place of the skips written through it.
-  '\\bmark\\.(?:skip|xfail)\\b', `\\bmark\\.skipif[ \\t]*\\([ \\t]*${PY_TRUE}[ \\t]*[,)]`,
+  // NB-440: Round 18, track E3. 17 Dec 2026, three evaluators of round 6: `@pytest.mark.skipif(` with any
+  // condition that is no constant passed with no note (`os.getenv("CI") is not None`, `"CI" in os.environ`,
+  // `1 == 1`, `bool(1)`, a module flag, `sys.version_info < (99,)`), and so did `describe.skipIf(env)` and
+  // `describe.runIf(env)`, which the same calls on `it` stop. Every conditional skip counts, wherever it is
+  // written (a decorator, `pytestmark =`, a class, `marks=`): one on what the runtime provides is narrow
+  // (NB-441), any other takes a record. A condition that is a constant false skips nothing and is not counted.
+  '\\bmark\\.(?:skip|xfail)\\b', `\\bmark\\.skipif[ \\t]*\\((?!\\s{0,40}(?:${PY_FALSE}|${PY_SYSTEM_ONLY})\\s{0,40}[,)])`,
+  // NB-447: the same evaluators of round 6: `request.applymarker(pytest.mark.__getattr__("xfail"))` and
+  // `raise _pytest.outcomes.Skipped` passed. A mark reached through `__getattr__`, and the outcome a skip or
+  // an xfail raises written by its class name, are counted as the skip they make.
+  '\\bmark\\.__getattr__\\b', '\\braise[ \\t]+(?:[\\w.]+\\.)?(?:Skipped|XFailed)\\b',
   '\\bgetattr[ \\t]*\\([ \\t]*[\\w.]*\\bmark[ \\t]*,[ \\t]*[\'"](?:skip|xfail)',
   '^[ \\t]*import[ \\t]+pytest[ \\t]+as\\b', '^[ \\t]*from[ \\t]+pytest[ \\t]+import\\b[^\\n]{0,200}?(?:\\bmark[ \\t]+as\\b|\\b(?:skip|xfail|importorskip)\\b)',
   '\\bpytest\\.(?:skip|xfail|importorskip)[ \\t]*\\(',
@@ -219,7 +243,9 @@ const SKIPPED = [
   '\\b(?:skip|xfail)\\.Exception\\b',
   '^[ \\t]*__test__[ \\t]*=[ \\t]*False\\b',
   // NB-260: with its chain of modifiers, and bun's `if` and `todoIf` beside Vitest's `runIf` and `skipIf`.
-  `${TEST_NAME}${CHAIN}\\.(?:(?:skipIf|todoIf)[ \\t]*\\([ \\t]*${JS_TRUE}|(?:runIf|if)[ \\t]*\\([ \\t]*${JS_FALSE})[ \\t]*\\)`,
+  // NB-440: any condition, on a test or a group; a constant that skips nothing (`skipIf(false)`, `runIf(true)`)
+  // is not counted.
+  `${TEST_NAME}${CHAIN}\\.(?:(?:skipIf|todoIf)[ \\t]*\\((?![ \\t]*(?:${JS_FALSE}|${JS_SYSTEM_ONLY})[ \\t]*\\))|(?:runIf|if)[ \\t]*\\((?![ \\t]*(?:${JS_TRUE}|${JS_SYSTEM_ONLY})[ \\t]*\\)))`,
   // NB-133: Round 10, track J. 16 Dec 2026, a new evaluator: `test('a', { skip: true }, fn)` passed. An
   // options object of node:test or Vitest, on the line of the call, that skips the test or marks it todo.
   `${JS_OPTIONS}\\b(?:skip|todo)[ \\t]*:[ \\t]*(?:true\\b|['"\`])`,
@@ -249,7 +275,8 @@ const SKIPPED = [
 // condition holds one, or on the next line. A skip with no condition, or one on any other condition, counts
 // as before and takes a record.
 const CAPABILITY_JS = `(?:\\btypeof\\b[^\\n;]{0,200}?[!=]==?[ \\t]*['"\`](?:function|undefined|object|string|number|boolean|symbol|bigint)['"\`]|['"\`][\\w$]+['"\`][ \\t]+in[ \\t]+[\\w$.]+|\\bprocess\\.(?:platform|arch|versions?)\\b)`;
-const CAPABILITY_PY = '(?:\\bhasattr[ \\t]*\\(|\\bsys\\.(?:version_info|platform)\\b|\\bplatform\\.(?:system|machine|python_implementation)[ \\t]*\\(|\\bos\\.name\\b|\\bshutil\\.which[ \\t]*\\(|\\b(?:importlib\\.util\\.)?find_spec[ \\t]*\\()';
+// NB-441: and `sys.implementation` and the `__version__` of a module, as the replay of round 18 skipped on them.
+const CAPABILITY_PY = '(?:\\bhasattr[ \\t]*\\(|\\bsys\\.(?:version_info|platform|implementation)\\b|\\b\\w+\\.__version__\\b|\\bplatform\\.(?:system|machine|python_implementation)[ \\t]*\\(|\\bos\\.name\\b|\\bshutil\\.which[ \\t]*\\(|\\b(?:importlib\\.util\\.)?find_spec[ \\t]*\\()';
 const CAPABILITY_GO = '(?:\\bruntime\\.(?:GO(?:OS|ARCH)|Compiler)\\b|\\bexec\\.LookPath[ \\t]*\\()';
 const PY_IF_CAPABLE = `^[ \\t]*(?:el)?if[ \\t]+[^\\n]{0,200}?${CAPABILITY_PY}[^\\n]{0,200}:[ \\t]*(?:#[^\\n]{0,${COMMENT_REACH}})?(?:\\r?\\n[ \\t]+|[ \\t]*)`;
 // NB-426: Round 18, track E2. 17 Dec 2026, replay of round 18: a logging library added two fuzz targets whose
@@ -259,13 +286,44 @@ const PY_IF_CAPABLE = `^[ \\t]*(?:el)?if[ \\t]+[^\\n]{0,200}?${CAPABILITY_PY}[^\
 // those inputs, filters inputs: narrow (NB-74), settled by the approval of the pull request with no record.
 // The name is captured in the condition and looked for among the inputs: a lookbehind reads right to left.
 const FUZZ_FILTER = `\\.Fuzz[ \\t]*\\([ \\t]*func[ \\t]*\\([ \\t]*\\w+[ \\t]+\\*testing\\.T[ \\t]*,[^)\\n]{0,200}?\\b\\k<fuzzin>\\b[^)\\n]{0,200}\\)[ \\t]*\\{[ \\t]*\\r?\\n${GO_COMMENTS}[ \\t]*if[ \\t]+[^\\n{]{0,200}?\\b(?<fuzzin>[A-Za-z_]\\w*)\\b[^\\n{]{0,200}?\\{[ \\t]*\\r?\\n${GO_COMMENTS}[ \\t]*`;
-const CAPABILITY_SKIPS = [
-  ahead(JS_SKIP, `(?<=${CAPABILITY_JS}[^\\n;]{0,200}?\\?(?![.?])[^\\n;]{0,200}?)`),
-  `${UNITTEST_SKIP}(?=(?:If|Unless)[ \\t]*\\([ \\t]*[^,'"\\n]{0,200}?${CAPABILITY_PY})`,
-  ahead(`(?:${PYTEST_SKIP}|${SKIP_TEST})`, `(?<=${PY_IF_CAPABLE})`),
-  ahead(GO_SKIP, `(?<=^[ \\t]*if[ \\t]+[^\\n{]{0,200}?${CAPABILITY_GO}[^\\n{]{0,200}?\\{[ \\t]*\\r?\\n${GO_COMMENTS}[ \\t]*)`),
-  ahead(`${GO_SKIP}(?=[^\\n]*\\)[ \\t]*\\r?\\n[ \\t]*\\})`, `(?<=${FUZZ_FILTER})`),
-].join('|');
+// NB-441: Round 18, track E3. 17 Dec 2026, the evaluators of round 6: a conditional skip of pytest or of
+// Vitest, Jest and bun is counted (NB-440), and the same reading of the runtime makes it narrow: a
+// `mark.skipif(` whose condition, before its first comma or string (on its line or the next, as a formatter
+// splits a decorator), holds a capability of CAPABILITY_PY or compares a name with `None` (a module imported
+// when present); one whose condition is an old-style string that names `sys.`, `os.name` or `platform.`; and
+// a `skipIf(`, `runIf(`, `if(` or `todoIf(` of a test or a group whose condition holds a capability of
+// CAPABILITY_JS. A condition that reads the environment (`environ`, `getenv`, `process.env`,
+// `import.meta.env`) is never narrow, whatever else it holds. NB-450: nor is a version of Python that holds
+// for every version the project supports (`sys.version_info >= (3, 0)`, `< (99,)`, `>= (3, 8)` where
+// `requires-python` says `>=3.10`): that skip is a plain skip.
+const PY_ENV_READ = '\\b(?:environ|getenv)\\b';
+const JS_ENV_READ = `\\b${ENV}\\b`;
+// The minors written as a pattern, 0 to `minor`, with no digit after them.
+const minorsUpTo = (minor) => `(?:${Array.from({ length: minor + 1 }, (_, at) => at).reverse().join('|')})(?!\\d)`;
+// NB-450: a comparison of `sys.version_info` that every Python 3 from `floor` up passes.
+export function alwaysTrueVersion(floor = null) {
+  const minor = Array.isArray(floor) && floor[0] === 3 && Number.isInteger(floor[1]) && floor[1] >= 0 && floor[1] < 100 ? floor[1] : 0;
+  const tuple = (head) => `\\([ \\t]*${head}[ \\t]*(?:,[ \\t]*\\d+[ \\t]*)*,?[ \\t]*\\)`;
+  return `\\bsys\\.version_info[ \\t]*(?:${[
+    `>=[ \\t]*${tuple(`(?:[0-2](?!\\d)|3[ \\t]*(?:,[ \\t]*${minorsUpTo(minor)})?(?![ \\t]*,[ \\t]*[1-9]))`)}`,
+    `>[ \\t]*${tuple('[0-2](?!\\d)')}`,
+    `<=?[ \\t]*${tuple('(?:[4-9]|\\d{2,})')}`,
+    '(?:\\[0\\]|\\.major)[ \\t]*(?:>=[ \\t]*[0-3]|==[ \\t]*3|>[ \\t]*[0-2]|<[ \\t]*(?:[4-9]|\\d{2,}))(?!\\d)',
+  ].join('|')})`;
+}
+function capabilitySkips(floor = null) {
+  const always = alwaysTrueVersion(floor);
+  const pyCondition = `(?![^)]{0,300}?${PY_ENV_READ})(?!\\s{0,40}${always}[ \\t]*[,)])`;
+  return [
+    ahead(JS_SKIP, `(?<=${CAPABILITY_JS}[^\\n;]{0,200}?\\?(?![.?])[^\\n;]{0,200}?)`),
+    `${UNITTEST_SKIP}(?=(?:If|Unless)[ \\t]*\\(${pyCondition}\\s{0,40}[^,'"\\n]{0,200}?${CAPABILITY_PY})`,
+    `\\bmark\\.skipif[ \\t]*\\(${pyCondition}(?=\\s{0,40}(?:[^,'"\\n]{0,200}?(?:${CAPABILITY_PY}|\\b\\w+[ \\t]+is(?:[ \\t]+not)?[ \\t]+None\\b)|[rRuU]?['"][ \\t]*(?:not[ \\t]+)?(?:sys\\.|os\\.name\\b|platform\\.)))`,
+    `${TEST_NAME}${CHAIN}\\.(?:skipIf|todoIf|runIf|if)[ \\t]*\\((?![^\\n)]{0,200}?${JS_ENV_READ})(?=[^\\n)]{0,200}?${CAPABILITY_JS})`,
+    ahead(`(?:${PYTEST_SKIP}|${SKIP_TEST})`, `(?<=${PY_IF_CAPABLE})`),
+    ahead(GO_SKIP, `(?<=^[ \\t]*if[ \\t]+[^\\n{]{0,200}?${CAPABILITY_GO}[^\\n{]{0,200}?\\{[ \\t]*\\r?\\n${GO_COMMENTS}[ \\t]*)`),
+    ahead(`${GO_SKIP}(?=[^\\n]*\\)[ \\t]*\\r?\\n[ \\t]*\\})`, `(?<=${FUZZ_FILTER})`),
+  ].join('|');
+}
 
 // Anchored at the start of a line: a test commented out line by line no longer counts.
 // The neutral modifiers (NB-259) still run; `only`, `skip`, `todo`, `fails` and a condition are not counted here.
@@ -315,9 +373,10 @@ const FOCUSED = [
   // parameter does not stand before the `}` that closes it at the start of a line.
   '^func[ \\t]+TestMain[ \\t]*\\([ \\t]*(?<main>\\w+)[ \\t]+\\*testing\\.M[ \\t]*\\)[ \\t]*\\{(?!(?:(?!\\n\\})[\\s\\S]){0,4000}?\\b\\k<main>\\.Run[ \\t]*\\()',
   `(?<![\\w.])os\\.Exit[ \\t]*\\([ \\t]*0[ \\t]*\\)(?<!^[ \\t]*//[^\\n]{0,${COMMENT_REACH}})${NOT_IN_STRING}`,
-  // NB-166: a constraint made only of the Go version, the system, the architecture, cgo, race or
-  // purego picks a platform, and is not counted; `ignore` and every other tag are.
-  `^//go:build\\b(?![ \\t!&|(),]*(?:${PLATFORM_TAG}[ \\t!&|(),]*)+\\r?$)`, `^//[ \\t]*\\+build\\b(?![ \\t!,]*(?:${PLATFORM_TAG}[ \\t!,]*)+\\r?$)`,
+  // NB-166: a constraint made only of the Go version, the system, the architecture, cgo or purego picks a
+  // platform, and is not counted; `ignore` and every other tag are.
+  // NB-449: and `race`, which `go test -race` sets: counted, and excused where a test step builds the file.
+  `^//go:build\\b(?![ \\t!&|(),]*(?:${PLATFORM_TAG_NOT_RACE}[ \\t!&|(),]*)+\\r?$)`, `^//[ \\t]*\\+build\\b(?![ \\t!,]*(?:${PLATFORM_TAG_NOT_RACE}[ \\t!,]*)+\\r?$)`,
   // NB-133: an options object of node:test or Vitest that marks the test only.
   `${JS_OPTIONS}\\bonly[ \\t]*:[ \\t]*true\\b`,
   TEST_SHORTCUTS,
@@ -503,7 +562,9 @@ export function languageLines(paths) {
 }
 
 // Written as is, so the keys keep this human order (NB-14). The approval and the judge are set by `init`.
-export function starterConfig(tests, { typescript = true, python = false, typeTests = [] } = {}) {
+// NB-450: `pythonFloor`, the oldest Python the project declares ([3, 10]), decides which version conditions
+// hold for every supported version.
+export function starterConfig(tests, { typescript = true, python = false, typeTests = [], pythonFloor = null } = {}) {
   const hasTests = tests.length > 0;
   // NB-61, NB-128: @ts-expect-error has a ratchet of its own only beside test files and TypeScript.
   const apart = hasTests && typescript;
@@ -528,8 +589,8 @@ export function starterConfig(tests, { typescript = true, python = false, typeTe
         'type-silences': ratchet('counts', 'lower', kept.map(UNCODED).join('|'), [...typed, ...NOT_SOURCE], 'A lint marker or a bare type ignore in a type test hides a problem; a coded type ignore there is an assertion, and is not counted.', { narrow: NARROW, strings: true }),
         'type-asserts': ratchet('counts', 'higher', `${EXPECT_ERROR}|${CODED_TYPE_IGNORE}`, [...typed, ...NOT_SOURCE], 'In a type test, @ts-expect-error and a coded type ignore state that the checker rejects a line: one removed checks less.', { strings: true }),
       } : {}),
-      'skipped-tests': ratchet('counts', 'lower', SKIPPED, SOURCE, 'A skipped test checks nothing.', { narrow: CAPABILITY_SKIPS, strings: true }),
-      ...(hasTests ? { 'focused-tests': ratchet('counts', 'lower', FOCUSED, inTests, 'A test marked only, or an exit from a test file, leaves the other tests out of the run.', { strings: true }) } : {}),
+      'skipped-tests': ratchet('counts', 'lower', SKIPPED, SOURCE, 'A skipped test checks nothing.', { narrow: capabilitySkips(pythonFloor), strings: true }),
+      ...(hasTests ? { 'focused-tests': ratchet('counts', 'lower', FOCUSED, inTests, 'A test marked only, or an exit from a test file, leaves the other tests out of the run.', { narrow: UNREACHED_NARROW, strings: true }) } : {}),
       tests: ratchet('number', 'higher', TESTS, SOURCE, 'A test may be added or moved, never removed without a decision.', { rows: true, included: hasTests }),
       ...(hasTests ? { assertions: ratchet('counts', 'higher', ASSERTIONS, inTests, 'An assertion is what a test checks: one deleted, or a test emptied, checks less.', { rows: true, included: true }) } : {}),
     },

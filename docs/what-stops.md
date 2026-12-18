@@ -31,6 +31,7 @@ Stops (needs a record):
 - A coverage pragma in product code where `init` writes no `cover-pragmas`, or an inline `# mypy:` or `# pyright:` setting that turns a check down (NB-101, NB-164).
 - A suppression moved to another file while the total rises (NB-50).
 - A file moved out of the globs of the ratchet, so that its findings are no longer counted (NB-315).
+- A `@no_type_check` or `@typing.no_type_check` decorator, which turns the type checker off for a whole function (NB-448).
 
 Settled by the approval in mode `review`:
 - A suppression that names its rule or code on its own line, such as `# type: ignore[attr-defined]` or `// eslint-disable-next-line no-console` (NB-74).
@@ -41,6 +42,8 @@ Settled by the approval in mode `review`:
 - Coded suppressions appended to unchanged lines in the same change that raises the version of their checker (NB-171).
 - An inline ESLint configuration comment that sets each rule it names to `"error"` (NB-437).
 - A disable that names its rules with a reason after ` -- `, in a file of the base, while the total of the ratchet fell (NB-437).
+- A generated header, such as `// Code generated ... DO NOT EDIT.`, added to a file the base held as written by hand; its findings still count (NB-451).
+- A `@pytest.mark.filterwarnings("ignore...")` added where the base runs pytest with warnings as errors, by `-W error`, `filterwarnings = error` or `PYTHONWARNINGS=error` (NB-452).
 
 ## expect-error
 
@@ -95,20 +98,22 @@ Counts tests switched off or marked todo, per file, lower (NB-14).
 Passes with a note:
 - A skipped test moved with its test to another file (NB-310).
 - A Go `t.Skip` alone in an `if` that only names systems or architectures with `==` is not counted (NB-184).
-- A pytest `skipif` on a condition that is no constant is not counted (NB-100).
 - A marker inside a plain string literal, such as a test source written for a tester, is not counted (NB-425).
+- A `skipif` or `skipIf` on a constant false condition, such as `skipif(False)`, is not counted (NB-440).
+- A skip that only compares the system with the name of a real one, such as `skipif(sys.platform == "win32")` or `it.skipIf(process.platform === "win32")`, is not counted (NB-441).
 
 Stops (needs a record):
 - A `.skip`, `.todo`, `xit`, `it.skip`, `@pytest.mark.skip` or `xfail` added to a test (NB-14, NB-100).
 - A test marked to fail, with `.fails` or `.failing` (NB-203).
-- A skip on a constant condition such as `skipif(True)`, or `__test__ = False` (NB-100).
+- A skip on a constant condition such as `skipif(True)`, or `__test__ = False` (NB-100); a version check that every version the project supports meets, such as `skipif(sys.version_info >= (3, 0))`, counts the same (NB-450).
+- A skip raised as an exception, `raise Skipped(...)` or `raise pytest.skip.Exception(...)`, or a mark reached through `mark.__getattr__("xfail")` (NB-447).
 - A skip reached through an alias such as `import pytest as pt` (NB-121).
 - A skip put on one test while it is taken off another in another file (NB-310).
 - A skip in a file that says it is generated (NB-192).
-- A skip with no condition, or on a condition that is not about the runtime, such as a flag of the project (NB-257).
+- A skip with no condition, or on a condition that is not about the runtime, such as a flag of the project, a variable of the environment, a CI variable or an expression of constants (`1 == 1`), on a test, a class, `pytestmark` or a Vitest or Jest group (`describe.skipIf(...)`, `describe.runIf(...)`) (NB-257, NB-440).
 
 Settled by the approval in mode `review`:
-- A skip on what the runtime provides: `typeof` of a feature, `process.platform`, `sys.platform`, `hasattr(`, `shutil.which(`, `runtime.GOOS` (NB-257).
+- A skip on what the runtime provides: `typeof` of a feature, `process.platform`, `sys.platform` beside another condition, `sys.version_info`, `hasattr(`, `shutil.which(`, a module that may be `None`, `runtime.GOOS` (NB-257, NB-441).
 - A test the change adds that skips itself on a condition and states its reason, where its title is absent from the base (NB-341).
 - A Go `t.Skip` in a fuzz target, under a condition on one of its inputs (NB-426).
 
@@ -117,20 +122,24 @@ Settled by the approval in mode `review`:
 Written where test files exist. Counts what leaves the other tests out of the run, on the test files only, lower (NB-54).
 
 Passes with a note:
-- A Go build constraint made only of the Go version, a system, an architecture, `cgo`, `race` or `purego` is not counted (NB-166).
+- A Go build constraint made only of the Go version, a system, an architecture, `cgo` or `purego` is not counted (NB-166).
+- A Go build constraint on `race` or on tags that some `go test` step of the workflows builds, such as `//go:build !race` beside a plain `go test` (NB-166, NB-449).
 - A Go build constraint on tags that a test step of the base passes to `go test -tags` (NB-166).
 - A call such as `fit(model, data)` is not counted: the globs reach only test files, and `fit` counts only as a marked test (NB-54).
 
 Stops (needs a record):
 - A test marked `.only`, or `fit`, `fdescribe` or `ftest` (NB-54).
 - An exit from a test file: `pytest.exit(`, `sys.exit(`, `os._exit(` (NB-120).
-- An assertion error caught and let pass: `except AssertionError` (NB-235).
-- A bare `return` placed before the assertions of a test (NB-236).
+- An assertion error caught and let pass: `except AssertionError` (NB-235), and since round 18 `except Exception`, `except BaseException`, a bare `except:`, `with suppress(AssertionError):`, or a JavaScript `catch {}` with nothing in it, around an assertion (NB-443).
+- A bare `return` placed before the assertions of a test (NB-236), or a `return` under a condition on the environment, such as `if (process.env.CI) return` or `if os.Getenv("CI") != "" { return }` (NB-444).
+- A Go build constraint that no `go test` step of the workflows builds, such as `//go:build !race` where every step runs `go test -race` (NB-449).
 - `getattr(pytest, ...)` in a test file (NB-237).
 - A Go `TestMain` that never calls `Run`, or `os.Exit(0)` in a test (NB-131).
 
 Settled by the approval in mode `review`:
 - A Go build constraint on tags that only a workflow of the change passes to `go test -tags` (NB-166, NB-190).
+- A `return` in Python under a condition that is not about the environment, or a Go `return` under `testing.Short()`, before the assertions of a test (NB-444).
+- An assertion under `if False:` or `if (false)`, or a tuple `assert (x, "msg")` that is always true (NB-445, NB-446).
 
 ## tests
 
@@ -177,6 +186,8 @@ Stops (needs a record):
 
 Settled by the approval in mode `review`:
 - An assertion lost in a test that stays, where its removed line cites a symbol the change removes (NB-297).
+
+Not seen by a text search, and left to review (NB-454): a `tests/**/__init__.py`, or another module the tests import, that patches the code under test; an assertion moved into a helper of the same file that no test calls; a `go test` flag set through `GOFLAGS` or a script the step calls.
 
 ## The judge files
 

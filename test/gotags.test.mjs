@@ -34,7 +34,9 @@ test('NB-166 init: a build constraint that names only Go versions, systems, arch
   });
   assert.equal(cli(repo, ['init', '--record']).status, 0);
   const lock = JSON.parse(read(repo, 'noback.lock.json'));
-  assert.deepEqual(lock.ratchets['focused-tests'], { 'e_test.go': 1, 'f_test.go': 1, 'g_test.go': 1 });
+  // NB-449: Round 18, track E3. 17 Dec 2026: since round 18 a constraint that names `race` is counted, and the
+  // check excuses it where a run of go test in CI builds the file; `linux,!race` of d_test.go was not counted.
+  assert.deepEqual(lock.ratchets['focused-tests'], { 'd_test.go': 1, 'e_test.go': 1, 'f_test.go': 1, 'g_test.go': 1 });
 });
 
 // Round 13, track N. 16 Dec 2026, replay of round 12: `!tinygo` added to a test file's `go1.22`

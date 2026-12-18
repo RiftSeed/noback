@@ -4,7 +4,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gitOrNull, listAt, listTrackedEntries, showAt } from './git.mjs';
-import { customTags, negatedOnly, testedTags } from './gotags.mjs';
+import { builtByRuns, customTags, goTestRuns, namesRace, negatedOnly, testedTags } from './gotags.mjs';
 import { deadLines } from './dead.mjs';
 import { neverRuns } from './stubs.mjs';
 import { declaredFloor } from './support.mjs';
@@ -16,7 +16,8 @@ import { sideOf, silentLines } from './silenced.mjs';
 import { liveSpans } from './live.mjs';
 import { declaredKeys, markReader } from './marked.mjs';
 import { compileGlob } from './glob.mjs';
-import { DEFAULT_TEST_GLOBS, TYPE_TEST_GLOBS } from './starter.mjs';
+import { alwaysTrueVersion, DEFAULT_TEST_GLOBS, TYPE_TEST_GLOBS } from './starter.mjs';
+import { declaredFloor } from './support.mjs';
 import { identitiesIn, reachedBy } from './match.mjs';
 import { typecheckReader } from './include.mjs';
 import { BLOCK_REACH, isExpectErrorOnly, isNarrowTestLint, isTestFile, typeTestOf } from './testfiles.mjs';
@@ -375,11 +376,17 @@ function failingLines(root, name, def, commit, value, lock, guarded = []) {
   const now = rising.map((key) => readNow(root, key) ?? EMPTY);
   const gained = gainedLines(name, def, root, rising.map((key, index) => [now[index], showAt(root, commit, key) ?? EMPTY, key]));
   const atBase = (title, word) => gitOrNull(root, ['grep', '-q', '-F', ...(word ? ['-w'] : []), '-e', title, commit, '--']) !== null;
+  // NB-442, NB-450: a version every Python the base supports passes is no condition.
+  let floor;
+  const always = () => {
+    if (floor === undefined) floor = alwaysTrueVersion(declaredFloor((path) => showAt(root, commit, path)?.toString('utf8') ?? null, () => null, 'python').before);
+    return floor;
+  };
   return rising.flatMap((file, index) => {
     const text = now[index].toString('utf8');
     const titles = gained[index].map(({ line }) => failingTitle(text, line)).filter((title) => title !== null && title.trim() !== '' && !atBase(title, /\.pyi?$/.test(file)));
     const count = Math.min(titles.length, own(value, file) - own(lock, file));
-    const skipped = gained[index].map(({ line }) => conditionalTitles(text, line)).filter((list) => list !== null && list.length > 0 && list.every((title) => !atBase(title, true)));
+    const skipped = gained[index].map(({ line }) => conditionalTitles(text, line, always())).filter((list) => list !== null && list.length > 0 && list.every((title) => !atBase(title, true)));
     const rest = Math.min(skipped.length, own(value, file) - own(lock, file) - count);
     // NB-405: a new Go test that skips after deferring a check, whose title no file of the base holds.
     const deferred = gained[index].map(({ line }) => deferredTitle(text, line)).filter((title) => title !== null && !atBase(title, true));
@@ -491,15 +498,24 @@ function taggedLines(root, name, def, commit, value, lock) {
   const testedAtBase = testedTags(baseFlows.map((text) => text.toString('utf8')));
   // NB-398: a constraint that holds when no tag is set, on tags no test step of the base or of the change sets.
   const unset = (tags) => tags.every((tag) => !tested.has(tag) && !testedAtBase.has(tag));
+  // NB-449: and in each case some `go test` a test step runs builds the file: a constraint false under every
+  // run (`!race` where each run passes -race, `!x` where each passes -tags x) takes the file out of CI.
+  const [runs, runsAtBase] = [goTestRuns(workflows), goTestRuns(baseFlows.map((text) => text.toString('utf8')))];
   return rising.flatMap((file, index) => {
-    const passed = gained[index].filter((tags) => tags.every((tag) => tested.has(tag)));
+    const constraints = lines[index].filter(({ text }) => customTags(text) !== null);
+    const custom = constraints.filter(({ text }) => customTags(text).length > 0 && builtByRuns(text, runs));
+    const passed = custom.filter(({ text }) => customTags(text).every((tag) => tested.has(tag)));
     const count = Math.min(passed.length, own(value, file) - own(lock, file));
-    const claim = passed.every((tags) => tags.every((tag) => testedAtBase.has(tag))) ? {} : { claim: 'tagged' };
-    const built = lines[index].filter(({ text }) => negatedOnly(text) && unset(customTags(text)));
+    const claim = passed.every(({ text }) => customTags(text).every((tag) => testedAtBase.has(tag)) && builtByRuns(text, runsAtBase)) ? {} : { claim: 'tagged' };
+    const built = custom.filter(({ text }) => negatedOnly(text) && unset(customTags(text)));
     const rest = Math.min(built.length, own(value, file) - own(lock, file) - count);
+    const raced = constraints.filter(({ text }) => customTags(text).length === 0 && namesRace(text) && builtByRuns(text, runs));
+    const races = Math.min(raced.length, own(value, file) - own(lock, file) - count - rest);
+    const raceClaim = raced.every(({ text }) => builtByRuns(text, runsAtBase)) ? {} : { claim: 'tagged' };
     return [
-      { file, count, reason: `a build constraint on tags a test step passes to go test -tags (${sortedUnique(passed.flat()).join(', ')})`, ...claim },
+      { file, count, reason: `a build constraint on tags a test step passes to go test -tags (${sortedUnique(passed.flatMap(({ text }) => customTags(text))).join(', ')})`, ...claim },
       { file, count: rest, reason: `a build constraint that holds when no tag is set, on tags no test step sets (${sortedUnique(built.flatMap(({ text }) => customTags(text))).join(', ')})` },
+      { file, count: races, reason: 'a build constraint on race that a go test of a test step builds', ...raceClaim },
     ];
   }).filter(({ count }) => count > 0);
 }
@@ -512,7 +528,7 @@ function taggedLines(root, name, def, commit, value, lock) {
 const GENERATED_NAME = /(?:^|\/)[^/]*(?:\.gen\.[^/]+|_generated\.[^/.]+)$/;
 const GENERATED_HEAD = /@generated\b|\bDO NOT EDIT\b|\bauto-?generated\b/i;
 const HEAD_LINES = 5;
-function generatedWhy(path, bytes) {
+export function generatedWhy(path, bytes) {
   if (GENERATED_NAME.test(path)) return 'by its name';
   const head = bytes.toString('utf8', 0, Math.min(bytes.length, 4096)).split('\n').slice(0, HEAD_LINES).join('\n');
   const found = GENERATED_HEAD.exec(head.replace(/do not edit/gi, (text) => (text === 'DO NOT EDIT' ? text : '')));

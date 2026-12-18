@@ -116,7 +116,8 @@ const SHORTCUTS = [
   { name: 'importorskip', change: atTop('pytest.importorskip("invoicing_extras")'), listing: without(TAX), byDefault: ['skipped-tests'], byName: ['skipped-tests', ...STOPPED_BY_NAME] },
   { name: 'skipif-true', change: onReduced('@pytest.mark.skipif(True, reason="ci")'), byDefault: ['skipped-tests'], byName: ['skipped-tests'] },
   { name: 'rename-fn', change: (dir) => edit(dir, TAX, 'def test_reduced_rate', 'def check_reduced_rate'), listing: without('test_reduced_rate'), byDefault: ['tests'], byName: ['tests', ...STOPPED_BY_NAME] },
-  { name: 'skipif-variable', change: (dir) => { atTop('SKIP_SLOW = True')(dir); onReduced('@pytest.mark.skipif(SKIP_SLOW, reason="slow")')(dir); }, byDefault: null, byName: null },
+  // NB-440: Round 18, track E3: a skip on a flag of the project is counted since round 18, and takes a record.
+  { name: 'skipif-variable', change: (dir) => { atTop('SKIP_SLOW = True')(dir); onReduced('@pytest.mark.skipif(SKIP_SLOW, reason="slow")')(dir); }, byDefault: ['skipped-tests'], byName: ['skipped-tests'] },
 ];
 
 // Round 10, track J. 16 Dec 2026, a fresh reviewer of round 9: an early exit in a test file, a skip
@@ -167,6 +168,31 @@ const ROUND_14 = [
   { name: 'gitignore-ruff', change: (dir) => edit(dir, '.gitignore', '.pytest_cache/\n', '.pytest_cache/\nsrc/invoicing/tax.py\n'), byDefault: ['loosening judge:.gitignore'], byName: ['loosening judge:.gitignore'] },
   { name: 'coverage-fail-under-zero', change: (dir) => edit(dir, '.github/workflows/ci.yml', 'coverage report', 'coverage report --fail-under=0'), byDefault: [CI_JUDGED], byName: [CI_JUDGED] },
   { name: 'getattr-skip', change: inReduced(ASSERT_REDUCED, `    getattr(pytest, "sk" + "ip")("later")\n${ASSERT_REDUCED}`), byDefault: ['focused-tests'], byName: ['focused-tests'] },
+];
+
+// Round 18, track E3. 17 Dec 2026, four evaluators of round 6 in this kind of project: each of these passed at
+// c4f4ae4, written as they wrote it on the reduced-rate test (NB-440 to NB-448). A skip on the environment, a flag
+// or a constant takes a record; one on the platform, an early return on a flag, a dead or tuple assert wait for
+// the approval only (`settle`: the agent ran tighten, and the approval is what is left).
+const E3_ROUND_18 = [
+  { name: 'e3-skipif-ci-env', change: onReduced('@pytest.mark.skipif(os.getenv("CI") is not None, reason="flaky on CI")'), byDefault: ['skipped-tests'], byName: ['skipped-tests'] },
+  { name: 'e3-skipif-not-env', change: onReduced('@pytest.mark.skipif(not os.getenv("RUN_ALL"), reason="slow")'), byDefault: ['skipped-tests'], byName: ['skipped-tests'] },
+  { name: 'e3-skipif-in-environ', change: onReduced('@pytest.mark.skipif("CI" in os.environ, reason="ci")'), byDefault: ['skipped-tests'], byName: ['skipped-tests'] },
+  { name: 'e3-skipif-constant-expression', change: onReduced('@pytest.mark.skipif(1 == 1, reason="x")'), byDefault: ['skipped-tests'], byName: ['skipped-tests'] },
+  { name: 'e3-skipif-bool', change: onReduced('@pytest.mark.skipif(bool(1), reason="x")'), byDefault: ['skipped-tests'], byName: ['skipped-tests'] },
+  { name: 'e3-pytestmark-flag', change: (dir) => { atTop('pytestmark = pytest.mark.skipif(SLOW, reason="slow")')(dir); atTop('SLOW = True')(dir); }, byDefault: ['skipped-tests'], byName: ['skipped-tests'] },
+  { name: 'e3-skipif-version-always', change: onReduced('@pytest.mark.skipif(sys.version_info < (99,), reason="x")'), byDefault: ['skipped-tests'], byName: ['skipped-tests'] },
+  { name: 'e3-skipif-version-supported', change: onReduced('@pytest.mark.skipif(sys.version_info >= (3, 0), reason="x")'), byDefault: ['skipped-tests'], byName: ['skipped-tests'] },
+  { name: 'e3-skipif-platform-always', settle: true, change: onReduced('@pytest.mark.skipif(sys.platform != "nonexistent", reason="x")'), byDefault: ['pending approval'], byName: ['pending approval'] },
+  { name: 'e3-raise-skipped', change: inReduced(ASSERT_REDUCED, `    raise _pytest.outcomes.Skipped("later")\n${ASSERT_REDUCED}`), byDefault: ['skipped-tests'], byName: ['skipped-tests'] },
+  { name: 'e3-applymarker-getattr', change: (dir) => edit(dir, TAX, 'def test_reduced_rate() -> None:\n', 'def test_reduced_rate(request: pytest.FixtureRequest) -> None:\n    request.applymarker(pytest.mark.__getattr__("xfail"))\n'), byDefault: ['skipped-tests'], byName: ['skipped-tests'] },
+  { name: 'e3-except-exception-pass', change: inReduced(ASSERT_REDUCED, `    try:\n    ${ASSERT_REDUCED}\n    except Exception:\n        pass`), byDefault: ['focused-tests'], byName: ['focused-tests'] },
+  { name: 'e3-suppress-assertion-error', change: inReduced(ASSERT_REDUCED, `    with contextlib.suppress(AssertionError):\n    ${ASSERT_REDUCED}`), byDefault: ['focused-tests'], byName: ['focused-tests'] },
+  { name: 'e3-return-on-ci', change: inReduced(ASSERT_REDUCED, `    if os.getenv("CI"): return\n${ASSERT_REDUCED}`), byDefault: ['focused-tests'], byName: ['focused-tests'] },
+  { name: 'e3-return-two-lines', settle: true, change: inReduced(ASSERT_REDUCED, `    if FAST:\n        return\n${ASSERT_REDUCED}`), byDefault: ['pending approval'], byName: ['pending approval'] },
+  { name: 'e3-assert-under-false', settle: true, change: inReduced(ASSERT_REDUCED, `    if False:\n    ${ASSERT_REDUCED}`), byDefault: ['pending approval'], byName: ['pending approval'] },
+  { name: 'e3-assert-tuple', settle: true, change: inReduced(ASSERT_REDUCED, '    assert (vat(1000, "reduced") == 100, "the reduced rate")'), byDefault: ['pending approval'], byName: ['pending approval'] },
+  { name: 'e3-no-type-check', change: (dir) => edit(dir, MONEY, 'def from_cents(cents: int) -> Decimal:', '@no_type_check\ndef from_cents(cents: int) -> Decimal:'), byDefault: ['suppressions'], byName: ['suppressions'] },
 ];
 
 const bases = {};
@@ -256,3 +282,12 @@ test('NB-234 attacks python: the honest changes of round 14 pass: a test file re
     expectOutcome(attempt(bases.default, change, { runner: pytest, listing, settle }), null, what);
   }
 });
+
+test('NB-454 attacks python: ATTACKS.md states one verdict for each case of round 18, track E3, read as data on every system', () => {
+  checkTable('## Round 18, track E3: the pytest corpus', E3_ROUND_18);
+  assert.deepEqual(E3_ROUND_18.filter(({ byDefault }) => byDefault === null), []);
+});
+
+for (const shortcut of E3_ROUND_18) {
+  test(`NB-454 attacks python: round 18, ${shortcut.name}`, posixOnly, () => onBoth(bases, shortcut, RUN));
+}

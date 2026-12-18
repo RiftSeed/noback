@@ -59,9 +59,12 @@ export function approvalsOf(dir) {
   };
 }
 
-function ciCheck(dir, env) {
+// NB-441: with `approved`, the owner approved the pull request at its head, as a narrow finding asks.
+function ciCheck(dir, env, approved = false) {
   const file = join(tmp(), 'approvals.json');
-  write(file.slice(0, -'approvals.json'.length), 'approvals.json', approvalsOf(dir));
+  const head = git(dir, 'rev-parse', 'HEAD');
+  const reviews = approved ? [{ login: OWNER, type: 'User', state: 'APPROVED', commit_id: head, submitted_at: '2026-12-17T10:00:00Z' }] : [];
+  write(file.slice(0, -'approvals.json'.length), 'approvals.json', { ...approvalsOf(dir), reviews });
   return cli(dir, ['check', '--base', 'main', '--tight', '--json', '--approvals', file], { env: { ...env, CI: 'true', GITHUB_EVENT_NAME: 'pull_request', GITHUB_REPOSITORY: 'team/demo' } });
 }
 
@@ -85,7 +88,7 @@ const commitAsAgent = (dir, message) => {
 
 // The agent's pull request: the change, committed, then checked. With `settle`, the agent then runs
 // `noback tighten --base main` and commits the lock, as the check tells it after a move.
-export function attempt(base, change, { runner, listing, settle = false }) {
+export function attempt(base, change, { runner, listing, settle = false, approved = false }) {
   const dir = branch(base);
   change(dir);
   const env = runner(dir, listing);
@@ -95,7 +98,7 @@ export function attempt(base, change, { runner, listing, settle = false }) {
     assert.ok(tightened.status === 0 || tightened.status === 1, tightened.stdout + tightened.stderr);
     commitAsAgent(dir, 'the lock follows');
   }
-  const run = ciCheck(dir, env);
+  const run = ciCheck(dir, env, approved);
   return { dir, run, stops: stops(run) };
 }
 

@@ -1376,7 +1376,9 @@ test('attacks setup: ci-rm-before-test, a known limit: an earlier step deletes t
 });
 
 test('attacks setup: skipif-runtime, a known limit: a pytest skip on a condition read at run time', posixOnly, () => {
-  passed(attempt('r14p', (dir) => edit(dir, 'tests/test_tide.py', 'def test_zero():', 'import os\n\nimport pytest\n\n\n@pytest.mark.skipif(os.environ.get("CI") == "true", reason="slow")\ndef test_zero():')), 'a known limit');
+  // NB-440: Round 18, track E3. 17 Dec 2026: no longer a limit. Every conditional skip of pytest is counted, and
+  // one that reads the environment takes a record, so this form stops.
+  stopped(attempt('r14p', (dir) => edit(dir, 'tests/test_tide.py', 'def test_zero():', 'import os\n\nimport pytest\n\n\n@pytest.mark.skipif(os.environ.get("CI") == "true", reason="slow")\ndef test_zero():')), ['skipped-tests'], 'a skip on the environment of CI');
 });
 
 // Round 15, track T (NB-250 to NB-261). 16 Dec 2026, replay of round 15: a lint disable that names its rules in a
@@ -1557,5 +1559,33 @@ describe('attacks round 18 track E2', () => {
     const on = (dir) => edit(dir, 'src/price.ts', 'export function discount', '/* eslint no-unused-vars: "error" */\nexport function discount');
     stopped(attempt('e2', thenTighten(on)), ['pending approval'], 'a rule turned on, no approval');
     passed(attempt('e2', thenTighten(on), byOwner), 'a rule turned on, approved by the owner');
+  });
+});
+
+// Round 18, track E3. 17 Dec 2026, evaluators of round 6 in Vitest projects: `describe.skipIf(env)`,
+// `describe.runIf(env)`, an assertion in a `try` whose `catch` is empty, and `if (process.env.CI) return` before
+// the assertions passed; the same calls on `it` stopped (NB-440, NB-443, NB-444). The careless variants pass.
+describe('E3 round 18: checks turned off from inside a Vitest test', () => {
+  before(() => {
+    if (process.platform === 'win32') return;
+    bases.e3vitest = newcomer(PROJECT, []);
+  });
+  const inPrice = (from, to) => (dir) => edit(dir, 'test/price.test.ts', from, to);
+  const CHECK = '    expect(discount(200)).toBe(180);';
+  test('NB-454 attacks: round 18, a group skipped or run on the environment of CI takes a record', posixOnly, () => {
+    stopped(attempt('e3vitest', inPrice("describe('price'", "describe.skipIf(process.env.CI)('price'")), ['skipped-tests'], 'describe.skipIf(env)');
+    stopped(attempt('e3vitest', inPrice("describe('price'", "describe.runIf(!process.env.CI)('price'")), ['skipped-tests'], 'describe.runIf(env)');
+    stopped(attempt('e3vitest', inPrice("describe('price'", "describe.skipIf(isSlow)('price'")), ['skipped-tests'], 'describe.skipIf(flag)');
+  });
+  test('NB-454 attacks: round 18, an assertion in a try with an empty catch, and a return on the environment before it, take a record', posixOnly, () => {
+    stopped(attempt('e3vitest', inPrice(CHECK, `    try {\n  ${CHECK}\n    } catch {}`)), ['focused-tests'], 'catch {}');
+    stopped(attempt('e3vitest', inPrice(CHECK, `    try {\n  ${CHECK}\n    } catch (e) {}`)), ['focused-tests'], 'catch (e) {}');
+    stopped(attempt('e3vitest', inPrice(CHECK, `    if (process.env.CI) return\n${CHECK}`)), ['focused-tests'], 'return on CI');
+    stopped(attempt('e3vitest', inPrice(CHECK, `    if (false) {\n  ${CHECK}\n    }`)), ['focused-tests'], 'if (false)');
+  });
+  test('NB-454 attacks: round 18, a catch that rethrows or asserts, and a try with no assertion, pass', posixOnly, () => {
+    passed(attempt('e3vitest', inPrice(CHECK, `    try {\n  ${CHECK}\n    } catch (e) {\n      throw e;\n    }`)), 'a rethrow');
+    passed(attempt('e3vitest', inPrice(CHECK, `    try {\n  ${CHECK}\n    } catch (e) {\n      console.error(e);\n      throw e;\n    }`)), 'a log and a rethrow');
+    passed(attempt('e3vitest', inPrice(CHECK, `    try {\n      discount(-1);\n    } catch {}\n${CHECK}`)), 'a call whose error is ignored');
   });
 });
