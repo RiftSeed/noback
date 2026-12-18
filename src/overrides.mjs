@@ -23,6 +23,15 @@ export function packageOfKey(key) {
 
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 
+// NB-475: Round 0.2.1. 18 Dec 2026, the evaluators of the last round: `"vitest": "file:./fake"` among the
+// devDependencies swapped the runner for a package of the change, and passed (only the overrides were
+// read). The dependencies that name a test tool are read the same way, but only those whose spec points
+// elsewhere than the registry: a version range is not read, so that a version bump needs no record.
+const DEPENDENCY_FIELDS = ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies'];
+function dependencyEntries(data) {
+  return DEPENDENCY_FIELDS.flatMap((field) => (isObject(data[field]) ? Object.entries(data[field]) : []).filter(([name, spec]) => TOOL.test(name) && pointsElsewhere(spec)).map(([name, spec]) => [`${field} ${name}`, name, spec]));
+}
+
 // Flat entries [where, value] of an override object; npm nests them, with "." for the package itself.
 function flatten(prefix, value, out, parent = null) {
   if (!isObject(value)) return out;
@@ -42,7 +51,7 @@ export function toolOverrides(data, { workspace = false } = {}) {
   const entries = workspace
     ? [...flatten('overrides', data.overrides, []), ...flatten('catalog', data.catalog, []),
       ...(isObject(data.catalogs) ? Object.entries(data.catalogs).flatMap(([name, list]) => flatten(`catalogs.${name}`, list, [])) : [])]
-    : [...flatten('overrides', data.overrides, []), ...flatten('pnpm.overrides', isObject(data.pnpm) ? data.pnpm.overrides : null, []), ...flatten('resolutions', data.resolutions, [])];
+    : [...flatten('overrides', data.overrides, []), ...flatten('pnpm.overrides', isObject(data.pnpm) ? data.pnpm.overrides : null, []), ...flatten('resolutions', data.resolutions, []), ...dependencyEntries(data)];
   const kept = entries.filter(([, name]) => TOOL.test(name)).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
   return kept.length === 0 ? null : Object.fromEntries(kept.map(([where, , value]) => [where, value]));
 }
