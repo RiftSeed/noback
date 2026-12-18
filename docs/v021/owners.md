@@ -24,5 +24,5 @@ Requirements for SPEC.md, and the ways for ATTACKS.md. 18 Dec 2026, the evaluato
 
 ## Left open
 
-- A narrow marker removed in one file and a bare one added in another, at the same totals, is read as a move of a line and is not a rise (NB-488 reads one file at a time).
+- A narrow marker removed in one file and a bare one added in another, at the same totals, is not read by NB-488, which compares one file at a time.
 - Ownership is read from the paths `init` names. A repository that gives its rules other owners by its own paths is not read for them.
