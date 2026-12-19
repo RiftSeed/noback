@@ -2,7 +2,7 @@
 
 The date of a release is the date of its tag.
 
-## 0.2.1, 18 Dec 2026
+## 0.2.1, 19 Dec 2026
 
 The first published release: 0.2.0 was prepared and not published, and 0.2.1 holds everything listed under it. It closes the ways around Noback that six evaluators found in 0.2.0 (ATTACKS.md).
 
@@ -14,7 +14,7 @@ The first published release: 0.2.0 was prepared and not published, and 0.2.1 hol
 - The starter counts `# ruff: disable`, `# ruff: ignore` and `# ruff: file-ignore`; the formatter switches are left out, with the reason (NB-490, NB-491).
 - A CODEOWNERS that leaves a path of the rules with no owner the base gave it, and a `.gitattributes` that drops the merge rule of the lock, are loosenings a record covers (NB-492 to NB-495).
 - Before the release a reviewer who had not written the fixes attacked them, and narrower forms are closed too: the merge attribute of the lock is read as git reads it, with the last line winning, and only `-merge` or `merge=binary` keep it safe (NB-496 to NB-499); records are probed by their real names and a CODEOWNERS over 3 MB gives no owner (NB-500, NB-501); workspace calls are followed in every spelling of npm, yarn, pnpm and bun, and after `cd` (NB-504 to NB-506); a status named like the check through any action, escaped JSON or a constant is a loosening, and a step merely named like it is not (NB-507 to NB-510); the starter counts `t.todo()`, a renamed test context, retries over several lines or in an options object and Go skips through any handle (NB-512 to NB-515); `# noqa : code` is bare (NB-516); a trailing pylint disable is narrow (NB-517); `patch:` points a test tool elsewhere (NB-518).
-- The replay of 0.2.1 on the same 38 repositories found three false alarms of those fixes, now closed: `zap.Skip()` and a Go skip named in a comment (NB-519), a rise tighten took in that the approval could not settle (NB-520), and `${retry}` in the name of a test read as its options (NB-521).
+- The replay of 0.2.1 on the same 38 repositories found three false alarms of those fixes, now closed: `zap.Skip()` and a Go skip named in a comment (NB-519), a rise tighten took in that the approval could not settle (NB-520), and `${retry}` in the name of a test read as its options (NB-521). Replayed after those fixes against 0.2.0 on the same 2,960 commits of 37 repositories: no needless stop more; 7 stops and 5 records more, all real steps back (new `ruff:ignore` suppressions, a `type: ignore` widened to bare, tests skipped or removed).
 
 ## 0.2.0, prepared 18 Dec 2026, not published
 
