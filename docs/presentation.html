@@ -434,7 +434,7 @@ code.r{color:var(--corallo)}
         <li><span><b><span lang="en">Bound to the exact values.</span><span lang="it">Legata ai valori esatti.</span></b> <span lang="en">It cannot be reused for anything else.</span><span lang="it">Non si riusa per altro.</span></span></li>
         <li><span><b><span lang="en">With an end date, if needed.</span><span lang="it">Con una scadenza, se serve.</span></b> <span lang="en">After it, the whole value is due back.</span><span lang="it">Dopo la data il valore intero va restituito.</span></span></li>
       </ul>
-      <p class="nota" style="margin-top:2cqw"><code>npx noback deviate suppressions --why "..." <span style="white-space:nowrap">--until 2027-03-01</span></code><br><span lang="en">(in the tool, a record is a <i>deviation</i>)</span><span lang="it">(nello strumento la deroga si chiama <i>deviation</i>)</span><br><span lang="en">The name is the git identity; only a signature verifies it (slide 9).</span><span lang="it">Il nome è quello dell'identità git; lo verifica solo la firma (slide 9).</span></p>
+      <p class="nota" style="margin-top:2cqw"><code>npx @riftseed/noback deviate suppressions --why "..." <span style="white-space:nowrap">--until 2027-03-01</span></code><br><span lang="en">(in the tool, a record is a <i>deviation</i>)</span><span lang="it">(nello strumento la deroga si chiama <i>deviation</i>)</span><br><span lang="en">The name is the git identity; only a signature verifies it (slide 9).</span><span lang="it">Il nome è quello dell'identità git; lo verifica solo la firma (slide 9).</span></p>
     </div>
   </div>
 </div><div class="brand" data-mark>Noback</div><div class="num">08</div></div></section>
@@ -495,7 +495,7 @@ code.r{color:var(--corallo)}
     <div class="colonna si"><h3><span lang="en">What it takes</span><span lang="it">Cosa serve</span></h3>
       <ul class="list">
         <li><span lang="en">Node 22 or later and git</span><span lang="it">Node 22 o successivo e git</span></li>
-        <li><span><code>npx noback init</code>: <span lang="en">measures the project as it is and writes two files with three starter measures</span><span lang="it">misura il progetto com'è e scrive due file con tre misure di partenza</span></span></li>
+        <li><span><code>npx @riftseed/noback init</code>: <span lang="en">measures the project as it is and writes two files with three starter measures</span><span lang="it">misura il progetto com'è e scrive due file con tre misure di partenza</span></span></li>
         <li><span lang="en">One step in the GitHub workflow, which runs it on every pull request</span><span lang="it">Un passo nel flusso di GitHub, che lo esegue su ogni pull request</span></li>
       </ul></div>
     <div class="colonna no"><h3><span lang="en">What it does not take</span><span lang="it">Cosa non serve</span></h3>
@@ -514,7 +514,7 @@ code.r{color:var(--corallo)}
   <h2><span lang="en">For engineers: one command, three outcomes, and exactly what moved and where</span><span lang="it">Per gli ingegneri: un comando, tre esiti, e il punto esatto di ciò che si è mosso</span></h2>
   <div class="cols w2 top">
     <figure style="margin:0">
-<pre>$ npx noback check --base main
+<pre>$ npx @riftseed/noback check --base main
 noback: 2 of 3 ratchets slipped
 
 <span class="r">✖ suppressions</span>
@@ -589,7 +589,7 @@ noback: 2 of 3 ratchets slipped
   <h2><span lang="en">A low-cost first step: replay the project's own history, then hold three starter measures</span><span lang="it">Un primo passo a basso costo: ripercorrere la storia del progetto, poi tenere tre misure</span></h2>
   <div class="tappe">
     <div><i>1</i><h3><span lang="en">Replay</span><span lang="it">Ripercorrere</span></h3><p><span lang="en">The replay script in the Noback repository runs over the project's recent history, without running its code, and shows which changes would have stopped.</span><span lang="it">Lo script della prova, nel repository di Noback, gira sulla storia recente del progetto senza eseguirne il codice e mostra quali modifiche si sarebbero fermate.</span></p></div>
-    <div><i>2</i><h3><span lang="en">Start</span><span lang="it">Avviare</span></h3><p><span lang="en"><code>npx noback init</code>, the two files in the project, the step in the checks, the default level.</span><span lang="it"><code>npx noback init</code>, i due file nel progetto, il passo nei controlli, il livello predefinito.</span></p></div>
+    <div><i>2</i><h3><span lang="en">Start</span><span lang="it">Avviare</span></h3><p><span lang="en"><code>npx @riftseed/noback init</code>, the two files in the project, the step in the checks, the default level.</span><span lang="it"><code>npx @riftseed/noback init</code>, i due file nel progetto, il passo nei controlli, il livello predefinito.</span></p></div>
     <div><i>3</i><h3><span lang="en">Decide</span><span lang="it">Decidere</span></h3><p><span lang="en">The team chooses the approval level: review or signed if every step back must go through a person.</span><span lang="it">Il team sceglie il livello di approvazione: revisione o firma se ogni passo indietro deve passare da una persona.</span></p></div>
   </div>
   <div class="striscia"><b><span lang="en">Decisions for the team</span><span lang="it">Decisioni per il team</span></b><span><span lang="en">Which measures to hold beyond the three starters. Who may accept a step back.</span><span lang="it">Quali misure tenere oltre alle tre di partenza. Chi può accettare un passo indietro.</span></span></div>

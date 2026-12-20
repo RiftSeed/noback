@@ -25,10 +25,10 @@ const lines = (...items) => `${items.join('\n')}\n`;
 const lockText = (ratchets) => stringify(lockOf(ratchets));
 const perFile = () => matchRatchet('TODO', ['src/**'], { type: 'counts' });
 
-// One command of the README, as a reader types it. `npx noback` is this copy of the tool.
+// One command of the README, as a reader types it. `npx @riftseed/noback` is this copy of the tool.
 function run(dir, line) {
   const words = line.split(' ');
-  if (words[0] === 'npx' && words[1] === 'noback') return cli(dir, words.slice(2));
+  if (words[0] === 'npx' && words[1] === '@riftseed/noback') return cli(dir, words.slice(2));
   assert.equal(words[0], 'git', `a command of the recipe: ${line}`);
   const result = spawnSync('git', words.slice(1), { cwd: dir, encoding: 'utf8', env: { ...process.env, GIT_EDITOR: 'true' } });
   return { status: result.status, stdout: result.stdout, stderr: result.stderr };
@@ -116,11 +116,11 @@ function followRecipe(dir, expected, base) {
 test('NB-58 recipe: the README says what to do after a clean merge and after a conflict, in three commands or fewer', () => {
   const { section, merge, clean, conflict } = blocks();
   assert.deepEqual(merge, ['git merge origin/main']);
-  assert.deepEqual(clean, ['npx noback check --base origin/main --tight']);
-  assert.deepEqual(conflict, ['npx noback merge-lock --resolve', 'git commit --no-edit']);
+  assert.deepEqual(clean, ['npx @riftseed/noback check --base origin/main --tight']);
+  assert.deepEqual(conflict, ['npx @riftseed/noback merge-lock --resolve', 'git commit --no-edit']);
   assert.ok(conflict.length <= 3);
   assert.match(section, /noback\.lock\.json merge=binary/);
-  assert.match(section, /git config merge\.noback\.driver "npx noback merge-lock %O %A %B"/);
+  assert.match(section, /git config merge\.noback\.driver "npx @riftseed\/noback merge-lock %O %A %B"/);
   assert.match(section, /merge queue/);
   assert.match(section, /ssh-keygen -Y sign/);
 });

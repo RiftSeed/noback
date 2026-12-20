@@ -48,4 +48,4 @@ noback check --base origin/main
 
 Run it on merge requests. On the main branch itself, give as base the commit the branch pointed to before the push, which most CI systems expose: `origin/main` is by then the commit under check, and a change may not judge itself.
 
-Do not run the copy in the project's `node_modules` in CI: the change installs it, from files the change can edit. A global install does not read the project's `.npmrc`. `npx noback` and a dev dependency (`npm install --save-dev noback`) are for your own machine.
+Do not run the copy in the project's `node_modules` in CI: the change installs it, from files the change can edit. A global install does not read the project's `.npmrc`. `npx @riftseed/noback` and a dev dependency (`npm install --save-dev noback`) are for your own machine.

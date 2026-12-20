@@ -1,6 +1,6 @@
 # Tests by name
 
-The starter ratchet `tests` counts test declarations, so it sees a test that goes away, not which one. `npx noback init --tests-by-name` holds the tests by name as well, through your test runner.
+The starter ratchet `tests` counts test declarations, so it sees a test that goes away, not which one. `npx @riftseed/noback init --tests-by-name` holds the tests by name as well, through your test runner.
 
 `init` finds the runner (Vitest, Jest, pytest, Go, Cargo) and adds a ratchet such as `tests-vitest`: a `set` whose `format` tells Noback how to read the runner's own listing, so the parser is part of the tool and a change cannot rewrite it.
 
@@ -34,4 +34,4 @@ With the flag, `init --github` writes a workflow of two jobs (NB-216). The job `
 
 A test moved to another file, retitled, or turned into a table passes with a note that names the old id and the new one, when its body reads the same at the base and in the change (NB-222): comments, the space outside strings, the kind of quote and the title do not count, the indent of Python counts relative to the `def`. A row of a table covers a test that went when its name spells the old one: a `t.Run` row of `TestA` for `TestA_B`, a parametrized id, an `it.each` title (NB-224). The new id must be in the listing of the change. A test whose body changed with its name is one removed and one added: it needs a record. Cargo names no file, so its tests are never paired. A name built from a memory address (`0x7f...`), which changes from run to run, is an error. The count `tests` stays beside it: it runs no code, so a change that makes the runner list fewer files is still seen.
 
-To add it later, add the ratchet to `noback.json` and run `npx noback tighten`: a new ratchet only adds protection, so it needs no record.
+To add it later, add the ratchet to `noback.json` and run `npx @riftseed/noback tighten`: a new ratchet only adds protection, so it needs no record.

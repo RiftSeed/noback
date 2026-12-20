@@ -23,7 +23,7 @@ The merge button runs no merge driver of your own, and whether it honours `merge
 The driver of the README lets git settle the merges where the two branches moved different ratchets. In a clone, it is two commands:
 
 ```
-git config merge.noback.driver "npx noback merge-lock %O %A %B"
+git config merge.noback.driver "npx @riftseed/noback merge-lock %O %A %B"
 echo "noback.lock.json merge=noback" >> .git/info/attributes
 ```
 

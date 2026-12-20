@@ -19,7 +19,7 @@ On GitHub, from a clone of your repository:
 1. Write the files, naming who may approve a step back (one `--approver` per person):
 
    ```
-   npx noback init --approver your-login --github
+   npx @riftseed/noback init --approver your-login --github
    ```
 
    `init` measures the repository as it is today and writes `noback.json` with the starter ratchets and, under `judge`, the configurations of your linter, type checker, test runner and coverage, the scripts that run the tests and the workflow that runs Noback; `noback.lock.json` with the values of the ratchets, `.noback/approvers`, `.github/CODEOWNERS` (the records, the rules, the judged files and `.github/`, not the lock), a `.gitattributes` line that makes two changes of the lock meet in a conflict (see "Two branches that both moved the lock") and the workflow `.github/workflows/noback.yml`. It overwrites nothing: when a CODEOWNERS or `.gitattributes` file exists, it prints the lines that file misses. Add `--tests-by-name` when the project has a test runner, pytest above all: the workflow then works as generated, installing and listing the tests in a job of its own, and a test moved out of what the runner includes stops the change.
@@ -33,14 +33,14 @@ From then on a change that silences a warning, deletes a test or an assertion, o
 - `init` measures the repository as it is today and takes that as the baseline: the suppressions and skipped tests already there go into the lock, the configurations are judged from what they say today, and that old debt blocks nothing.
 - Commit the files it writes: `noback.json`, `noback.lock.json`, `.noback/approvers` and `.github/CODEOWNERS` (with `--github`, also `.gitattributes` and the workflow).
 - From then on only a step back stops a change: a suppression added, a test or an assertion removed, a judged configuration loosened.
-- When some debt is paid back, `npx noback tighten` locks the improvement, so that it cannot be spent again later.
+- When some debt is paid back, `npx @riftseed/noback tighten` locks the improvement, so that it cannot be spent again later.
 
 ## Sixty seconds
 
 To try it on your own machine first:
 
 ```
-npx noback init --record
+npx @riftseed/noback init --record
 ```
 
 `--record` writes only the two files of the rules, in mode `record` (see below), and tells you what it found:
@@ -69,7 +69,7 @@ next: commit both files, then run "noback check --base <your main branch>" on ev
 Commit the two files. From that moment a change that silences one more warning and deletes a test is stopped, within the [limits below](#what-noback-cannot-guarantee), and the check says where:
 
 ```
-$ npx noback check --base main
+$ npx @riftseed/noback check --base main
 noback: 3 of 5 ratchets slipped
 
 ✖ assertions
@@ -104,15 +104,15 @@ Once the check is required, an ordinary day looks like this.
 
 **A developer or an agent, on a change.**
 
-1. Work as usual, and before pushing run the check against the main branch: `npx noback check --base origin/main --tight`.
-2. When it says the lock does not state what is measured, run `npx noback tighten` and commit `noback.lock.json` with the change. A tighter lock needs no review of its own.
+1. Work as usual, and before pushing run the check against the main branch: `npx @riftseed/noback check --base origin/main --tight`.
+2. When it says the lock does not state what is measured, run `npx @riftseed/noback tighten` and commit `noback.lock.json` with the change. A tighter lock needs no review of its own.
 3. When something went back (a test deleted, an assertion removed, a suppression added, a configuration loosened), the output names the file and the count. Undo it.
-4. When the step back is wanted, a feature removed with its tests or a suppression for a vendor bug, write the record and commit it with the change: `npx noback deviate <ratchet> --why "..."`, with `--until YYYY-MM-DD` when it is a debt. In mode `review` it counts once an approver approves the pull request.
-5. A suppression that names its rule or code on its own line (`# type: ignore[attr-defined]`, `// eslint-disable-next-line no-console`) needs no record in mode `review`: `npx noback tighten` takes it into the lock, and the approval of the pull request settles it, as it settles a new file the change says is generated, a copy, or a raised checker. Once it is committed, the check prints the command with the base, `npx noback tighten --base origin/main`, which reads it against where the branch left the main branch.
+4. When the step back is wanted, a feature removed with its tests or a suppression for a vendor bug, write the record and commit it with the change: `npx @riftseed/noback deviate <ratchet> --why "..."`, with `--until YYYY-MM-DD` when it is a debt. In mode `review` it counts once an approver approves the pull request.
+5. A suppression that names its rule or code on its own line (`# type: ignore[attr-defined]`, `// eslint-disable-next-line no-console`) needs no record in mode `review`: `npx @riftseed/noback tighten` takes it into the lock, and the approval of the pull request settles it, as it settles a new file the change says is generated, a copy, or a raised checker. Once it is committed, the check prints the command with the base, `npx @riftseed/noback tighten --base origin/main`, which reads it against where the branch left the main branch.
 
 An agent stops at step 4 and asks the person: the output says so, and the guard in [docs/agents.md](docs/agents.md) refuses the command. At step 5 the check waits for the same person's approval.
 
-**After bringing the main branch in.** When `noback.lock.json` conflicts, `npx noback merge-lock --resolve`, then `git commit --no-edit` (see "Two branches that both moved the lock").
+**After bringing the main branch in.** When `noback.lock.json` conflicts, `npx @riftseed/noback merge-lock --resolve`, then `git commit --no-edit` (see "Two branches that both moved the lock").
 
 **The reviewer.**
 
@@ -124,7 +124,7 @@ An agent stops at step 4 and asks the person: the output says so, and the guard 
 - Another workflow is judged by its test steps: a step that runs the tests, a type check or a lint, removed, made to pass whatever happens (`|| true`), allowed to fail or put under a changed `if:`, is a loosening that names the step. Any other edit of a workflow passes with a warning on that file, for you as its code owner: a cache step, an action bumped, a release job.
 - The CODEOWNERS line `init` writes for `/package.json` sends every dependency bump to you as well, since CODEOWNERS cannot name a section of a file. Noback judges the test scripts either way; the line is there for the dependencies it does not judge, such as the test runner swapped for a stub. `init --no-package-json-owner` leaves it out.
 
-**Now and then.** A record whose end date passed is named by the check, with the command that pays it back and the one that renews it. After a cleanup, `npx noback tighten` locks the improvement, so that it cannot be spent later.
+**Now and then.** A record whose end date passed is named by the check, with the command that pays it back and the one that renews it. After a cleanup, `npx @riftseed/noback tighten` locks the improvement, so that it cannot be spent later.
 
 ## Who can take a step back
 
@@ -183,7 +183,7 @@ Each line is the e-mail address of a person, the namespace, and that person's pu
 A step back is then accepted with a key:
 
 ```
-npx noback deviate suppressions --why "The type of the price list is fixed in the next change" --sign --key ~/.ssh/id_ed25519
+npx @riftseed/noback deviate suppressions --why "The type of the price list is fixed in the next change" --sign --key ~/.ssh/id_ed25519
 ```
 
 The email in the signers file is the one of your git identity. Keep the key behind a passphrase or on a hardware token, and no agent can sign. Adding a key to the list later is itself a step back, which only a key already listed can accept. The change that turns `signed` on brings the first list with it: the check shows that change and does not stop it, so read whose keys it lists.
@@ -216,7 +216,7 @@ In mode `review` an approval does not count from the author of the pull request,
 
 List your public key in `.noback/allowed_signers` (see "Signed" above), and keep the private key behind a passphrase the agent does not know, or on a hardware key that asks for a touch. The agent can write a record; only you can sign it, with `noback deviate ... --sign --key <your key>`. Choose this before the first commit of `noback.json`, which nothing judges yet: once the base is in mode `review`, the move to `signed` is a step back of the judge, which only an approver who did not write the change can approve.
 
-`npx noback init --signed --key ~/.ssh/id_ed25519.pub` sets this up in one step: it writes mode `signed`, lists that public key with your git e-mail in `.noback/allowed_signers`, and prints the `ssh-keygen -Y sign` line. Run on a `noback.json` that is not committed yet, or that is in mode `record`, it moves that file to mode `signed`; on one committed in mode `review` it writes nothing and prints the change and the record that would accept it.
+`npx @riftseed/noback init --signed --key ~/.ssh/id_ed25519.pub` sets this up in one step: it writes mode `signed`, lists that public key with your git e-mail in `.noback/allowed_signers`, and prints the `ssh-keygen -Y sign` line. Run on a `noback.json` that is not committed yet, or that is in mode `record`, it moves that file to mode `signed`; on one committed in mode `review` it writes nothing and prints the change and the record that would accept it.
 
 A passphrase protects the key file, not a key loaded in ssh-agent: once loaded, any process of your user can sign with it, an agent included, and the macOS keychain loads keys by default. Keep the key out of the agent, add it with `ssh-add -c` so that each use asks you, or use a hardware key that asks for a touch (`ssh-keygen -t ed25519-sk -O verify-required`). `noback deviate --sign` warns when ssh-agent holds the key; it cannot tell whether the agent asks before each use.
 
@@ -314,7 +314,7 @@ Lock it at what it measures today, and commit:
 
 ```
 git add scripts/measure/dependencies.mjs noback.json
-npx noback tighten
+npx @riftseed/noback tighten
 git add noback.lock.json
 git commit -m "Hold the list of dependencies"
 ```
@@ -345,7 +345,7 @@ A text search also stops what only looks the same: a test file deleted with its 
 `tests` counts test declarations, so it sees a test that goes away, not which one. To hold the tests by name as well, through your test runner (recommended with pytest, where it lists with `-o addopts=""` so that the project's `-k`, `-m` or `-q` do not change the list, and stops a test file moved out of `testpaths`):
 
 ```
-npx noback init --tests-by-name
+npx @riftseed/noback init --tests-by-name
 ```
 
 `init` finds the runner (Vitest, Jest, pytest, Go or Cargo) and adds a ratchet such as `tests-vitest`, a `set` read by the tool's own parser of the runner's listing. Without the flag it only names the runner, because this measure runs code of the change (see the limits below); with it, the workflow of `--github` installs the dependencies and lists the tests in a job of its own, `tests-listed`, and the check reads that listing without running code of the change. In a monorepo it also finds the runners of the workspace members (pnpm-workspace.yaml, the workspaces of package.json) and the folders of nested go.mod files, and lists each folder in turn. With names, a test moved, retitled or turned into a table with the same body passes with a note that names both ids; a test whose body changed with its name is one removed and one added, and needs a record. The commands and formats of each runner: [docs/tests-by-name.md](docs/tests-by-name.md).
@@ -380,7 +380,7 @@ The base must be an ancestor of the change: a branch that is behind its base is 
 Safety-critical standards call an accepted exception a *deviation*: allowed, as long as someone answers for it.
 
 ```
-npx noback deviate suppressions --why "The type of the price list is fixed in the next change" --until 2027-03-01
+npx @riftseed/noback deviate suppressions --why "The type of the price list is fixed in the next change" --until 2027-03-01
 ```
 
 This writes a record (who, when, from, to, why) next to the code and moves the lock. Commit both with the change.
@@ -418,13 +418,13 @@ git merge origin/main
 When git merged `noback.lock.json` without a conflict, there is nothing to do but the check:
 
 ```sh clean
-npx noback check --base origin/main --tight
+npx @riftseed/noback check --base origin/main --tight
 ```
 
 When `noback.lock.json` conflicts, Noback settles it, and the merge is committed:
 
 ```sh conflict
-npx noback merge-lock --resolve
+npx @riftseed/noback merge-lock --resolve
 git commit --no-edit
 ```
 
@@ -436,7 +436,7 @@ git commit --no-edit
 noback.lock.json merge=binary
 ```
 
-Whether GitHub's merge button honours it is not confirmed yet: a merge queue, or the branch rule that asks for branches to be up to date, keeps the base branch green. For one clone, a merge driver settles the merges where the two branches moved different ratchets: `git config merge.noback.driver "npx noback merge-lock %O %A %B"`, with the line `noback.lock.json merge=noback` in `.git/info/attributes`. What each step does, and why: [docs/merging.md](docs/merging.md).
+Whether GitHub's merge button honours it is not confirmed yet: a merge queue, or the branch rule that asks for branches to be up to date, keeps the base branch green. For one clone, a merge driver settles the merges where the two branches moved different ratchets: `git config merge.noback.driver "npx @riftseed/noback merge-lock %O %A %B"`, with the line `noback.lock.json merge=noback` in `.git/info/attributes`. What each step does, and why: [docs/merging.md](docs/merging.md).
 
 ## Evidence
 

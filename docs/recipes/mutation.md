@@ -7,7 +7,7 @@ Mutating a whole project on every change takes too long, so this recipe mutates 
 1. Copy [mutation.mjs](mutation.mjs) to `scripts/noback/mutation.mjs`.
 2. Add the block for your tool to `noback.json`: the ratchet, and the configuration of the tool and the script under `judge`, so that a change cannot weaken either without a record.
 3. Ignore what the tools write: `reports/`, `.stryker-tmp/` and `mutants/` in `.gitignore`.
-4. Run `npx noback tighten` once. With no lock entry yet, the script mutates every source file, so a file touched later is held to what it had, not to zero.
+4. Run `npx @riftseed/noback tighten` once. With no lock entry yet, the script mutates every source file, so a file touched later is held to what it had, not to zero.
 
 ## JavaScript and TypeScript: Stryker
 
