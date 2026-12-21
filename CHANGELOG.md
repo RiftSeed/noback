@@ -2,6 +2,10 @@
 
 The date of a release is the date of its tag.
 
+## Unreleased
+
+- A `try` block that ends in `finally` no longer takes the empty `catch` of a later, unrelated `try` as its own: the search for the handler stops at `finally` and at the next `try {` (NB-522). Found by a replay on a repository of the author, where a test with `try { expect(...) } finally { ... }` counted in `focused-tests`.
+
 ## 0.2.1, 19 Dec 2026
 
 The first published release: 0.2.0 was prepared and not published, and 0.2.1 holds everything listed under it. It closes the ways around Noback that six evaluators found in 0.2.0 (ATTACKS.md).

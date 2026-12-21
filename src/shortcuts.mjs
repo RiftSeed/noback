@@ -92,7 +92,9 @@ const ON_OTHER = [
 // block is empty (or a comment); a `try:` block holding an assert whose `except Exception` only passes on; and
 // `with suppress(Exception):` over an assert.
 const EMPTY_CATCH = `\\}[ \\t]*catch\\b[ \\t]*(?:\\([^)\\n]{0,80}\\))?[ \\t]*\\{(?:\\s|//[^\\n]{0,${COMMENT_REACH}}\\n|/\\*(?:(?!\\*/)[^]){0,400}\\*/)*\\}`;
-const UNTIL_CATCH = '(?:(?!\\}[ \\t]*catch\\b)[^]){0,4000}?';
+// NB-522: the search stops at this block's own handler: a `catch`, a `finally` (a try that ends in `finally` has
+// no catch of its own) or the opening of another `try`, whose empty catch is not this block's.
+const UNTIL_CATCH = '(?:(?!\\}[ \\t]*(?:catch|finally)\\b|\\btry[ \\t]*\\{)[^]){0,4000}?';
 const SWALLOWS = [
   `\\btry[ \\t]*\\{(?=${UNTIL_CATCH}${ASSERTED})(?=${UNTIL_CATCH}${EMPTY_CATCH})`,
   `^(?<swt>[ \\t]*)try[ \\t]*:${LINE_END}${ASSERTED_IN('swt')}(?=(?:${BLOCK_LINE('swt')}){1,${REACH_LINES}}?\\k<swt>except\\b[ \\t]*\\(?[ \\t]*(?:[\\w.]+[ \\t]*,[ \\t]*)*Exception\\b[^\\n:]{0,200}:[ \\t]*(?:${SWALLOWED}|${TRAILING_COMMENT}\\r?\\n[ \\t]+${SWALLOWED}))`,

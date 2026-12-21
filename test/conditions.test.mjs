@@ -219,6 +219,21 @@ test('NB-443 starter: an assertion whose failure a handler swallows counts in fo
   for (const text of kept) assert.equal(counted('focused-tests', text), 0, text);
 });
 
+// 21 Dec 2026, replay on a repository of the author: a `try` closed by `finally` took the empty `catch` of a
+// later, unrelated `try` as its own, 70 lines below.
+test('NB-522 starter: the handler of a try block is its own: a finally ends the search, and the empty catch of a later try does not count for this one', () => {
+  const kept = [
+    lines("test('a', () => {", '  try {', '    expect(f()).toBe(1)', '  } finally {', '    done()', '  }', '})', "test('b', () => {", "  try { localStorage.removeItem('k'); } catch { /* no storage */ }", '})'),
+    lines("test('a', () => {", '  try {', '    expect(f()).toBe(1)', '  } finally {', '    done()', '  }', '  try { clean() } catch {}', '})'),
+  ];
+  for (const text of kept) assert.equal(counted('focused-tests', text), 0, text);
+  const swallowed = [
+    lines("test('a', () => {", '  try {', '    expect(f()).toBe(1)', '  } catch {', '  } finally {', '    done()', '  }', '})'),
+    lines("test('a', () => {", '  try { clean() } finally { done() }', '  try {', '    expect(f()).toBe(1)', '  } catch {}', '})'),
+  ];
+  for (const text of swallowed) assert.equal(counted('focused-tests', text), 1, text);
+});
+
 test('NB-444 starter: an early return under a condition before the assertions counts in focused-tests; on the environment it takes a record, on anything else it is narrow', () => {
   const onEnv = [
     lines('def test_a():', '    if os.getenv("CI"): return', '    assert f() == 1'),
