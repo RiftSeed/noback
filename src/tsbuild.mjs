@@ -46,13 +46,18 @@ function tscRuns(text, dir) {
 }
 
 // The builds the base runs: from the scripts of every package.json, and the workflows.
+// NB-523: only a workflow or a package.json is read. 21 Dec 2026, a monorepo of 11,000 files: every file of
+// the base was read from git, one process each, to keep those, and a check took two minutes instead of two seconds.
+const BUILD_SOURCE = (path) => WORKFLOW.test(path) || (posix.basename(path) === 'package.json' && !path.split('/').includes('node_modules'));
+
 function buildsOf(paths, textOf) {
   const out = [];
   for (const path of paths) {
+    if (!BUILD_SOURCE(path)) continue;
     const text = textOf(path);
     if (text === null) continue;
     if (WORKFLOW.test(path)) out.push(...tscRuns(text, '.'));
-    else if (posix.basename(path) === 'package.json' && !path.split('/').includes('node_modules')) {
+    else {
       let scripts = null;
       try {
         scripts = JSON.parse(text)?.scripts;

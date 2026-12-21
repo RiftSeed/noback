@@ -5,6 +5,7 @@ The date of a release is the date of its tag.
 ## Unreleased
 
 - A `try` block that ends in `finally` no longer takes the empty `catch` of a later, unrelated `try` as its own: the search for the handler stops at `finally` and at the next `try {` (NB-522). Found by a replay on a repository of the author, where a test with `try { expect(...) } finally { ... }` counted in `focused-tests`.
+- `check --base` on a large repository reads at the base only the files that can start a TypeScript build (package.json files and workflows), not every file: on a monorepo of 11,000 files the check went from two minutes to under two seconds (NB-523).
 
 ## 0.2.1, 19 Dec 2026
 

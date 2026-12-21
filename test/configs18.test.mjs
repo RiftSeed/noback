@@ -482,6 +482,15 @@ test('NB-420 build: a TypeScript package the change adds outside the references 
   assert.equal(leftOut(project, { ...project, ...PACKAGE }).length, 1, 'tsc -p on a solution file');
 });
 
+// 21 Dec 2026: every file of the base was read to find the builds, one git process each (NB-523).
+test('NB-523 build: at the base only the package.json files, the workflows and the configurations of the build are read', () => {
+  const read = [];
+  const base = { paths: () => Object.keys(MONO).sort(), text: (path) => { read.push(path); return MONO[path] ?? null; } };
+  leftOutOfBuild(base, side({ ...MONO, ...PACKAGE }));
+  assert.deepEqual(read.filter((path) => !/(?:^|\/)(?:package\.json|tsconfig[^/]*\.json)$/.test(path)), []);
+  assert.ok(read.includes('package.json'));
+});
+
 test('NB-420 build: a package added to the references, a new file inside a project, a test its project excludes, and a folder the base build left out already are not named', () => {
   const referenced = { ...MONO, ...PACKAGE, ...COPIED, 'tsconfig.json': MONO['tsconfig.json'].replace('{ "path": "packages/api" }', '{ "path": "packages/api" }, { "path": "packages/billing" }') };
   const scripts = { ...MONO, 'scripts/release.ts': 'export {};\n' };
