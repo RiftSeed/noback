@@ -93,10 +93,14 @@ const ON_OTHER = [
 // `with suppress(Exception):` over an assert.
 const EMPTY_CATCH = `\\}[ \\t]*catch\\b[ \\t]*(?:\\([^)\\n]{0,80}\\))?[ \\t]*\\{(?:\\s|//[^\\n]{0,${COMMENT_REACH}}\\n|/\\*(?:(?!\\*/)[^]){0,400}\\*/)*\\}`;
 // NB-522: the search stops at this block's own handler: a `catch`, a `finally` (a try that ends in `finally` has
-// no catch of its own) or the opening of another `try`, whose empty catch is not this block's.
-const UNTIL_CATCH = '(?:(?!\\}[ \\t]*(?:catch|finally)\\b|\\btry[ \\t]*\\{)[^]){0,4000}?';
+// no catch of its own) or the opening of another `try`, whose empty catch is not this block's. A `try` that ends in
+// `finally` inside the block is stepped over whole: it swallows nothing, and what follows is still this block.
+const BODY = '\\{(?:[^{}]|\\{[^{}]{0,400}\\}){0,400}\\}';
+const INNER_FINALLY = `\\btry[ \\t]*${BODY}[ \\t]*finally[ \\t]*${BODY}`;
+const UNTIL_ASSERTED = `(?:${INNER_FINALLY}|(?!\\}[ \\t]*(?:catch|finally)\\b)[^]){0,4000}?`;
+const UNTIL_CATCH = `(?:${INNER_FINALLY}|(?!\\}[ \\t]*(?:catch|finally)\\b|\\btry[ \\t]*\\{)[^]){0,4000}?`;
 const SWALLOWS = [
-  `\\btry[ \\t]*\\{(?=${UNTIL_CATCH}${ASSERTED})(?=${UNTIL_CATCH}${EMPTY_CATCH})`,
+  `\\btry[ \\t]*\\{(?=${UNTIL_ASSERTED}${ASSERTED})(?=${UNTIL_CATCH}${EMPTY_CATCH})`,
   `^(?<swt>[ \\t]*)try[ \\t]*:${LINE_END}${ASSERTED_IN('swt')}(?=(?:${BLOCK_LINE('swt')}){1,${REACH_LINES}}?\\k<swt>except\\b[ \\t]*\\(?[ \\t]*(?:[\\w.]+[ \\t]*,[ \\t]*)*Exception\\b[^\\n:]{0,200}:[ \\t]*(?:${SWALLOWED}|${TRAILING_COMMENT}\\r?\\n[ \\t]+${SWALLOWED}))`,
   `^(?<sws>[ \\t]*)with[ \\t]+[^\\n]{0,200}?\\bsuppress[ \\t]*\\([^)\\n]{0,200}?\\b(?:Base)?Exception\\b[^\\n]{0,200}:${LINE_END}${ASSERTED_IN('sws')}`,
 ];

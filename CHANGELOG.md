@@ -2,10 +2,14 @@
 
 The date of a release is the date of its tag.
 
-## Unreleased
+## 0.2.2, 22 Dec 2026
 
-- A `try` block that ends in `finally` no longer takes the empty `catch` of a later, unrelated `try` as its own: the search for the handler stops at `finally` and at the next `try {` (NB-522). Found by a replay on a repository of the author, where a test with `try { expect(...) } finally { ... }` counted in `focused-tests`.
+One false alarm fewer and a faster check. The configuration, the lock, the records and the report keep their formats.
+
+- A `try` block that ends in `finally` no longer takes the empty `catch` of a later, unrelated `try` as its own: the search for the handler stops at `finally` and at the next `try {`, and steps over a `try ... finally` inside the block, whose outer empty `catch` still counts (NB-522). Found by a replay on a repository of the author, where a test with `try { expect(...) } finally { ... }` counted in `focused-tests`.
 - `check --base` on a large repository reads at the base only the files that can start a TypeScript build (package.json files and workflows), not every file: on a monorepo of 11,000 files the check went from two minutes to under two seconds (NB-523).
+- `docs/ci.md` gives the npm name of the package, `@riftseed/noback`: the bare `noback` it named does not exist on npm.
+- An existing `noback.json` keeps the patterns it has: the first fix reaches it when its `focused-tests` pattern is taken again from `init`.
 
 ## 0.2.1, 19 Dec 2026
 

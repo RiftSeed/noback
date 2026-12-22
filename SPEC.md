@@ -617,6 +617,11 @@ A reviewer who had not written the fixes attacked 0.2.1 before its release (18 D
 - **NB-520** A rise that tighten wrote into the lock with the swap of NB-488, in the files the change explains, is settled by the approval as it was measured: the lock never stands above what the check measures.
 - **NB-521** An interpolation in the template name of a test (`${retry}`) is not its options; an options object passed to the test still is.
 
+### Found by the author's own repositories after 0.2.1
+
+- **NB-522** The handler of a `try` block is its own: a block that ends in `finally` does not take the empty `catch` of a later `try`. A `try` that ends in `finally` inside a block is stepped over, so an assertion swallowed by the outer empty `catch` still counts.
+- **NB-523** To find the TypeScript builds of the base, only its package.json files and its workflows are read, not every file.
+
 ## What Noback cannot guarantee
 
 - It must be run from a copy the change cannot edit: a released version, or the base commit. A tool run from the tree under review can be rewritten by that tree.

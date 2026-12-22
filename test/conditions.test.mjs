@@ -230,6 +230,10 @@ test('NB-522 starter: the handler of a try block is its own: a finally ends the 
   const swallowed = [
     lines("test('a', () => {", '  try {', '    expect(f()).toBe(1)', '  } catch {', '  } finally {', '    done()', '  }', '})'),
     lines("test('a', () => {", '  try { clean() } finally { done() }', '  try {', '    expect(f()).toBe(1)', '  } catch {}', '})'),
+    // A `try` that ends in `finally` inside the block neither hides its assertion nor its empty catch.
+    lines("test('a', () => {", '  try {', '    expect(f()).toBe(1)', '    try { clean() } finally { done() }', '  } catch {}', '})'),
+    lines("test('a', () => {", '  try {', '    try { if (x) { clean() } } finally { done() }', '    expect(f()).toBe(1)', '  } catch {}', '})'),
+    lines("test('a', () => {", '  try {', '    try { expect(f()).toBe(1) } finally { done() }', '  } catch {}', '})'),
   ];
   for (const text of swallowed) assert.equal(counted('focused-tests', text), 1, text);
 });

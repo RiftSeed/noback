@@ -105,7 +105,7 @@ test('NB-28 network: the dynamic-code ratchet is locked at zero and catches what
 test('NB-29 traceability: every NB identifier of SPEC.md appears in a test title', async () => {
   const { specIds, testTitles } = await import('../scripts/measure/titles.mjs');
   const ids = specIds(ROOT);
-  assert.equal(ids.length, 443);
+  assert.equal(ids.length, 445);
   const titles = testTitles(ROOT);
   for (const id of ids) {
     assert.ok(titles.some((title) => title.startsWith(`${id} `)), `no test title starts with ${id}`);
@@ -303,7 +303,7 @@ test('docs: the README states the line to remember, what a record binds, and the
   assert.match(readme, /The line to remember: a `match` ratchet runs no code of the change, so the change cannot lie to it\. A `run` ratchet is as honest as the command it runs\./);
   assert.match(readme, /A record states what it replaced and what it accepted, both by digest, and the repository it was written for\./);
   assert.match(readme, /a lint against network modules and code built at run time/);
-  assert.match(readme, /# before any step that runs code of the change\n\s*- uses: RiftSeed\/noback@v0\.2\.1/);
+  assert.match(readme, /# before any step that runs code of the change\n\s*- uses: RiftSeed\/noback@v0\.2\.2/);
   assert.match(read('action.yml'), /meant for pull requests and protected branches/);
 });
 

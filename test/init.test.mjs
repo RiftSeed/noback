@@ -68,7 +68,7 @@ test('NB-47 init: --github writes the workflow, and the next steps name the bran
   for (const line of [
     /^ {2}pull_request:$/m, /^ {2}pull_request_review:\n {4}types: \[submitted, edited, dismissed\]$/m, /^ {2}push:\n {4}branches: \[main\]$/m, /^ {2}merge_group:$/m,
     /^permissions:\n {2}contents: read\n {2}pull-requests: read$/m, /^concurrency:\n {2}group: noback-\$\{\{ github\.event\.pull_request\.number \|\| github\.ref \}\}$/m,
-    /fetch-depth: 0/, /node-version: 22/, /# before any step that runs code of the change\n {6}- uses: RiftSeed\/noback@v0\.2\.1\n {8}with:\n {10}tight: true$/m, /^ {2}noback:$/m,
+    /fetch-depth: 0/, /node-version: 22/, /# before any step that runs code of the change\n {6}- uses: RiftSeed\/noback@v0\.2\.2\n {8}with:\n {10}tight: true$/m, /^ {2}noback:$/m,
   ]) assert.match(workflow, line);
   assert.match(stdout, /^wrote noback\.json, noback\.lock\.json, \.noback\/approvers, \.github\/CODEOWNERS and \.github\/workflows\/noback\.yml\n/);
   assert.match(stdout, /^ {2}1\. commit the files written, push them, and open a pull request: the check "noback" runs on it$/m);
