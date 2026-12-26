@@ -280,7 +280,7 @@ function stepText(record) {
 }
 
 function reviewLines(approval) {
-  if (!approval.reviews_read) return ['  reviews not read here: they are read in CI, where the action passes them with --approvals'];
+  if (!approval.reviews_read) return ['  reviews not read here: they are read in CI, where the workflow passes them with --approvals'];
   if (approval.not_counted.length === 0) return ['  reviews no approval and no request for changes yet'];
   return approval.not_counted.map((item, index) => `${index === 0 ? '  reviews ' : '          '}@${esc(item.login)}: not counted, ${esc(item.reason)}`);
 }

@@ -72,7 +72,7 @@ The rules are in noback.json, the values they are held to in noback.lock.json.
       measure every ratchet and compare it with the lock;
       with --base, the rules and the lock are read from that commit (use it in CI);
       with --tight, a lock that is behind what is measured fails too;
-      in mode review, --approvals is the file of reviews the action writes,
+      in mode review, --approvals is the file of reviews the CI step writes,
       and --event the event of the run (default: GITHUB_EVENT_NAME);
       --listings reads the tests held by name from the file of list-tests
   noback tighten [--base <ref>]
@@ -109,7 +109,7 @@ exit status
      in mode review, also while a decision waits for an approver
   2  an error; an error never counts as a pass
 
-docs: https://github.com/RiftSeed/noback
+docs: https://www.npmjs.com/package/@riftseed/noback
 `;
 
 function parse(argv) {

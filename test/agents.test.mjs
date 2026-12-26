@@ -104,7 +104,7 @@ test('NB-57 agent guide: the settings snippet runs the guard on every tool that 
   assert.match(guide, /speed bump, not a boundary/);
   assert.match(guide, /special-casing/);
   const readme = readFileSync(join(ROOT, 'README.md'), 'utf8');
-  assert.match(readme, /\(docs\/agents\.md\)/);
+  assert.match(readme, /`docs\/agents\.md`/);
   assert.match(readme, /special-casing and tautological tests are caught only by review, by mutation testing, or by tests the agent never saw/);
 });
 

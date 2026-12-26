@@ -45,7 +45,7 @@ test('NB-77 init: --github judges the workflow that runs Noback and the workflow
   assert.match(read(repo, '.github/CODEOWNERS'), /^\/\.github\/ @alice$/m);
   assert.match(stdout, /^ {5}on pull_request GitHub runs the copy of the workflow in the pull request, and the judge of \.github\/workflows\/noback\.yml makes an edit of it wait for a record; the other workflows are reviewed by the code owners of \/\.github\/$/m);
   for (const [path, text] of [
-    ['.github/workflows/noback.yml', read(repo, '.github/workflows/noback.yml').replace('tight: true', 'tight: true\n          no-base: true')],
+    ['.github/workflows/noback.yml', read(repo, '.github/workflows/noback.yml').replace('NB_TIGHT: true', 'NB_TIGHT: true\n          NB_NO_BASE: true')],
     ['.github/workflows/gate.yml', GATE.replace(' --tight', '')],
   ]) {
     const run = changed(repo, path, text);

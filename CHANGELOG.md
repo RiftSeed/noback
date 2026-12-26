@@ -2,7 +2,17 @@
 
 The date of a release is the date of its tag.
 
-## 0.2.2, 22 Dec 2026
+## 0.2.3, 27 Dec 2026
+
+Noback comes from npm, in CI too. The repository is private from this version on; the package stays public, under the same MIT licence. 0.2.2 was tagged and never published on npm, so 0.2.3 holds what is listed under it as well. The configuration, the lock, the records and the report keep their formats.
+
+- `init --github` writes a workflow that takes one exact version of the package from npm, outside the checkout, and no longer uses the repository as an action (NB-524). Reading the reviews is now a step of its own, the only one that holds the token. Run through `npx`, `init` also writes the SHA-512 of the package, and the workflow checks it (NB-526).
+- To do: a workflow with `uses: RiftSeed/noback@v0.2.1` or `@v0.2.2` stops working, and fails, once the repository is private. `npx @riftseed/noback init --github` prints the steps to put in its place and the record to write (NB-527). See `docs/ci.md`.
+- A workflow with the new steps is judged whole, as one with the action is (NB-525).
+- The package now holds the documents the README names (`docs/`). The tests, the replay data and the scripts of the measurements are not in it.
+- Questions, bugs and security reports go to contact@riftseed.com. The `$id` of the report schema names riftseed.com: it is a name, not an address to open, and the report is the same.
+
+## 0.2.2, 22 Dec 2026, not published on npm
 
 One false alarm fewer and a faster check. The configuration, the lock, the records and the report keep their formats.
 

@@ -1,6 +1,6 @@
 {
   "name": "@riftseed/noback",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "What got better does not go back: ratchets for any measured property of a repository.",
   "type": "module",
   "exports": {
@@ -8,13 +8,12 @@
     "./schema/noback.report.1.json": "./schema/noback.report.1.json"
   },
   "bin": { "noback": "bin/noback.mjs" },
-  "files": ["bin", "src", "schema", "action.yml", "SPEC.md", "ATTACKS.md", "SECURITY.md", "CHANGELOG.md"],
+  "files": ["bin", "src", "ci", "schema", "docs/*.md", "docs/agents", "docs/recipes", "docs/replay/README.md", "action.yml", "SPEC.md", "ATTACKS.md", "SECURITY.md", "CHANGELOG.md"],
   "engines": { "node": ">=22" },
   "scripts": { "test": "node --test test/" },
   "license": "MIT",
   "author": "RiftSeed (https://riftseed.com)",
-  "repository": { "type": "git", "url": "git+https://github.com/RiftSeed/noback.git" },
-  "homepage": "https://github.com/RiftSeed/noback#readme",
-  "bugs": "https://github.com/RiftSeed/noback/issues",
+  "homepage": "https://riftseed.com/noback",
+  "bugs": { "email": "contact@riftseed.com" },
   "keywords": ["ratchet", "ci", "quality-gate", "regression", "lint", "suppressions", "tests", "ai-agents", "code-review", "baseline"]
 }

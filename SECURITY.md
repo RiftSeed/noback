@@ -9,13 +9,13 @@ Noback is a check that a change must not be able to get around. A way around it 
 - Text from the repository that forges a line of the output, an annotation or the step summary.
 - Anything that makes the tool run code, touch the network or write outside the repository when it should not.
 
-What is listed under "What Noback cannot guarantee" in the [README](README.md) is known and is not a vulnerability. A better way to close one of those limits is welcome as an ordinary issue.
+What is listed under "What Noback cannot guarantee" in the [README](README.md) is known and is not a vulnerability. A better way to close one of those limits is welcome too, at the same address.
 
 ## How to report
 
-In private, through GitHub: on the repository page, **Security**, then **Report a vulnerability**. Include the version (`noback --version`), the commands that reproduce it and what you expected. If that button is not there, open an issue that says only that you have a report to make, with no detail, and a private channel is opened for it.
+By e-mail, to [contact@riftseed.com](mailto:contact@riftseed.com), the address of https://riftseed.com/.well-known/security.txt. Write "Noback security" in the subject, and include the version (`noback --version`), the commands that reproduce it and what you expected.
 
-Please do not open a public issue for a way around the check before it is fixed.
+Please do not write in public about a way around the check before it is fixed.
 
 ## What happens next
 

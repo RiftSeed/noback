@@ -36,7 +36,7 @@ test('NB-70 init: --github puts every workflow under the judge, so a pull reques
   // Round 8, track D (NB-77): only the workflow that runs Noback is judged; the others pass, under CODEOWNERS.
   assert.ok(judgeOf(repo).some((entry) => entry.glob === '.github/workflows/noback.yml' && entry.optional === true), JSON.stringify(judgeOf(repo)));
   const workflow = read(repo, '.github/workflows/noback.yml');
-  const run = changed(repo, '.github/workflows/noback.yml', workflow.replace('tight: true', 'tight: true\n          no-base: true'));
+  const run = changed(repo, '.github/workflows/noback.yml', workflow.replace('NB_TIGHT: true', 'NB_TIGHT: true\n          NB_NO_BASE: true'));
   assert.equal(run.status, 1, run.stdout);
   assert.ok(run.stdout.includes('.github/workflows/noback.yml'), run.stdout);
   for (const [path, text] of [['.github/workflows/ci.yml', 'name: ci\non: [push]\njobs: {}\n'], ['.github/workflows/new.yml', 'name: new\n']]) {

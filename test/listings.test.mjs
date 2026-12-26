@@ -21,7 +21,8 @@ const jobsOf = (text) => {
   return doc.jobs;
 };
 const uses = (steps) => steps.filter((step) => step.uses !== undefined).map((step) => step.uses);
-const runs = (steps) => steps.filter((step) => step.run !== undefined).map((step) => step.run);
+const runs = (steps) => steps.filter((step) => step.run !== undefined && !/noback-tool/.test(step.run)).map((step) => step.run);
+const nobackSteps = (steps) => steps.filter((step) => /noback-tool/.test(step.run ?? ''));
 
 const PNPM_GO = {
   'package.json': '{ "name": "root", "private": true }\n',
@@ -48,15 +49,15 @@ const NPM = {
 test('NB-216 init: the workflow of the tests by name lists them in a job of its own, which installs what the runners need, and the check job reads that listing', () => {
   for (const [files, expected] of [
     [PNPM_GO, {
-      uses: ['actions/checkout@v7', 'actions/setup-node@v7', 'pnpm/action-setup@v6', 'actions/setup-go@v6', 'RiftSeed/noback@v0.2.2', 'actions/upload-artifact@v7'],
+      uses: ['actions/checkout@v7', 'actions/setup-node@v7', 'pnpm/action-setup@v6', 'actions/setup-go@v6', 'actions/upload-artifact@v7'],
       runs: ['pnpm install --frozen-lockfile --ignore-scripts'],
     }],
     [UV, {
-      uses: ['actions/checkout@v7', 'actions/setup-node@v7', 'astral-sh/setup-uv@v7', 'RiftSeed/noback@v0.2.2', 'actions/upload-artifact@v7'],
+      uses: ['actions/checkout@v7', 'actions/setup-node@v7', 'astral-sh/setup-uv@v7', 'actions/upload-artifact@v7'],
       runs: ['uv sync --locked --group test', 'echo "$PWD/.venv/bin" >> "$GITHUB_PATH"'],
     }],
     [NPM, {
-      uses: ['actions/checkout@v7', 'actions/setup-node@v7', 'RiftSeed/noback@v0.2.2', 'actions/upload-artifact@v7'],
+      uses: ['actions/checkout@v7', 'actions/setup-node@v7', 'actions/upload-artifact@v7'],
       runs: ['npm ci --ignore-scripts'],
     }],
   ]) {
@@ -66,14 +67,16 @@ test('NB-216 init: the workflow of the tests by name lists them in a job of its 
     const listed = jobs['tests-listed'].steps;
     assert.deepEqual(uses(listed), expected.uses);
     assert.deepEqual(runs(listed), expected.runs);
-    const lister = listed.find((step) => step.uses === 'RiftSeed/noback@v0.2.2');
-    assert.deepEqual(lister.with, { 'list-tests': true, listings: '${{ runner.temp }}/noback-listings.json' });
+    const lister = nobackSteps(listed).at(-1);
+    assert.equal(lister.run, 'bash "$RUNNER_TEMP/noback-tool/ci/noback.sh" list-tests');
+    assert.equal(lister.env.NB_LISTINGS, '${{ runner.temp }}/noback-listings.json');
+    assert.ok(listed.every((step) => step.env?.GH_TOKEN === undefined), 'no token where code of the change runs');
     const check = jobs.noback;
     assert.equal(check.needs, 'tests-listed');
     assert.equal(check.if, '${{ !cancelled() }}', 'the check runs when the listing failed, and fails closed');
-    assert.deepEqual(uses(check.steps), ['actions/checkout@v7', 'actions/setup-node@v7', 'actions/download-artifact@v8', 'RiftSeed/noback@v0.2.2']);
+    assert.deepEqual(uses(check.steps), ['actions/checkout@v7', 'actions/setup-node@v7', 'actions/download-artifact@v8']);
     assert.deepEqual(runs(check.steps), [], 'the check job runs no install and no command of the change');
-    assert.deepEqual(check.steps.at(-1).with, { tight: true, listings: '${{ runner.temp }}/listings/noback-listings.json' });
+    assert.deepEqual([check.steps.at(-1).env.NB_TIGHT, check.steps.at(-1).env.NB_LISTINGS], [true, '${{ runner.temp }}/listings/noback-listings.json']);
   }
   // Without the tests by name, the workflow is the one job it was.
   const jobs = jobsOf(workflowText('main'));

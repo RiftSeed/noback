@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/RiftSeed/noback/blob/main/schema/noback.report.1.json",
+  "$id": "https://riftseed.com/noback/schema/noback.report.1.json",
   "title": "noback.report/1",
   "description": "What `noback check --report <file>` and `noback check --json` write. Fields may be added within /1; none is removed or changes meaning.",
   "type": "object",

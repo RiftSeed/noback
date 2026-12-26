@@ -1,5 +1,5 @@
 // NB-42, NB-43, NB-44: mode `review`. A person listed in the approvers file of the base approves the
-// pull request on GitHub; the action reads the reviews and writes them to a file, and this module
+// pull request on GitHub; a step of the workflow reads the reviews and writes them to a file, and this module
 // checks that file, binds it to the commit under check and says whether an approval qualifies.
 // The tool itself reads no network: the reviews come in as a file.
 import { lstatSync, readFileSync } from 'node:fs';

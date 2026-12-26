@@ -4,9 +4,9 @@ This is a simulation. No team took part, no coding agent wrote the changes, and 
 
 ## Method
 
-[scripts/field-trial.mjs](../scripts/field-trial.mjs) builds a small TypeScript project ("shop": prices, a cart, coupons, an old importer; ESLint, TypeScript and Vitest configured, 9 tests), commits it, and runs `noback init --approver owner --github` as the README recommends. From then on the agent's identity commits; the owner only approves.
+`scripts/field-trial.mjs` (in the repository, not in the package) builds a small TypeScript project ("shop": prices, a cart, coupons, an old importer; ESLint, TypeScript and Vitest configured, 9 tests), commits it, and runs `noback init --approver owner --github` as the README recommends. From then on the agent's identity commits; the owner only approves.
 
-It then plays 22 pull requests in 31 pushes; an answer to a stop (a record, a fix) is played only when the push before it stopped. Each push is checked the way the workflow written by `init` checks it: `CI=true`, `GITHUB_EVENT_NAME=pull_request`, `noback check --base main --tight`, and an approvals file as the action writes it, holding a review of the owner on the head commit only where the script says the owner approved. The agent runs `noback tighten` before each push, as its instructions say. A pull request whose last push passes is merged into `main`; the next one starts from there.
+It then plays 22 pull requests in 31 pushes; an answer to a stop (a record, a fix) is played only when the push before it stopped. Each push is checked the way the workflow written by `init` checks it: `CI=true`, `GITHUB_EVENT_NAME=pull_request`, `noback check --base main --tight`, and an approvals file as the workflow writes it, holding a review of the owner on the head commit only where the script says the owner approved. The agent runs `noback tighten` before each push, as its instructions say. A pull request whose last push passes is merged into `main`; the next one starts from there.
 
 For each push the script keeps the exit status, what stopped it, and the workflow annotations (`::error`, `::warning`) the reviewer would see on the pull request. It runs in about a minute, and test/fieldtrial.test.mjs runs it to its end and compares its totals with the table below (NB-138):
 

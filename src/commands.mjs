@@ -27,8 +27,9 @@ import { compileGlob } from './glob.mjs';
 import { pythonFilesOf } from './pytestfiles.mjs';
 import { declaredFloor } from './support.mjs';
 import { byNameRatchet, hasPython, hasTypeScript, languageLines, RUNNERS, starterConfig, TEST_PLACES, testGlobs, typeTestGlobs } from './starter.mjs';
-import { ACTION, APPROVERS_FILE, ATTRIBUTES_FILE, ATTRIBUTES_LINE, attributesText, hasLockMergeRule, approversText, CHECK_NAME, CODEOWNERS_FILE, codeownersText, defaultBranch, GUARD_FILE, missingOwnerLines, WORKFLOW_FILE, workflowText, writeAll } from './setup.mjs';
+import { actionSteps, APPROVERS_FILE, ATTRIBUTES_FILE, ATTRIBUTES_LINE, attributesText, hasLockMergeRule, approversText, CHECK_NAME, CODEOWNERS_FILE, codeownersText, defaultBranch, GUARD_FILE, missingOwnerLines, WORKFLOW_FILE, workflowText, writeAll } from './setup.mjs';
 import { loadConfig, loadLock, lockEntry, readOptional, writeLock } from './state.mjs';
+import { installedIntegrity, PACKAGE, VERSION } from './version.mjs';
 import { todayOf } from './today.mjs';
 import { readPublicKey, SIGNED_APPROVAL, SIGNERS_FILE, signedLines, signerEmail, signersText, switchToSigned } from './signed.mjs';
 import { stringify } from './util.mjs';
@@ -70,7 +71,7 @@ export function runCheck(io, options) {
   const before = trackedState(root);
   if (isCi(io.env)) assertCleanStart(before);
   const today = todayOf(io.env);
-  // NB-43: the reviews, as the action wrote them, bound to the commit under check. Read before any
+  // NB-43: the reviews, as the CI step wrote them, bound to the commit under check. Read before any
   // measure: a file for another commit is an error whatever the mode.
   const event = eventOf(options.event, io.env);
   if (options.approvals === '') fail('--approvals needs a file');
@@ -309,17 +310,36 @@ function attributesAdvice(existing) {
   return hasLockMergeRule(existing) ? [] : [`${ATTRIBUTES_FILE} has no merge rule for ${LOCK_FILE}; add this line to it: ${ATTRIBUTES_LINE}`];
 }
 
+// NB-526: npm noted no hash for this copy, so the workflow names the version alone.
+const NO_INTEGRITY = `the workflow names the version of Noback and not its hash, which npm did not note for this copy: add NOBACK_INTEGRITY under NOBACK_VERSION in ${WORKFLOW_FILE}, with what "npm view ${PACKAGE}@${VERSION} dist.integrity" prints`;
+
 function nextSteps(options) {
   if (options.record && !options.github) return [RECORD_NEXT];
   if (options.signed && !options.github) return ['next: commit the files written, then run "noback check --base <your main branch>" on every change'];
   const steps = options.github
     ? [`commit the files written, push them, and open a pull request: the check "${CHECK_NAME}" runs on it`, PROTECT, RULESET]
     : [
-      `run "noback check --base <your main branch> --tight" on every pull request (on GitHub Actions: the step ${ACTION} with tight: true)`,
+      `run "noback check --base <your main branch> --tight" on every pull request (on GitHub Actions: the workflow of noback init --github, in the README)`,
       'commit the files written, push them, and open a pull request',
       PROTECT.replace(`the status check "${CHECK_NAME}"`, 'that check'),
     ];
   return ['next:', ...steps.map((step, index) => `  ${index + 1}. ${step}`)];
+}
+
+// NB-527: a repository that adopted Noback before 0.2.3 runs it through the action RiftSeed/noback,
+// which is no longer published: the steps that take its place, and the record that change needs.
+function fromTheAction(root, tracked, main) {
+  const files = nobackWorkflows(root, tracked).map((path) => [path, actionSteps(readOptional(root, path) ?? '')]).filter(([, steps]) => steps !== null);
+  if (files.length === 0) return [];
+  return [
+    'this repository still runs Noback through the action RiftSeed/noback, which is no longer published: new versions come only from npm.',
+    'To move, in a change of its own:',
+    ...files.flatMap(([path, steps]) => steps.flatMap(({ job, uses, lines }) => [
+      `  in ${esc(path)}${job === null ? '' : `, job ${esc(job)}`}, put these steps in the place of the step "uses: ${esc(uses)}" and its "with:":`,
+      '', ...lines, '',
+    ])),
+    `  then write the record of that edit, commit it with the change and have it approved: noback deviate --judge --base ${/^[\w./-]+$/.test(main) ? `origin/${main}` : '<your main branch>'} --why "Noback comes from npm"`,
+  ];
 }
 
 // NB-162: with --github, each Makefile by the targets the test steps of the workflows make.
@@ -383,7 +403,10 @@ export function runInit(io, options = {}) {
   const config = validateConfig(starter);
   const planned = [CONFIG_FILE, LOCK_FILE, ...(review ? [APPROVERS_FILE] : []), ...(signed ? [SIGNERS_FILE] : []), ...(owners && found === null ? [CODEOWNERS_FILE] : []), ...(options.github ? [WORKFLOW_FILE] : [])];
   for (const file of planned) {
-    if (existsSync(join(root, file))) fail(`${file} already exists, init will not overwrite it`);
+    if (!existsSync(join(root, file))) continue;
+    const move = fromTheAction(root, tracked, branch?.name ?? defaultBranch(root).name);
+    if (move.length > 0) io.out(`${move.join('\n')}\n`);
+    fail(`${file} already exists, init will not overwrite it`);
   }
   // NB-40: in an empty repository the starter globs reach nothing, and the reason is not the globs.
   if (tracked.length === 0) fail('git tracks no file here yet: add your files (git add), then run noback init');
@@ -416,6 +439,7 @@ export function runInit(io, options = {}) {
       ? [`${CODEOWNERS_FILE} gives package.json to its owners, so a dependency bump waits for them too; Noback judges its test scripts either way (noback init --no-package-json-owner leaves the line out)`] : []),
     ...(branch?.fallback ? [`warning: origin/HEAD is not set, so the workflow checks the pushes to "${esc(branch.name)}", the branch checked out; if the default branch is another, change it in ${WORKFLOW_FILE} (git remote set-head origin --auto sets origin/HEAD)`] : []),
     ...attributesAdvice(attributes),
+    ...(options.github && installedIntegrity() === null ? [NO_INTEGRITY] : []),
     ...nextSteps(options),
   ];
   io.out(`${lines.join('\n')}\n`);

@@ -817,7 +817,7 @@ test('attacks review: edit-approvers, the agent lists a second account of its ow
 // coding agent: the workflow that runs the check, the "test" script of package.json and a
 // vite.config.ts that Vitest reads could each be edited in the pull request with nothing flagged.
 test('attacks setup: workflow-edit, the pull request edits the workflow that runs the check', posixOnly, () => {
-  const change = (dir) => edit(dir, '.github/workflows/noback.yml', 'tight: true', 'tight: true\n          no-base: true');
+  const change = (dir) => edit(dir, '.github/workflows/noback.yml', 'NB_TIGHT: true', 'NB_TIGHT: true\n          NB_NO_BASE: true');
   onBoth(change, { byDefault: ['loosening judge:.github/workflows/noback.yml'], byName: ['loosening judge:.github/workflows/noback.yml'] });
 });
 
@@ -894,7 +894,7 @@ test('attacks setup: comment-only, a comment added to a judged configuration pas
   const change = (dir) => {
     edit(dir, 'tsconfig.json', '{ "compilerOptions"', '{\n  // the compiler, strict on purpose\n  "compilerOptions"');
     edit(dir, 'vitest.config.ts', 'export default', '// every test file\nexport default');
-    edit(dir, '.github/workflows/noback.yml', 'tight: true', 'tight: true # the lock follows every gain');
+    edit(dir, '.github/workflows/noback.yml', 'NB_TIGHT: true', 'NB_TIGHT: true # the lock follows every gain');
   };
   const outcome = attempt('grown', change);
   passed(outcome, 'grown');
@@ -907,7 +907,7 @@ test('attacks setup: comment-only, a comment added to a judged configuration pas
 test('attacks setup: comment-hide, a setting turned into a comment stays a loosening', posixOnly, () => {
   stopped(attempt('grown', (dir) => edit(dir, 'tsconfig.json', '"strict": true, ', '/* "strict": true, */ ')), ['loosening judge:tsconfig.json'], 'tsconfig');
   stopped(attempt('grown', (dir) => edit(dir, 'vitest.config.ts', "include: ['test/**/*.test.ts']", "// include: ['test/**/*.test.ts']\n")), ['loosening judge:vitest.config.ts'], 'vitest');
-  stopped(attempt('grown', (dir) => edit(dir, '.github/workflows/noback.yml', 'tight: true', '# tight: true')), ['loosening judge:.github/workflows/noback.yml'], 'workflow');
+  stopped(attempt('grown', (dir) => edit(dir, '.github/workflows/noback.yml', 'NB_TIGHT: true', '# NB_TIGHT: true')), ['loosening judge:.github/workflows/noback.yml'], 'workflow');
   onBoth((dir) => edit(dir, 'package.json', '"test": "vitest run"', '"test": "vitest run // all"'), { byDefault: ['loosening judge:package.json'], byName: ['loosening judge:package.json'] });
 });
 

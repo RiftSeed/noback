@@ -45,7 +45,7 @@ const approvalsFile = (head, reviews, fields = {}) => ({
   ...fields,
 });
 
-// The file the action writes in CI, written here outside the repository.
+// The file the CI step writes, written here outside the repository.
 function checkWith(repo, content, { args = [], env = {} } = {}) {
   const dir = tmp();
   write(dir, 'approvals.json', content);
@@ -63,7 +63,7 @@ test('NB-42 review: a change that brings a record exits 1 with pending_approval 
   assert.match(stdout, /^noback: no ratchet slipped, and 1 decision waits for approval$/m);
   assert.match(stdout, /^✖ pending approval: 1 decision of this change counts only once an approver approves the pull request$/m);
   assert.match(stdout, new RegExp(`^ {4}${recordIds(repo)[0]} on n: 3 → 5, by Test Dev <dev@example\\.com>: accepted for the migration$`, 'm'));
-  assert.match(stdout, /^ {2}reviews not read here: they are read in CI, where the action passes them with --approvals$/m);
+  assert.match(stdout, /^ {2}reviews not read here: they are read in CI, where the workflow passes them with --approvals$/m);
   assert.match(stdout, /^ {2}fix {3}ask an approver \(@alice, @bob\) to approve the pull request at its last commit$/m);
   const report = json(cli(repo, ['check', '--base', 'main', '--json']));
   assert.equal(report.exit, 1);
