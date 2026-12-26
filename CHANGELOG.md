@@ -2,7 +2,7 @@
 
 The date of a release is the date of its tag.
 
-## 0.2.3, 27 Dec 2026
+## 0.2.3, 26 Dec 2026
 
 Noback comes from npm, in CI too. The repository is private from this version on; the package stays public, under the same MIT licence. 0.2.2 was tagged and never published on npm, so 0.2.3 holds what is listed under it as well. The configuration, the lock, the records and the report keep their formats.
 
